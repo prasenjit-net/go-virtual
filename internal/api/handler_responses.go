@@ -38,7 +38,11 @@ func (h *Handler) validateResponseKind(op *models.Operation, statusCode int, kin
 	if h.collResponseSvc == nil {
 		return []string{"collection responses require a collection backend to be configured"}
 	}
-	crossErrs, err := h.collResponseSvc.ValidateAgainstOperation(op, &models.ResponseConfig{StatusCode: statusCode, CollectionResponse: cr})
+	spec, err := h.store.GetSpec(op.SpecID)
+	if err != nil {
+		return []string{"could not load the operation's spec: " + err.Error()}
+	}
+	crossErrs, err := h.collResponseSvc.ValidateAgainstOperation(spec.Content, op, &models.ResponseConfig{StatusCode: statusCode, CollectionResponse: cr})
 	if err != nil {
 		return []string{"could not validate collection response against the operation's spec: " + err.Error()}
 	}

@@ -71,7 +71,7 @@ func setupCollectionResponseTestHandler(t *testing.T) (*Handler, storage.Storage
 	s := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(s, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(s.Catalog(), collector, tracingSvc)
 	backend := store.NewMemoryCollectionBackend()
 
 	handler := NewHandler(HandlerConfig{

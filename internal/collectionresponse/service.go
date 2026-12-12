@@ -8,21 +8,23 @@ import (
 	"github.com/prasenjit/go-virtual/internal/collection"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/parser"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 // Service resolves, matches, and renders Collection Responses.
+//
+// Methods that resolve a template take specContent, the content of the spec
+// the operation belongs to, so a request reads it from the same view as the
+// rest of its configuration.
 type Service struct {
-	store   storage.Storage
 	backend store.CollectionBackend
 	parser  *parser.Parser
 }
 
-// NewService creates a Service backed by the given storage (for spec lookup)
-// and collection backend (for document reads).
-func NewService(s storage.Storage, backend store.CollectionBackend) *Service {
-	return &Service{store: s, backend: backend, parser: parser.NewParser()}
+// NewService creates a Service on the given collection backend (for
+// document reads and writes).
+func NewService(backend store.CollectionBackend) *Service {
+	return &Service{backend: backend, parser: parser.NewParser()}
 }
 
 // MatchResult is the outcome of evaluating a Collection Response's primary
@@ -49,13 +51,13 @@ type MatchResult struct {
 //
 // A nil sess (no session-scoped collection state available) never matches —
 // this mirrors how CollectionMapping steps are skipped without a session.
-func (s *Service) TryMatch(op *models.Operation, cfg *models.ResponseConfig, req *collection.TypedRequestContext, sess store.SessionState) (*MatchResult, error) {
+func (s *Service) TryMatch(specContent string, op *models.Operation, cfg *models.ResponseConfig, req *collection.TypedRequestContext, sess store.SessionState) (*MatchResult, error) {
 	cr := cfg.CollectionResponse
 	if cr == nil {
 		return nil, fmt.Errorf("response %s has no collection response configuration", cfg.ID)
 	}
 
-	tmpl, rootKind, err := s.resolveRootKind(op, cfg.StatusCode, cr)
+	tmpl, rootKind, err := s.resolveRootKind(specContent, op, cfg.StatusCode, cr)
 	if err != nil {
 		return nil, err
 	}
@@ -381,11 +383,7 @@ func (s *Service) runAdditionalMappers(cr *models.CollectionResponseConfig, matc
 // resolveRootKind resolves the operation's spec template for cfg's status
 // code and derives the query root kind: the template's own shape, or — in
 // identity mode — the response's explicit RootKind (defaulting to object).
-func (s *Service) resolveRootKind(op *models.Operation, statusCode int, cr *models.CollectionResponseConfig) (*ResolvedTemplate, models.RootKind, error) {
-	specContent, err := s.specContentForOperation(op)
-	if err != nil {
-		return nil, "", err
-	}
+func (s *Service) resolveRootKind(specContent string, op *models.Operation, statusCode int, cr *models.CollectionResponseConfig) (*ResolvedTemplate, models.RootKind, error) {
 	tmpl, err := ResolveTemplate(s.parser, specContent, op, statusCode, cr.TemplateRef)
 	if err != nil {
 		return nil, "", err
@@ -401,26 +399,18 @@ func (s *Service) resolveRootKind(op *models.Operation, statusCode int, cr *mode
 	return tmpl, tmpl.Root, nil
 }
 
-func (s *Service) specContentForOperation(op *models.Operation) (string, error) {
-	spec, err := s.store.GetSpec(op.SpecID)
-	if err != nil {
-		return "", err
-	}
-	return spec.Content, nil
-}
-
 // ValidateAgainstOperation performs the cross-checks that require resolving
 // the operation's spec response schema:
 //   - identity mode (no JSON body defined for the status code) requires an
 //     explicit RootKind
 //   - a "primary" filter binding in an additional mapper requires the
 //     primary query to return a single document (an object-rooted template)
-func (s *Service) ValidateAgainstOperation(op *models.Operation, cfg *models.ResponseConfig) ([]string, error) {
+func (s *Service) ValidateAgainstOperation(specContent string, op *models.Operation, cfg *models.ResponseConfig) ([]string, error) {
 	cr := cfg.CollectionResponse
 	if cr == nil {
 		return nil, nil
 	}
-	tmpl, rootKind, err := s.resolveRootKind(op, cfg.StatusCode, cr)
+	tmpl, rootKind, err := s.resolveRootKind(specContent, op, cfg.StatusCode, cr)
 	if err != nil {
 		return nil, err
 	}
@@ -453,11 +443,7 @@ func (s *Service) ValidateAgainstOperation(op *models.Operation, cfg *models.Res
 // ResolveTemplateFor is a read-only helper for the preview endpoint and UI:
 // it resolves the template that a Collection Response would use without
 // running any query.
-func (s *Service) ResolveTemplateFor(op *models.Operation, statusCode int, templateRef string) (*ResolvedTemplate, error) {
-	specContent, err := s.specContentForOperation(op)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) ResolveTemplateFor(specContent string, op *models.Operation, statusCode int, templateRef string) (*ResolvedTemplate, error) {
 	return ResolveTemplate(s.parser, specContent, op, statusCode, templateRef)
 }
 

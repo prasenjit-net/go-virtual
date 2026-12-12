@@ -102,8 +102,13 @@ func (h *Handler) PreviewCollectionResponse(c *gin.Context) {
 		Body:        input.Request.Body,
 	}
 
+	spec, err := h.store.GetSpec(op.SpecID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "spec not found"})
+		return
+	}
 	sess := previewSession{}
-	match, err := h.collResponseSvc.TryMatch(op, previewCfg, typedReq, sess)
+	match, err := h.collResponseSvc.TryMatch(spec.Content, op, previewCfg, typedReq, sess)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

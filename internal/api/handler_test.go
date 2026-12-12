@@ -19,7 +19,7 @@ func setupTestHandler(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(store, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(store.Catalog(), collector, tracingSvc)
 
 	handler := NewHandler(HandlerConfig{
 		Store:          store,

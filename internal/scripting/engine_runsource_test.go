@@ -9,8 +9,7 @@ import (
 )
 
 func TestRunSource_SuccessUsesEphemeralStore(t *testing.T) {
-	backend := newEngineStore(t, nil, nil)
-	engine := NewScriptEngine(backend, 250)
+	engine := NewScriptEngine(250)
 
 	gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
@@ -51,7 +50,7 @@ def run(req):
 }
 
 func TestRunSource_CompileError(t *testing.T) {
-	engine := NewScriptEngine(newEngineStore(t, nil, nil), 100)
+	engine := NewScriptEngine(100)
 	_, _, _, err := engine.RunSource(context.Background(), `def run(req  # bad`, 100, &ScriptInput{})
 	if err == nil {
 		t.Fatal("expected compile error")

@@ -215,7 +215,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	// Initialize proxy engine
 	scriptTimeoutMs := viper.GetInt("scripting.defaultTimeoutMs")
-	proxyEngine := proxy.NewEngine(store, statsCollector, tracingService, scriptTimeoutMs)
+	proxyEngine := proxy.NewEngine(cat, statsCollector, tracingService, scriptTimeoutMs)
 	proxyEngine.SetCollectionBackend(collBackend)
 	proxyEngine.SetAIGenerator(aiGenerator)
 
@@ -282,13 +282,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 	proxyEngine.SetProxyHTTPClient(proxyHTTPClient)
 
-	// Reload routes on config changes, local or from other instances. This
-	// must happen after all engine dependencies are configured (session
-	// manager, AI generator, proxy client) so the first reload runs with a
-	// fully-initialised engine.
+	// Apply config changes made by other instances, and keep the global
+	// store in sync on MongoDB.
 	syncCtx, cancelSync := context.WithCancel(context.Background())
 	defer cancelSync()
-	syncRoutes(syncCtx, cat, proxyEngine, serverLog)
+	followRemoteChanges(syncCtx, cat, serverLog)
 	if storageType == config.StorageTypeMongo {
 		startMongoSync(syncCtx, mongoCfg, globalStore)
 	}

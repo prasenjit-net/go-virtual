@@ -268,7 +268,6 @@ func TestGetRoutes(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
 	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", BasePath: "/api", Enabled: true}, &models.Operation{Method: "GET", Path: "/users"})
-	handler.proxyEngine.ReloadRoutes()
 
 	r.GET("/routes", handler.GetRoutes)
 	req := httptest.NewRequest("GET", "/routes", nil)

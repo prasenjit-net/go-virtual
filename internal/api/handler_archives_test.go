@@ -48,7 +48,7 @@ func setupTestHandlerWithArchives(t *testing.T) (*Handler, storage.Storage, *gin
 	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 	gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
@@ -311,7 +311,7 @@ gin.SetMode(gin.TestMode)
 stor := catalogtest.NewLegacyStore(t)
 collector := stats.NewCollector()
 tracingSvc := tracing.NewService(100)
-proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 if err != nil {

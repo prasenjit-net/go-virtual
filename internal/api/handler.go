@@ -79,13 +79,13 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		aiGenerator:       cfg.AIGenerator,
 		parser:            parser.NewParser(),
 		templateEngine:    template.NewEngine(),
-		scriptEngine:      scripting.NewScriptEngine(cfg.Store, timeout),
+		scriptEngine:      scripting.NewScriptEngine(timeout),
 	}
 	if cfg.GlobalStore != nil {
 		h.scriptEngine.SetGlobalStore(cfg.GlobalStore)
 	}
 	if cfg.CollectionBackend != nil {
-		h.collResponseSvc = collectionresponse.NewService(cfg.Store, cfg.CollectionBackend)
+		h.collResponseSvc = collectionresponse.NewService(cfg.CollectionBackend)
 	}
 	return h
 }

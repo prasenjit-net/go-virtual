@@ -93,9 +93,6 @@ func (h *Handler) CreateSpec(c *gin.Context) {
 		}
 	}
 
-	// Reload routes
-	h.proxyEngine.ReloadRoutes()
-
 	c.JSON(http.StatusCreated, specResponse(parseResult.Spec, len(parseResult.Operations)))
 }
 
@@ -199,9 +196,6 @@ func (h *Handler) UpdateSpec(c *gin.Context) {
 		return
 	}
 
-	// Reload routes if base path or enabled changed
-	h.proxyEngine.ReloadRoutes()
-
 	ops, _ := h.store.GetOperationsBySpec(spec.ID)
 	c.JSON(http.StatusOK, specResponse(spec, len(ops)))
 }
@@ -234,9 +228,6 @@ func (h *Handler) DeleteSpec(c *gin.Context) {
 	// Clear traces for this spec
 	h.tracingService.ClearTracesBySpec(id)
 
-	// Reload routes
-	h.proxyEngine.ReloadRoutes()
-
 	c.JSON(http.StatusOK, gin.H{"message": "Spec deleted"})
 }
 
@@ -258,8 +249,6 @@ func (h *Handler) EnableSpec(c *gin.Context) {
 		return
 	}
 
-	h.proxyEngine.ReloadRoutes()
-
 	c.JSON(http.StatusOK, gin.H{"message": "Spec enabled"})
 }
 
@@ -280,8 +269,6 @@ func (h *Handler) DisableSpec(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	h.proxyEngine.ReloadRoutes()
 
 	c.JSON(http.StatusOK, gin.H{"message": "Spec disabled"})
 }
@@ -343,9 +330,6 @@ func (h *Handler) ToggleExampleFallback(c *gin.Context) {
 		return
 	}
 
-	// Reload routes to apply the change
-	h.proxyEngine.ReloadRoutes()
-
 	c.JSON(http.StatusOK, gin.H{"useExampleFallback": spec.UseExampleFallback})
 }
 
@@ -383,8 +367,6 @@ func (h *Handler) SetBackendURI(c *gin.Context) {
 		return
 	}
 
-	h.proxyEngine.ReloadRoutes()
-
 	c.JSON(http.StatusOK, gin.H{"backendUri": spec.BackendURI, "proxyMode": spec.ProxyMode})
 }
 
@@ -416,8 +398,6 @@ func (h *Handler) SetSpecMode(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	h.proxyEngine.ReloadRoutes()
 
 	c.JSON(http.StatusOK, gin.H{"mode": spec.Mode, "proxyMode": spec.ProxyMode})
 }
@@ -456,8 +436,6 @@ func (h *Handler) ToggleProxyMode(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	h.proxyEngine.ReloadRoutes()
 
 	c.JSON(http.StatusOK, gin.H{"proxyMode": spec.ProxyMode})
 }
@@ -541,7 +519,6 @@ func (h *Handler) UpdateSpecModePolicy(c *gin.Context) {
 		return
 	}
 
-	h.proxyEngine.ReloadRoutes()
 	c.JSON(http.StatusOK, gin.H{"modePolicy": spec.ModePolicy})
 }
 

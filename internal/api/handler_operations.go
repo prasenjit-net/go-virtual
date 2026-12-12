@@ -181,9 +181,6 @@ func (h *Handler) UpdateSignatureConfig(c *gin.Context) {
 		return
 	}
 
-	// Reload routes so the engine picks up the new config
-	h.proxyEngine.ReloadRoutes()
-
 	spec, err := h.store.GetSpec(op.SpecID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})

@@ -206,15 +206,6 @@ func (h *Handler) RestoreArchive(c *gin.Context) {
 		return
 	}
 
-	if err := h.proxyEngine.ReloadRoutes(); err != nil {
-		logging.Logger("api.archive").Error("Archive restore succeeded but route reload failed",
-			"event", "archive_restore_route_reload_failed",
-			"archive_id", c.Param("id"),
-			"error", err,
-		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "result": resp})
-		return
-	}
 	logging.Logger("api.archive").Info("Archive restore request completed",
 		"event", "archive_restore_request_completed",
 		"archive_id", c.Param("id"),
@@ -297,15 +288,6 @@ func (h *Handler) RestoreSnapshot(c *gin.Context) {
 			status = http.StatusUnprocessableEntity
 		}
 		c.JSON(status, gin.H{"error": err.Error(), "result": resp})
-		return
-	}
-
-	if err := h.proxyEngine.ReloadRoutes(); err != nil {
-		logging.Logger("api.archive").Error("Snapshot restore succeeded but route reload failed",
-			"event", "snapshot_restore_route_reload_failed",
-			"error", err,
-		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "result": resp})
 		return
 	}
 

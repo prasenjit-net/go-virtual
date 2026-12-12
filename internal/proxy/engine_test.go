@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/ai"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/stats"
@@ -26,7 +26,7 @@ func setupTestEngine(t *testing.T) (*Engine, storage.Storage) {
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 	return engine, store
 }
 
@@ -148,14 +148,14 @@ func TestResolveAIScenario(t *testing.T) {
 		}
 	}
 
-	scenario := engine.resolveAIScenario("client_error")
+	scenario := engine.resolveAIScenario(engine.cat.View(), "client_error")
 	if scenario == nil || scenario.Name != "client_error" || scenario.StatusCode != 400 {
 		t.Fatalf("expected enabled scenario to resolve, got %#v", scenario)
 	}
-	if engine.resolveAIScenario("disabled") != nil {
+	if engine.resolveAIScenario(engine.cat.View(), "disabled") != nil {
 		t.Fatal("expected disabled scenario to be ignored")
 	}
-	success := engine.resolveAIScenario("success")
+	success := engine.resolveAIScenario(engine.cat.View(), "success")
 	if success == nil || !success.UseDefaultSuccessStatus {
 		t.Fatalf("expected success scenario to use default success status, got %#v", success)
 	}
@@ -292,7 +292,8 @@ func TestSortRoutes(t *testing.T) {
 	}
 }
 
-func TestReloadRoutes(t *testing.T) {
+// Routes follow spec writes without an explicit reload.
+func TestRoutesFollowSpecWrites(t *testing.T) {
 	engine, store := setupTestEngine(t)
 
 	// Add a spec and operations
@@ -319,11 +320,6 @@ func TestReloadRoutes(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op1, op2)
 
-	// Reload routes
-	err := engine.ReloadRoutes()
-	if err != nil {
-		t.Fatalf("ReloadRoutes failed: %v", err)
-	}
 
 	// Check routes were loaded
 	routes := engine.GetRegisteredRoutes()
@@ -332,7 +328,7 @@ func TestReloadRoutes(t *testing.T) {
 	}
 }
 
-func TestReloadRoutes_DisabledSpec(t *testing.T) {
+func TestRoutesSkipDisabledSpec(t *testing.T) {
 	engine, store := setupTestEngine(t)
 
 	// Add a disabled spec
@@ -352,11 +348,6 @@ func TestReloadRoutes_DisabledSpec(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op)
 
-	// Reload routes
-	err := engine.ReloadRoutes()
-	if err != nil {
-		t.Fatalf("ReloadRoutes failed: %v", err)
-	}
 
 	// Check no routes were loaded (spec is disabled)
 	routes := engine.GetRegisteredRoutes()
@@ -399,7 +390,6 @@ func TestMatchRoute(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op1, op2, op3)
 
-	engine.ReloadRoutes()
 
 	tests := []struct {
 		name           string
@@ -515,7 +505,6 @@ func TestServeHTTP_ExampleFallback(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
 	w := httptest.NewRecorder()
@@ -571,7 +560,6 @@ func TestServeHTTP_ResponseConfig(t *testing.T) {
 	}
 	store.CreateResponseConfig(config)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -634,7 +622,6 @@ func TestServeHTTP_ConditionalResponse(t *testing.T) {
 	store.CreateResponseConfig(configNotFound)
 	store.CreateResponseConfig(configDefault)
 
-	engine.ReloadRoutes()
 
 	// Test matching condition (404)
 	req := httptest.NewRequest("GET", "/api/users/999", nil)
@@ -688,7 +675,6 @@ func TestServeHTTP_ResponseDelay(t *testing.T) {
 	}
 	store.CreateResponseConfig(config)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
 	w := httptest.NewRecorder()
@@ -710,7 +696,7 @@ func TestServeHTTP_TracingEnabled(t *testing.T) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 
 	// Add a spec with tracing enabled
 	spec := &models.Spec{
@@ -735,7 +721,6 @@ func TestServeHTTP_TracingEnabled(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
 	w := httptest.NewRecorder()
@@ -790,7 +775,6 @@ func TestServeHTTP_RequestBody(t *testing.T) {
 	}
 	store.CreateResponseConfig(config)
 
-	engine.ReloadRoutes()
 
 	reqBody := `{"name": "John Doe", "email": "john@example.com"}`
 	req := httptest.NewRequest("POST", "/api/users", strings.NewReader(reqBody))
@@ -841,7 +825,6 @@ func TestServeHTTP_QueryParams(t *testing.T) {
 	}
 	store.CreateResponseConfig(config)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/search?q=test+term", nil)
 	w := httptest.NewRecorder()
@@ -890,7 +873,6 @@ func TestServeHTTP_Headers(t *testing.T) {
 	}
 	store.CreateResponseConfig(config)
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/whoami", nil)
 	req.Header.Set("X-User-Id", "user-12345")
@@ -965,7 +947,6 @@ func TestServeHTTP_NoMatchingConfig(t *testing.T) {
 
 	// No response configs
 
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
 	w := httptest.NewRecorder()
@@ -1016,7 +997,6 @@ func TestGetRegisteredRoutes(t *testing.T) {
 	}
 	catalogtest.AddSpec(t, store, spec, op1, op2, op3)
 
-	engine.ReloadRoutes()
 
 	routes := engine.GetRegisteredRoutes()
 
@@ -1057,7 +1037,6 @@ func TestServeHTTP_ProxyMode(t *testing.T) {
 		FullPath: "/items",
 	}
 	catalogtest.AddSpec(t, store, spec, op)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/items", nil)
 	w := httptest.NewRecorder()
@@ -1093,7 +1072,6 @@ func TestServeHTTP_ProxyMode_BackendError(t *testing.T) {
 		FullPath: "/fail",
 	}
 	catalogtest.AddSpec(t, store, spec, op)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/fail", nil)
 	w := httptest.NewRecorder()
@@ -1115,7 +1093,7 @@ func TestServeHTTP_ProxyMode_WithTracing(t *testing.T) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 
 	spec := &models.Spec{
 		ID:         "spec-trace-proxy",
@@ -1135,7 +1113,6 @@ func TestServeHTTP_ProxyMode_WithTracing(t *testing.T) {
 		FullPath: "/ping",
 	}
 	catalogtest.AddSpec(t, store, spec, op)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/ping", nil)
 	w := httptest.NewRecorder()
@@ -1189,7 +1166,6 @@ func TestServeHTTP_PrefersRecordedResponsesBeforeConfigured(t *testing.T) {
 			{Source: models.SourceSignature, Operator: models.OpEquals, Value: ComputeSignature(map[string]string{}, nil, nil, "", nil)},
 		},
 	})
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/items", nil)
 	w := httptest.NewRecorder()
@@ -1235,7 +1211,6 @@ func TestServeHTTP_PrefersRecordedResponsesBeforeProxyFallback(t *testing.T) {
 			{Source: models.SourceSignature, Operator: models.OpEquals, Value: ComputeSignature(map[string]string{}, nil, nil, "", nil)},
 		},
 	})
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/items", nil)
 	w := httptest.NewRecorder()
@@ -1287,7 +1262,6 @@ func TestServeHTTP_SignatureCondition(t *testing.T) {
 		},
 	}
 	store.CreateResponseConfig(config)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/data", nil)
 	w := httptest.NewRecorder()
@@ -1336,7 +1310,6 @@ func TestServeHTTP_SignatureCondition_NoMatch(t *testing.T) {
 		},
 	}
 	store.CreateResponseConfig(config)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/check", nil)
 	w := httptest.NewRecorder()
@@ -1354,7 +1327,7 @@ func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 
 	spec := &models.Spec{
 		ID:      "spec-trace-unmatched",
@@ -1362,7 +1335,6 @@ func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
 		Tracing: true,
 	}
 	catalogtest.AddSpec(t, store, spec)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/totally-unknown", nil)
 	w := httptest.NewRecorder()
@@ -1387,7 +1359,7 @@ func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 
 	spec := &models.Spec{
 		ID:      "spec-no-trace",
@@ -1395,7 +1367,6 @@ func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
 		Tracing: false,
 	}
 	catalogtest.AddSpec(t, store, spec)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/unknown-no-trace", nil)
 	w := httptest.NewRecorder()
@@ -1413,7 +1384,7 @@ func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
 	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(store, collector, tracingSvc)
+	engine := NewEngine(store.Catalog(), collector, tracingSvc)
 
 	spec := &models.Spec{
 		ID:                 "spec-ex-trace",
@@ -1436,7 +1407,6 @@ func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
 		},
 	}
 	catalogtest.AddSpec(t, store, spec, op)
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/example", nil)
 	w := httptest.NewRecorder()
@@ -1479,7 +1449,6 @@ func TestServeHTTP_DisabledResponseConfig(t *testing.T) {
 		Priority:    1,
 		Enabled:     false, // disabled
 	})
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/disabled", nil)
 	w := httptest.NewRecorder()
@@ -1489,94 +1458,4 @@ func TestServeHTTP_DisabledResponseConfig(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("expected 404 for disabled config, got %d", w.Code)
 	}
-}
-
-// --- StartRouteSync / debounce tests ----------------------------------------
-
-// TestStartRouteSync_ReloadsOnNotification verifies that sending on the
-// notification channel causes ReloadRoutes to be invoked (observed via a new
-// route becoming reachable).
-func TestStartRouteSync_ReloadsOnNotification(t *testing.T) {
-engine, st := setupTestEngine(t)
-
-ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-defer cancel()
-
-notifyCh := make(chan struct{}, 8)
-engine.StartRouteSync(ctx, notifyCh)
-
-// Verify route is not reachable yet.
-req := httptest.NewRequest("GET", "/sync-test", nil)
-w := httptest.NewRecorder()
-engine.ServeHTTP(w, req)
-if w.Code != http.StatusNotFound {
-t.Fatalf("expected 404 before spec load, got %d", w.Code)
-}
-
-// Add a spec + operation while the engine is running (simulates another
-// instance uploading a spec).
-spec := &models.Spec{ID: "sync-spec", Name: "Sync", Enabled: true}
-catalogtest.AddSpec(t, st, spec, &models.Operation{Method: "GET", Path: "/sync-test"})
-st.CreateResponseConfig(&models.ResponseConfig{
-ID:          "sync-cfg",
-OperationID: catalogtest.OpID("sync-spec", "GET", "/sync-test"),
-Name:        "sync response",
-StatusCode:  200,
-Body:        `{"synced":true}`,
-Priority:    1,
-Enabled:     true,
-})
-
-// Trigger sync notification.
-notifyCh <- struct{}{}
-
-// Wait for the debounced reload (debounce is 200 ms, give 1 s headroom).
-deadline := time.Now().Add(1 * time.Second)
-for time.Now().Before(deadline) {
-req2 := httptest.NewRequest("GET", "/sync-test", nil)
-w2 := httptest.NewRecorder()
-engine.ServeHTTP(w2, req2)
-if w2.Code == http.StatusOK {
-return // ✓ route became reachable after sync
-}
-time.Sleep(50 * time.Millisecond)
-}
-
-t.Fatal("route did not become reachable within timeout after sync notification")
-}
-
-// TestStartRouteSync_DebouncesRapidBurst verifies that sending many
-// notifications in quick succession does not result in a reload count equal
-// to the burst size (they should be collapsed).
-func TestStartRouteSync_DebouncesRapidBurst(t *testing.T) {
-engine, _ := setupTestEngine(t)
-
-ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-defer cancel()
-
-notifyCh := make(chan struct{}, 64)
-engine.StartRouteSync(ctx, notifyCh)
-
-// Send a burst of 50 notifications at once.
-const burst = 50
-for i := 0; i < burst; i++ {
-select {
-case notifyCh <- struct{}{}:
-default:
-}
-}
-
-// Allow the debounce window + some margin to settle.
-time.Sleep(routeReloadDebounce + 300*time.Millisecond)
-
-// We can't introspect the reload count directly, but we can assert the
-// channel drains without deadlock and the engine is still healthy.
-req := httptest.NewRequest("GET", "/healthcheck-debounce", nil)
-w := httptest.NewRecorder()
-engine.ServeHTTP(w, req)
-// No route registered → 404 is expected. The test passes if we get here
-// without hanging.
-if w.Code != http.StatusNotFound {
-t.Errorf("unexpected status code %d", w.Code)
-}
 }

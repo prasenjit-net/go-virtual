@@ -10,8 +10,6 @@ import (
 
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/config"
-	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
@@ -74,21 +72,10 @@ func explainOpenError(err error) error {
 	return err
 }
 
-// syncRoutes reloads the engine's routes whenever specs or operation
-// settings change, locally or on another instance, and applies changes made
-// by other instances for as long as ctx lives.
-func syncRoutes(ctx context.Context, cat *catalog.Catalog, engine *proxy.Engine, log *slog.Logger) {
-	notify := make(chan struct{}, 1)
-	cat.OnChange(func(cs catalog.ChangeSet) {
-		if !cs.Touches(models.KindSpec, models.KindOperationSettings) {
-			return
-		}
-		select {
-		case notify <- struct{}{}:
-		default:
-		}
-	})
-	engine.StartRouteSync(ctx, notify)
+// followRemoteChanges applies changes made by other instances to cat for as
+// long as ctx lives. The proxy engine follows the catalog itself, so a remote
+// change to a spec is served as soon as it is applied.
+func followRemoteChanges(ctx context.Context, cat *catalog.Catalog, log *slog.Logger) {
 	go func() {
 		if err := cat.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Error("Cross-instance config sync stopped", "event", "config_sync_failed", "error", err)

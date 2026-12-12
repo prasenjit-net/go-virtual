@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
@@ -29,7 +30,7 @@ func startFakeBackend(statusCode int, body string, headers map[string]string) *h
 func makeTestRecorder(t *testing.T) (*Recorder, storage.Storage) {
 	t.Helper()
 	store := catalogtest.NewLegacyStore(t)
-	return NewRecorder(store), store
+	return NewRecorder(store.Catalog()), store
 }
 
 // recorderOp returns an operation the store knows, so recorded responses can
@@ -42,37 +43,6 @@ func recorderOp(t *testing.T, s storage.Storage, name string) *models.Operation 
 		t.Fatal(err)
 	}
 	return op
-}
-
-type barrierStorage struct {
-	storage.Storage
-	mu      sync.Mutex
-	waiting int
-	release chan struct{}
-}
-
-func newBarrierStorage(inner storage.Storage) *barrierStorage {
-	return &barrierStorage{
-		Storage: inner,
-		release: make(chan struct{}),
-	}
-}
-
-func (b *barrierStorage) GetResponseConfigsByOperation(opID string) ([]*models.ResponseConfig, error) {
-	b.mu.Lock()
-	b.waiting++
-	if b.waiting == 2 {
-		close(b.release)
-	}
-	release := b.release
-	b.mu.Unlock()
-
-	select {
-	case <-release:
-	case <-time.After(250 * time.Millisecond):
-	}
-
-	return b.Storage.GetResponseConfigsByOperation(opID)
 }
 
 // ---- ProxyAndRecord ----
@@ -325,15 +295,16 @@ func TestRecordResponse_UpdatesExistingEntry(t *testing.T) {
 	}
 }
 
+// Concurrent saves for one signature look up and write in one transaction,
+// so they update a single entry.
 func TestSaveResponse_ConcurrentSameSignatureDoesNotDuplicate(t *testing.T) {
-	inner := catalogtest.NewLegacyStore(t)
-	store := newBarrierStorage(inner)
-	rec := NewRecorder(store)
-	op := recorderOp(t, inner, "op-concurrent-1")
+	rec, store := makeTestRecorder(t)
+	op := recorderOp(t, store, "op-concurrent-1")
 
+	const writers = 8
 	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < 2; i++ {
+	for i := 0; i < writers; i++ {
 		wg.Add(1)
 		body := fmt.Sprintf(`{"version":%d}`, i+1)
 		go func(body string) {
@@ -346,7 +317,7 @@ func TestSaveResponse_ConcurrentSameSignatureDoesNotDuplicate(t *testing.T) {
 	close(start)
 	wg.Wait()
 
-	cfgs, err := inner.GetResponseConfigsByOperation(op.ID)
+	cfgs, err := store.GetResponseConfigsByOperation(op.ID)
 	if err != nil {
 		t.Fatalf("GetResponseConfigsByOperation: %v", err)
 	}
@@ -355,6 +326,33 @@ func TestSaveResponse_ConcurrentSameSignatureDoesNotDuplicate(t *testing.T) {
 	}
 	if cfgs[0].EffectiveOrigin() != models.ResponseOriginProxy {
 		t.Fatalf("expected proxy origin, got %q", cfgs[0].EffectiveOrigin())
+	}
+}
+
+// A response for an operation that no longer exists is dropped quietly.
+func TestSaveResponse_SkipsMissingOperation(t *testing.T) {
+	rec, store := makeTestRecorder(t)
+	op := &models.Operation{ID: "gone"}
+	rec.SaveResponse(op, "sig", 200, nil, "x", models.ResponseOriginProxy)
+	if cfgs, _ := store.GetResponseConfigsByOperation("gone"); len(cfgs) != 0 {
+		t.Fatalf("recorded %d configs for a missing operation", len(cfgs))
+	}
+}
+
+// A read-only (headless) catalog records nothing.
+func TestSaveResponse_SkipsReadOnlyCatalog(t *testing.T) {
+	backend := storage.NewMemoryBackend()
+	writable := catalogtest.OpenLegacyStore(t, backend)
+	op := recorderOp(t, writable, "op-headless")
+
+	ro, err := catalog.Open(t.Context(), backend, catalog.Options{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	NewRecorder(ro).SaveResponse(op, "sig", 200, nil, "x", models.ResponseOriginProxy)
+	if got := ro.View().Responses(op.ID); len(got) != 0 {
+		t.Fatalf("read-only catalog holds %d recorded configs", len(got))
 	}
 }
 
@@ -418,8 +416,7 @@ func TestSkipRecordedResponseHeaders_ContainsExpected(t *testing.T) {
 // ---- NewRecorder ----
 
 func TestNewRecorder(t *testing.T) {
-	store := catalogtest.NewLegacyStore(t)
-	rec := NewRecorder(store)
+	rec := NewRecorder(catalogtest.NewCatalog(t))
 	if rec == nil {
 		t.Fatal("expected non-nil recorder")
 	}

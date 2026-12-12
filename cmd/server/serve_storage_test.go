@@ -7,21 +7,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/proxy"
-	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
 var quietLog = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -79,35 +73,4 @@ func TestOpenCatalogMemory(t *testing.T) {
 	if len(cat.View().AIScenarios()) == 0 {
 		t.Fatal("default AI scenarios not seeded")
 	}
-}
-
-// A spec written through the catalog is served on later requests without
-// anyone calling ReloadRoutes.
-func TestSyncRoutesServesCatalogWrites(t *testing.T) {
-	cat, err := openCatalog(context.Background(), storageOptions{Type: config.StorageTypeMemory}, quietLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cat.Close()
-	store := catalog.NewLegacyStore(cat)
-	engine := proxy.NewEngine(store, stats.NewCollector(), tracing.NewService(10))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	syncRoutes(ctx, cat, engine, quietLog)
-
-	opID := catalogtest.AddOp(t, store, "s1", "GET", "/synced")
-	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "r1", OperationID: opID, Name: "ok", StatusCode: 200, Body: `{"synced":true}`, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/synced", nil))
-		if w.Code == http.StatusOK && strings.Contains(w.Body.String(), "synced") {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the spec written through the catalog was never served")
 }
