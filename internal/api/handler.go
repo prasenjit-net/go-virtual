@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"time"
 
@@ -90,20 +92,14 @@ func NewHandler(cfg HandlerConfig) *Handler {
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
 
-// generateID generates a unique ID
+// generateID generates a unique ID: a timestamp for readability plus 64
+// random bits, so IDs created in the same second never collide.
 func generateID() string {
-	return time.Now().Format("20060102150405") + "-" + randomString(8)
-}
-
-// randomString generates a random string of n chars
-func randomString(n int) string {
-	const letters = "abcdefghijklmnopqrstuvwxyz0123456789"
-	b := make([]byte, n)
-	for i := range b {
-		b[i] = letters[time.Now().UnixNano()%int64(len(letters))]
-		time.Sleep(time.Nanosecond)
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // crypto/rand does not fail on supported platforms
 	}
-	return string(b)
+	return time.Now().Format("20060102150405") + "-" + hex.EncodeToString(b[:])
 }
 
 // normalizeTag returns a lower-cased, trimmed tag name.
