@@ -720,6 +720,13 @@ func schemaTypeHint(s *openapi3.Schema) string {
 	}
 }
 
+// OperationID returns the ID an operation derived from a spec gets: a hash of
+// the spec ID, the upper-case HTTP method and the path template, so it stays
+// the same when the spec content is re-imported.
+func OperationID(specID, method, path string) string {
+	return generateOperationID(specID, strings.ToUpper(method), path)
+}
+
 // generateOperationID generates a deterministic operation ID based on spec, method, and path
 func generateOperationID(specID, method, path string) string {
 	// Create a deterministic hash from spec ID + method + path
