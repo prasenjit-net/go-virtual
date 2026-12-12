@@ -9,21 +9,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/scripting"
 )
 
-// scriptWithSource builds the JSON-serialisable representation of a Script,
-// explicitly including the Source field (which has json:"-" on the struct).
-func scriptWithSource(s *models.Script) map[string]any {
-	return map[string]any{
-		"id":          s.ID,
-		"name":        s.Name,
-		"description": s.Description,
-		"timeout":     s.Timeout,
-		"enabled":     s.Enabled,
-		"createdAt":   s.CreatedAt,
-		"updatedAt":   s.UpdatedAt,
-		"source":      s.Source,
-	}
-}
-
 // ListScripts returns all scripts (metadata only, no source).
 func (h *Handler) ListScripts(c *gin.Context) {
 	scripts, err := h.store.GetAllScripts()
@@ -42,6 +27,7 @@ func (h *Handler) ListScripts(c *gin.Context) {
 			"enabled":     s.Enabled,
 			"createdAt":   s.CreatedAt,
 			"updatedAt":   s.UpdatedAt,
+			"rev":         s.Rev,
 		}
 	}
 	c.JSON(http.StatusOK, result)
@@ -85,7 +71,7 @@ func (h *Handler) CreateScript(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, scriptWithSource(script))
+	c.JSON(http.StatusCreated, script)
 }
 
 // GetScript retrieves a script by ID (includes source).
@@ -96,7 +82,7 @@ func (h *Handler) GetScript(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
 		return
 	}
-	c.JSON(http.StatusOK, scriptWithSource(script))
+	c.JSON(http.StatusOK, script)
 }
 
 // UpdateScript updates an existing script.
@@ -143,7 +129,7 @@ func (h *Handler) UpdateScript(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, scriptWithSource(existing))
+	c.JSON(http.StatusOK, existing)
 }
 
 // DeleteScript deletes a script and all its bindings.

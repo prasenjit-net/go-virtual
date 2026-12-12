@@ -105,43 +105,4 @@ func TestFileStorageAIScenarioPersistenceAndMigration(t *testing.T) {
 	if _, err := reloaded.GetAIScenario("shared"); err == nil {
 		t.Fatal("expected deleted scenario lookup to fail")
 	}
-
-	legacyDir := t.TempDir()
-	legacy, err := NewFileStorage(legacyDir)
-	if err != nil {
-		t.Fatalf("legacy NewFileStorage error: %v", err)
-	}
-
-	spec := &models.Spec{
-		ID:          "spec-1",
-		Name:        "Legacy",
-		AIScenarios: []models.AIScenario{{ID: "legacy-scenario", Name: "legacy_error", ResponseKind: models.AIScenarioKindError, StatusCode: 418, Enabled: true}},
-	}
-	spec.NormalizeMode()
-	if err := legacy.CreateSpec(spec); err != nil {
-		t.Fatalf("CreateSpec error: %v", err)
-	}
-
-	reloadedLegacy, err := NewFileStorage(legacyDir)
-	if err != nil {
-		t.Fatalf("reload legacy storage error: %v", err)
-	}
-
-	migrated, err := reloadedLegacy.ListAIScenarios()
-	if err != nil {
-		t.Fatalf("ListAIScenarios error: %v", err)
-	}
-	if models.FindAIScenario(derefAIScenarios(migrated), "legacy_error") == nil {
-		t.Fatal("expected legacy spec scenario to migrate into global AI scenarios")
-	}
-}
-
-func derefAIScenarios(items []*models.AIScenario) []models.AIScenario {
-	result := make([]models.AIScenario, 0, len(items))
-	for _, item := range items {
-		if item != nil {
-			result = append(result, *item)
-		}
-	}
-	return result
 }

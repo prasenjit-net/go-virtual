@@ -65,8 +65,7 @@ func (f *FileStorage) loadAll() error {
 	}
 
 	// Load global AI scenarios
-	aiScenariosLoaded, err := f.loadAIScenarios()
-	if err != nil {
+	if _, err := f.loadAIScenarios(); err != nil {
 		return err
 	}
 
@@ -181,14 +180,6 @@ func (f *FileStorage) loadAll() error {
 		if err := f.saveResponseConfig(cfg); err != nil {
 			// Log but don't fail - data is still in memory
 			fmt.Printf("Warning: failed to migrate response config %s to new format: %v\n", cfg.ID, err)
-		}
-	}
-
-	if !aiScenariosLoaded {
-		if migrated := f.migrateLegacyAIScenariosFromSpecs(); migrated {
-			if err := f.saveAIScenarios(); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -313,32 +304,6 @@ func (f *FileStorage) saveAIScenarios() error {
 	}
 
 	return os.WriteFile(f.aiScenariosFilePath(), data, 0644)
-}
-
-func (f *FileStorage) migrateLegacyAIScenariosFromSpecs() bool {
-	changed := false
-	seenNames := make(map[string]struct{})
-	for _, scenario := range f.memory.aiScenarios {
-		seenNames[strings.ToLower(strings.TrimSpace(scenario.Name))] = struct{}{}
-	}
-
-	for _, spec := range f.memory.specs {
-		for _, scenario := range models.NormalizeAIScenarios(spec.AIScenarios) {
-			key := strings.ToLower(strings.TrimSpace(scenario.Name))
-			if key == "" {
-				continue
-			}
-			if _, exists := seenNames[key]; exists {
-				continue
-			}
-			scenarioCopy := scenario
-			f.memory.aiScenarios[scenarioCopy.ID] = &scenarioCopy
-			seenNames[key] = struct{}{}
-			changed = true
-		}
-	}
-
-	return changed
 }
 
 // loadSpecContent loads the OpenAPI spec content from a separate file
@@ -1319,7 +1284,7 @@ func (f *FileStorage) CreateCollectionMapping(cm *models.CollectionMapping) erro
 	if err := f.memory.CreateCollectionMapping(cm); err != nil {
 		return err
 	}
-	switch cm.Scope() {
+	switch cm.Scope().Kind() {
 	case "spec":
 		return f.saveSpecCollectionMappings(cm.SpecID)
 	case "operation":
@@ -1336,7 +1301,7 @@ func (f *FileStorage) UpdateCollectionMapping(cm *models.CollectionMapping) erro
 	if err := f.memory.UpdateCollectionMapping(cm); err != nil {
 		return err
 	}
-	switch cm.Scope() {
+	switch cm.Scope().Kind() {
 	case "spec":
 		return f.saveSpecCollectionMappings(cm.SpecID)
 	case "operation":
@@ -1356,7 +1321,7 @@ func (f *FileStorage) DeleteCollectionMapping(id string) error {
 	if !exists {
 		return fmt.Errorf("collection mapping not found: %s", id)
 	}
-	scope := cm.Scope()
+	scope := cm.Scope().Kind()
 	specID, operationID, responseConfigID := cm.SpecID, cm.OperationID, cm.ResponseConfigID
 
 	if err := f.memory.DeleteCollectionMapping(id); err != nil {

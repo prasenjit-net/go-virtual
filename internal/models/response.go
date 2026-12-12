@@ -21,6 +21,7 @@ const (
 type ResponseConfig struct {
 	ID            string            `json:"id"`
 	OperationID   string            `json:"operationId"`
+	SpecID        string            `json:"specId,omitempty"` // Set by storage from the operation; never trusted from clients
 	Name          string            `json:"name"`
 	Description   string            `json:"description"`
 	Tag           string            `json:"tag"`
@@ -42,6 +43,8 @@ type ResponseConfig struct {
 	// overrides used when Kind is ResponseKindCollection. Nil for manual
 	// responses.
 	CollectionResponse *CollectionResponseConfig `json:"collectionResponse,omitempty"`
+
+	Rev int64 `json:"rev"`
 }
 
 // EffectiveKind returns r.Kind, normalizing an empty/unrecognised value to
@@ -65,19 +68,19 @@ func (r *ResponseConfig) IsCollectionResponse() bool {
 
 // ResponseConfigInput represents input for creating/updating a response config
 type ResponseConfigInput struct {
-	Name               string                     `json:"name"`
-	Description        string                     `json:"description"`
-	Tag                string                     `json:"tag"`
-	Priority           int                        `json:"priority"`
-	Conditions         []Condition                `json:"conditions"`
-	ConditionTree      *ConditionNode             `json:"conditionTree,omitempty"`
-	StatusCode         int                        `json:"statusCode"`
-	Headers            map[string]string          `json:"headers"`
-	Body               string                     `json:"body"`
-	Delay              int                        `json:"delay"`
-	Enabled            bool                       `json:"enabled"`
-	Kind               ResponseKind               `json:"kind,omitempty"`
-	CollectionResponse *CollectionResponseConfig  `json:"collectionResponse,omitempty"`
+	Name               string                    `json:"name"`
+	Description        string                    `json:"description"`
+	Tag                string                    `json:"tag"`
+	Priority           int                       `json:"priority"`
+	Conditions         []Condition               `json:"conditions"`
+	ConditionTree      *ConditionNode            `json:"conditionTree,omitempty"`
+	StatusCode         int                       `json:"statusCode"`
+	Headers            map[string]string         `json:"headers"`
+	Body               string                    `json:"body"`
+	Delay              int                       `json:"delay"`
+	Enabled            bool                      `json:"enabled"`
+	Kind               ResponseKind              `json:"kind,omitempty"`
+	CollectionResponse *CollectionResponseConfig `json:"collectionResponse,omitempty"`
 }
 
 // ResponseConfigUpdate represents input for updating a response config
