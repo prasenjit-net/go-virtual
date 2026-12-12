@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
@@ -70,12 +71,16 @@ func cloneEntity(e models.Entity) models.Entity {
 	return out
 }
 
-// copyInto deep-copies src into dst, which must have the same type.
+// copyInto deep-copies src into dst, a pointer to the same type. dst is
+// cleared first: json.Unmarshal would otherwise merge into maps dst already
+// holds (which callers may share) and keep fields src omits.
 func copyInto(dst, src any) {
 	data, err := json.Marshal(src)
 	if err != nil {
 		panic(fmt.Sprintf("catalog: copy %T: %v", src, err))
 	}
+	v := reflect.ValueOf(dst).Elem()
+	v.Set(reflect.Zero(v.Type()))
 	if err := json.Unmarshal(data, dst); err != nil {
 		panic(fmt.Sprintf("catalog: copy %T: %v", src, err))
 	}

@@ -967,3 +967,24 @@ func TestOpenRacingAnotherInstanceSeedsOnce(t *testing.T) {
 		t.Errorf("backend holds %d records, want %d", len(recs), want)
 	}
 }
+
+// Put writes the stored values back into the caller's entity. It must give
+// the entity fresh maps rather than writing into the ones it holds, which the
+// caller may share (the proxy recorder shares response headers with the
+// response being served).
+func TestPutDoesNotWriteIntoCallerMaps(t *testing.T) {
+	c, _ := newCatalog(t)
+	addSpec(t, c, "s")
+	op := opID(t, c.View(), "s", "GET", "/pets")
+	shared := map[string]string{"A": "1"}
+	cfg := &models.ResponseConfig{ID: "r", OperationID: op, Name: "r", StatusCode: 200, Headers: shared}
+	update(t, c, func(tx *Tx) error { return tx.Put(cfg) })
+
+	cfg.Headers["B"] = "2"
+	if len(shared) != 1 {
+		t.Errorf("Put left the caller's shared map in cfg.Headers: %v", shared)
+	}
+	if got, _ := c.View().Response("r"); len(got.Headers) != 1 {
+		t.Errorf("stored headers changed through the caller's map: %v", got.Headers)
+	}
+}
