@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/archive"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
@@ -28,6 +29,9 @@ func newTestStore(t *testing.T) *store.GlobalStore {
 	}
 	return gs
 }
+
+// petsOpID is the ID of GET /pets in spec-001, as derived from its content.
+var petsOpID = catalogtest.OpID("spec-001", "GET", "/pets")
 
 // seedStorage populates a Storage with one spec, one tag, one response config, one script, and one binding.
 func seedStorage(t *testing.T, stor storage.Storage) {
@@ -50,7 +54,7 @@ func seedStorage(t *testing.T, stor storage.Storage) {
 	}
 
 	op := &models.Operation{
-		ID:          "op-001",
+		ID:          petsOpID,
 		SpecID:      "spec-001",
 		Method:      "GET",
 		Path:        "/pets",
@@ -63,7 +67,7 @@ func seedStorage(t *testing.T, stor storage.Storage) {
 
 	cfg := &models.ResponseConfig{
 		ID:          "resp-001",
-		OperationID: "op-001",
+		OperationID: petsOpID,
 		Name:        "default-200",
 		StatusCode:  200,
 		Body:        `{"pets":[]}`,
@@ -85,7 +89,7 @@ func seedStorage(t *testing.T, stor storage.Storage) {
 
 	binding := &models.ScriptBinding{
 		ID:          "bind-001",
-		OperationID: "op-001",
+		OperationID: petsOpID,
 		ScriptID:    "script-001",
 		Order:       0,
 	}
@@ -96,7 +100,7 @@ func seedStorage(t *testing.T, stor storage.Storage) {
 
 // TestBuildAndParseManifest checks SHA-256 and round-trip manifest parsing.
 func TestBuildAndParseManifest(t *testing.T) {
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	if err := gs.Set("greeting", "hello"); err != nil {
 		t.Fatalf("set store: %v", err)
@@ -130,7 +134,7 @@ func TestBuildAndParseManifest(t *testing.T) {
 
 // TestRoundTrip builds a ZIP and restores it into a fresh storage.
 func TestRoundTrip(t *testing.T) {
-	src := storage.NewMemoryStorage()
+	src := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	if err := gs.Set("key1", "value1"); err != nil {
 		t.Fatalf("set store: %v", err)
@@ -142,7 +146,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("BuildZIP: %v", err)
 	}
 
-	dst := storage.NewMemoryStorage()
+	dst := catalogtest.NewLegacyStore(t)
 	dstGS := newTestStore(t)
 
 	result, err := archive.ApplyZIP(zipBytes, archive.RestoreOptions{}, dst, dstGS, nil)
@@ -183,7 +187,7 @@ func TestRoundTrip(t *testing.T) {
 
 // TestChecksumFailure ensures ApplyZIP rejects a tampered archive.
 func TestChecksumFailure(t *testing.T) {
-	src := storage.NewMemoryStorage()
+	src := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, src)
 
@@ -199,7 +203,7 @@ func TestChecksumFailure(t *testing.T) {
 		tampered[i] ^= 0xFF
 	}
 
-	dst := storage.NewMemoryStorage()
+	dst := catalogtest.NewLegacyStore(t)
 	dstGS := newTestStore(t)
 	_, err = archive.ApplyZIP(tampered, archive.RestoreOptions{}, dst, dstGS, nil)
 	// Tampered ZIPs will likely fail to open — we just need *some* error.
@@ -210,7 +214,7 @@ func TestChecksumFailure(t *testing.T) {
 
 // TestWipeFirst verifies that existing data is removed before applying the archive.
 func TestWipeFirst(t *testing.T) {
-	src := storage.NewMemoryStorage()
+	src := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, src)
 
@@ -220,7 +224,7 @@ func TestWipeFirst(t *testing.T) {
 	}
 
 	// Add an extra spec to the destination that is NOT in the archive.
-	dst := storage.NewMemoryStorage()
+	dst := catalogtest.NewLegacyStore(t)
 	extraSpec := &models.Spec{ID: "extra-spec", Name: "extra", Content: miniPetstoreYAML}
 	if err := dst.CreateSpec(extraSpec); err != nil {
 		t.Fatalf("create extra spec: %v", err)
@@ -252,7 +256,7 @@ func TestWipeFirst(t *testing.T) {
 // TestManagerCreate_List_Delete exercises the ArchiveManager lifecycle.
 func TestManagerCreate_List_Delete(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -288,7 +292,7 @@ func TestManagerCreate_List_Delete(t *testing.T) {
 // TestManagerRestore checks pre-restore backup creation and data application.
 func TestManagerRestore(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -343,7 +347,7 @@ paths:
 // TestManagerSave validates that an externally supplied ZIP can be saved and retrieved.
 func TestManagerSave(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -373,7 +377,7 @@ func TestManagerSave(t *testing.T) {
 // TestManagerSave_TooLarge ensures oversized uploads are rejected.
 func TestManagerSave_TooLarge(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 
 	mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -390,7 +394,7 @@ func TestManagerSave_TooLarge(t *testing.T) {
 // TestManagerSave_InvalidZIP ensures garbage bytes are rejected.
 func TestManagerSave_InvalidZIP(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 
 	mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -407,7 +411,7 @@ func TestManagerSave_InvalidZIP(t *testing.T) {
 // TestManagerRebuildIndex tests that a deleted index.json is rebuilt from disk ZIPs.
 func TestManagerRebuildIndex(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -436,7 +440,7 @@ func TestManagerRebuildIndex(t *testing.T) {
 // TestManagerLoadIndex_Corrupt tests that a corrupt index.json is rebuilt from disk ZIPs.
 func TestManagerLoadIndex_Corrupt(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -465,7 +469,7 @@ func TestManagerLoadIndex_Corrupt(t *testing.T) {
 // TestManagerGet_NotFound checks that Get returns an error for an unknown ID.
 func TestManagerGet_NotFound(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 
 	mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -480,7 +484,7 @@ func TestManagerGet_NotFound(t *testing.T) {
 // TestManagerDelete_NotFound checks that Delete returns an error for an unknown ID.
 func TestManagerDelete_NotFound(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 
 	mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -495,7 +499,7 @@ func TestManagerDelete_NotFound(t *testing.T) {
 // TestManagerFilePath_NotFound checks that FilePath returns an error for an unknown ID.
 func TestManagerFilePath_NotFound(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 
 	mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -510,7 +514,7 @@ func TestManagerFilePath_NotFound(t *testing.T) {
 // TestManagerSortOrder verifies that archives are returned newest-first.
 func TestManagerSortOrder(t *testing.T) {
 	dir := t.TempDir()
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	seedStorage(t, stor)
 
@@ -540,7 +544,7 @@ func TestManagerSortOrder(t *testing.T) {
 // ── SnapshotArchiveManager tests ─────────────────────────────────────────────
 
 func TestSnapshotMode(t *testing.T) {
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, stor)
 
@@ -552,7 +556,7 @@ t.Fatalf("expected ModeSnapshot, got %q", mgr.Mode())
 }
 
 func TestSnapshotDownloadAndRestore(t *testing.T) {
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, stor)
 
@@ -577,7 +581,7 @@ t.Errorf("meta.SizeBytes=%d, len(zipBytes)=%d", meta.SizeBytes, len(zipBytes))
 }
 
 // Wipe destination and restore
-dest := storage.NewMemoryStorage()
+dest := catalogtest.NewLegacyStore(t)
 gsDest := newTestStore(t)
 mgr2 := archive.NewSnapshotArchiveManager(dest, gsDest, nil)
 
@@ -602,7 +606,7 @@ t.Error("expected at least one spec after restore")
 }
 
 func TestSnapshotFullModeStubsReturnError(t *testing.T) {
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 mgr := archive.NewSnapshotArchiveManager(stor, gs, nil)
 
@@ -632,7 +636,7 @@ t.Errorf("Restore: expected ErrSnapshotMode, got %v", err)
 
 func TestArchiveManagerSnapshotStubsReturnError(t *testing.T) {
 dir := t.TempDir()
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
 if err != nil {
@@ -652,9 +656,9 @@ t.Errorf("RestoreSnapshot: expected ErrFullMode, got %v", err)
 
 func TestArchiveServiceInterface(t *testing.T) {
 // Both implementations must satisfy the interface at compile time.
-var _ archive.ArchiveService = archive.NewSnapshotArchiveManager(storage.NewMemoryStorage(), newTestStore(t), nil)
+var _ archive.ArchiveService = archive.NewSnapshotArchiveManager(catalogtest.NewLegacyStore(t), newTestStore(t), nil)
 dir := t.TempDir()
-mgr, err := archive.NewArchiveManager(dir, storage.NewMemoryStorage(), newTestStore(t), nil)
+mgr, err := archive.NewArchiveManager(dir, catalogtest.NewLegacyStore(t), newTestStore(t), nil)
 if err != nil {
 t.Fatalf("NewArchiveManager: %v", err)
 }
@@ -672,7 +676,7 @@ t.Error("ErrFullMode.Error() should be non-empty")
 }
 
 func TestSnapshotRestoreCorruptZIP(t *testing.T) {
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 mgr := archive.NewSnapshotArchiveManager(stor, gs, nil)
 
@@ -685,7 +689,7 @@ t.Error("expected error restoring corrupt ZIP")
 
 func TestManagerRebuildIndex_MultipleArchives(t *testing.T) {
 dir := t.TempDir()
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, stor)
 
@@ -721,7 +725,7 @@ t.Errorf("expected newest-first, got %q", list[0].Label)
 
 func TestManagerRestoreWithBackup(t *testing.T) {
 dir := t.TempDir()
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, stor)
 
@@ -747,7 +751,7 @@ t.Errorf("expected >= 2 archives after restore with backup, got %d", len(mgr.Lis
 }
 
 func TestWipeFirst_WithRichStore(t *testing.T) {
-src := storage.NewMemoryStorage()
+src := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, src)
 
@@ -758,7 +762,7 @@ t.Fatalf("BuildZIP: %v", err)
 
 // Use a destination that also has seeded data (scripts, tags, operations)
 // so wipeAll exercises the loop bodies for each entity type.
-dst := storage.NewMemoryStorage()
+dst := catalogtest.NewLegacyStore(t)
 dstGS := newTestStore(t)
 seedStorage(t, dst)
 _ = dstGS.Set("extra-key", "should-be-gone")
@@ -780,7 +784,7 @@ t.Error("extra store key should have been wiped")
 
 func TestManagerRestore_InvalidID(t *testing.T) {
 dir := t.TempDir()
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 
 mgr, err := archive.NewArchiveManager(dir, stor, gs, nil)
@@ -796,7 +800,7 @@ t.Error("expected error when restoring nonexistent archive")
 
 func TestManagerRestore_DeletedFile(t *testing.T) {
 dir := t.TempDir()
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 seedStorage(t, stor)
 
@@ -823,7 +827,7 @@ t.Error("expected error when ZIP file is missing")
 }
 
 func TestBuildZIP_JSONSpec(t *testing.T) {
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 
 // Create a spec with JSON content (not YAML).
@@ -842,7 +846,7 @@ t.Fatalf("BuildZIP: %v", err)
 }
 
 // Verify we can read it back.
-result, err := archive.ApplyZIP(zipBytes, archive.RestoreOptions{WipeFirst: true}, storage.NewMemoryStorage(), newTestStore(t), nil)
+result, err := archive.ApplyZIP(zipBytes, archive.RestoreOptions{WipeFirst: true}, catalogtest.NewLegacyStore(t), newTestStore(t), nil)
 if err != nil {
 t.Fatalf("ApplyZIP: %v", err)
 }
@@ -853,7 +857,7 @@ t.Errorf("expected at least 1 spec created, got %d", result.Created["specs"])
 
 func TestApplyZIP_UnsupportedVersion(t *testing.T) {
 // Build a valid ZIP, then tamper with manifest.json to have a different version.
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 gs := newTestStore(t)
 zipBytes, _, err := archive.BuildZIP("test", stor, gs, nil)
 if err != nil {
@@ -887,7 +891,7 @@ w.Write(content)
 }
 zw.Close()
 
-_, err = archive.ApplyZIP(newBuf.Bytes(), archive.RestoreOptions{}, storage.NewMemoryStorage(), newTestStore(t), nil)
+_, err = archive.ApplyZIP(newBuf.Bytes(), archive.RestoreOptions{}, catalogtest.NewLegacyStore(t), newTestStore(t), nil)
 if err == nil || !strings.Contains(err.Error(), "unsupported version") {
 t.Errorf("expected unsupported version error, got %v", err)
 }
@@ -902,7 +906,7 @@ t.Error("expected error for invalid JSON manifest")
 
 // TestCollectionRoundTrip verifies that collections are exported and restored correctly.
 func TestCollectionRoundTrip(t *testing.T) {
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	cb := store.NewMemoryCollectionBackend()
 
@@ -957,7 +961,7 @@ func TestCollectionRoundTrip(t *testing.T) {
 
 // TestCollectionWipeFirst verifies that existing collections are dropped before restoring.
 func TestCollectionWipeFirst(t *testing.T) {
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	gs := newTestStore(t)
 	cb := store.NewMemoryCollectionBackend()
 	if _, err := cb.SeedInsert("items", map[string]any{"x": 1}); err != nil {

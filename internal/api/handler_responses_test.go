@@ -7,21 +7,22 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
 // ── ListResponseConfigs ───────────────────────────────────────────────────────
 
 func TestListResponseConfigs(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/users")
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/users"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: "op-1", Name: "Success", Priority: 1})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-2", OperationID: "op-1", Name: "Error", Priority: 2})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/users"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: op1ID, Name: "Success", Priority: 1})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-2", OperationID: op1ID, Name: "Error", Priority: 2})
 
 	r.GET("/operations/:id/responses", handler.ListResponseConfigs)
-	req := httptest.NewRequest("GET", "/operations/op-1/responses", nil)
+	req := httptest.NewRequest("GET", "/operations/"+op1ID+"/responses", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -38,10 +39,10 @@ func TestListResponseConfigs(t *testing.T) {
 // ── CreateResponseConfig ──────────────────────────────────────────────────────
 
 func TestCreateResponseConfig(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/users")
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/users"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/users"})
 
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
@@ -52,7 +53,7 @@ func TestCreateResponseConfig(t *testing.T) {
 		"headers":    map[string]string{"Content-Type": "application/json"},
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -88,11 +89,10 @@ func TestCreateResponseConfig_OperationNotFound(t *testing.T) {
 
 func TestCreateResponseConfig_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/test"})
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
-	req := httptest.NewRequest("POST", "/operations/op-1/responses", bytes.NewReader([]byte("not-json")))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses", bytes.NewReader([]byte("not-json")))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -104,14 +104,13 @@ func TestCreateResponseConfig_InvalidJSON(t *testing.T) {
 
 func TestCreateResponseConfig_WithTag(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/test"})
 	store.CreateTag(&models.Tag{Name: "blue"})
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
 	body := map[string]interface{}{"name": "Tagged", "statusCode": 200, "tag": "blue"}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -123,13 +122,12 @@ func TestCreateResponseConfig_WithTag(t *testing.T) {
 
 func TestCreateResponseConfig_InvalidTag(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/test"})
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
 	body := map[string]interface{}{"name": "Bad Tag", "statusCode": 200, "tag": "nonexistent-tag"}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -143,8 +141,9 @@ func TestCreateResponseConfig_InvalidTag(t *testing.T) {
 
 func TestGetResponseConfig(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: "op-1", Name: "Default", StatusCode: 200})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: op1ID, Name: "Default", StatusCode: 200})
 	r.GET("/responses/:id", handler.GetResponseConfig)
 
 	req := httptest.NewRequest("GET", "/responses/config-1", nil)
@@ -179,9 +178,8 @@ func TestGetResponseConfig_NotFound(t *testing.T) {
 func TestUpdateResponseConfig(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: "op-1", Name: "Old Name", StatusCode: 200})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/test"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: op1ID, Name: "Old Name", StatusCode: 200})
 
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
@@ -222,7 +220,8 @@ func TestUpdateResponseConfig_NotFound(t *testing.T) {
 
 func TestUpdateResponseConfig_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", StatusCode: 200})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, StatusCode: 200})
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
 	req := httptest.NewRequest("PUT", "/responses/cfg-1", bytes.NewReader([]byte("not-json")))
@@ -237,7 +236,8 @@ func TestUpdateResponseConfig_InvalidJSON(t *testing.T) {
 
 func TestUpdateResponseConfig_AllFields(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", StatusCode: 200})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, StatusCode: 200})
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
 	conditions := []models.Condition{{Source: "query", Key: "env", Operator: "eq", Value: "prod"}}
@@ -277,8 +277,9 @@ func TestUpdateResponseConfig_AllFields(t *testing.T) {
 
 func TestUpdateResponseConfig_WithTag(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	store.CreateTag(&models.Tag{Name: "blue"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", StatusCode: 200})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, StatusCode: 200})
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
 	update := map[string]interface{}{"tag": "blue"}
@@ -299,7 +300,8 @@ func TestUpdateResponseConfig_WithTag(t *testing.T) {
 
 func TestUpdateResponseConfig_WithInvalidTag(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", StatusCode: 200})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, StatusCode: 200})
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
 	update := map[string]interface{}{"tag": "nonexistent-tag"}
@@ -316,7 +318,9 @@ func TestUpdateResponseConfig_WithInvalidTag(t *testing.T) {
 
 func TestUpdateResponseConfig_EmptyTag(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", StatusCode: 200, Tag: "blue"})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	store.CreateTag(&models.Tag{Name: "blue"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, StatusCode: 200, Tag: "blue"})
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
 
 	update := map[string]interface{}{"tag": ""} // empty → default
@@ -340,9 +344,8 @@ func TestUpdateResponseConfig_EmptyTag(t *testing.T) {
 func TestDeleteResponseConfig(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: "op-1", Name: "Default"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/test"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: op1ID, Name: "Default"})
 
 	r.DELETE("/responses/:id", handler.DeleteResponseConfig)
 	req := httptest.NewRequest("DELETE", "/responses/config-1", nil)
@@ -374,8 +377,9 @@ func TestDeleteResponseConfig_NotFound(t *testing.T) {
 
 func TestUpdateResponsePriority(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Priority: 5, StatusCode: 200})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Priority: 5, StatusCode: 200})
 	r.PUT("/responses/:id/priority", handler.UpdateResponsePriority)
 
 	body := []byte(`{"priority":2}`)
@@ -411,7 +415,8 @@ func TestUpdateResponsePriority_NotFound(t *testing.T) {
 
 func TestUpdateResponsePriority_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: "op-1", Priority: 1})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "cfg-1", OperationID: op1ID, Priority: 1})
 	r.PUT("/responses/:id/priority", handler.UpdateResponsePriority)
 
 	req := httptest.NewRequest("PUT", "/responses/cfg-1/priority", bytes.NewReader([]byte("not-json")))

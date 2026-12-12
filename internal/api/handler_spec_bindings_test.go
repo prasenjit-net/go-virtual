@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
@@ -30,9 +31,7 @@ func setupSpecBindingTest(t *testing.T) (*Handler, storage.Storage, func(*http.R
 
 func seedSpecBindingData(t *testing.T, store storage.Storage) {
 	t.Helper()
-	if err := store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Spec One"}); err != nil {
-		t.Fatalf("CreateSpec: %v", err)
-	}
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec One"})
 	if err := store.CreateScript(&models.Script{ID: "script-1", Name: "Script One", Source: "def run(req): return 1", Enabled: true}); err != nil {
 		t.Fatalf("CreateScript: %v", err)
 	}

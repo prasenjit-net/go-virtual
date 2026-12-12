@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -34,8 +35,8 @@ func TestListSpecs_Empty(t *testing.T) {
 func TestListSpecs_WithSpecs(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", Version: "1.0", Enabled: true})
-	store.CreateSpec(&models.Spec{ID: "spec-2", Name: "API 2", Version: "2.0", Enabled: false})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", Version: "1.0", Enabled: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-2", Name: "API 2", Version: "2.0", Enabled: false})
 
 	r.GET("/specs", handler.ListSpecs)
 	req := httptest.NewRequest("GET", "/specs", nil)
@@ -126,7 +127,7 @@ func TestCreateSpec_InvalidJSON(t *testing.T) {
 func TestGetSpec_Exists(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", Version: "1.0", Content: "spec content"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", Version: "1.0"})
 	r.GET("/specs/:id", handler.GetSpec)
 
 	req := httptest.NewRequest("GET", "/specs/spec-1", nil)
@@ -161,7 +162,7 @@ func TestGetSpec_NotFound(t *testing.T) {
 func TestUpdateSpec(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Old Name", Version: "1.0", Enabled: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Old Name", Version: "1.0", Enabled: true})
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	update := map[string]interface{}{"name": "New Name", "enabled": false, "signatureHeaders": []string{" x-tenant ", "X-Virtual-Test"}}
@@ -204,7 +205,7 @@ func TestUpdateSpec_NotFound(t *testing.T) {
 
 func TestUpdateSpec_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1", bytes.NewReader([]byte("not-json")))
@@ -218,9 +219,9 @@ func TestUpdateSpec_InvalidJSON(t *testing.T) {
 }
 
 func TestUpdateSpec_WithBasePath(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/users")
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BasePath: "/v1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Path: "/users", FullPath: "/v1/users"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BasePath: "/v1"}, &models.Operation{Path: "/users", Method: "GET"})
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	update := map[string]interface{}{"basePath": "/v2"}
@@ -233,7 +234,7 @@ func TestUpdateSpec_WithBasePath(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	op, _ := store.GetOperation("op-1")
+	op, _ := store.GetOperation(op1ID)
 	if op.FullPath != "/v2/users" {
 		t.Errorf("expected FullPath '/v2/users', got %q", op.FullPath)
 	}
@@ -242,7 +243,7 @@ func TestUpdateSpec_WithBasePath(t *testing.T) {
 func TestUpdateSpec_WithBackendAndProxyMode(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://be"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://be"})
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	update := map[string]interface{}{"backendUri": "http://new-backend", "proxyMode": true}
@@ -267,7 +268,7 @@ func TestUpdateSpec_WithBackendAndProxyMode(t *testing.T) {
 func TestUpdateSpec_ProxyModeWithoutBackendURI(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"}) // no BackendURI
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"}) // no BackendURI
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	update := map[string]interface{}{"proxyMode": true}
@@ -285,7 +286,7 @@ func TestUpdateSpec_ProxyModeWithoutBackendURI(t *testing.T) {
 func TestUpdateSpec_AIModeWithoutConfiguredProvider(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id", handler.UpdateSpec)
 
 	update := map[string]interface{}{"mode": "ai"}
@@ -306,7 +307,7 @@ func TestUpdateSpec_AIModeWithoutConfiguredProvider(t *testing.T) {
 func TestSetSpecMode(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
 	r.PUT("/specs/:id/mode", handler.SetSpecMode)
 
 	update := map[string]interface{}{"mode": "proxy"}
@@ -328,7 +329,7 @@ func TestSetSpecMode(t *testing.T) {
 func TestSetSpecMode_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id/mode", handler.SetSpecMode)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/mode", bytes.NewReader([]byte("not-json")))
@@ -358,7 +359,7 @@ func TestSetSpecMode_NotFound(t *testing.T) {
 func TestGetSpecModePolicy(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{
+	catalogtest.AddSpec(t, store, &models.Spec{
 		ID:   "spec-1",
 		Name: "API",
 		ModePolicy: models.ModePolicy{
@@ -402,7 +403,7 @@ func TestGetSpecModePolicy_NotFound(t *testing.T) {
 func TestUpdateSpecModePolicy(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
 	r.PUT("/specs/:id/mode-policy", handler.UpdateSpecModePolicy)
 
 	body := map[string]any{
@@ -443,7 +444,7 @@ func TestUpdateSpecModePolicy(t *testing.T) {
 func TestUpdateSpecModePolicy_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id/mode-policy", handler.UpdateSpecModePolicy)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/mode-policy", bytes.NewReader([]byte("not-json")))
@@ -473,7 +474,7 @@ func TestUpdateSpecModePolicy_NotFound(t *testing.T) {
 func TestUpdateSpecModePolicy_RejectsSignatureConditions(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
 	r.PUT("/specs/:id/mode-policy", handler.UpdateSpecModePolicy)
 
 	body := map[string]any{
@@ -507,11 +508,11 @@ func TestUpdateSpecModePolicy_RejectsSignatureConditions(t *testing.T) {
 // ── DeleteSpec ───────────────────────────────────────────────────────────────
 
 func TestDeleteSpec(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/users")
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/users"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: "op-1", Name: "Default"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1"}, &models.Operation{Method: "GET", Path: "/users"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "config-1", OperationID: op1ID, Name: "Default"})
 
 	r.DELETE("/specs/:id", handler.DeleteSpec)
 	req := httptest.NewRequest("DELETE", "/specs/spec-1", nil)
@@ -548,7 +549,7 @@ func TestDeleteSpec_NotFound(t *testing.T) {
 func TestEnableSpec(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", Enabled: false})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", Enabled: false})
 	r.PUT("/specs/:id/enable", handler.EnableSpec)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/enable", nil)
@@ -580,7 +581,7 @@ func TestEnableSpec_NotFound(t *testing.T) {
 func TestDisableSpec(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", Enabled: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", Enabled: true})
 	r.PUT("/specs/:id/disable", handler.DisableSpec)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/disable", nil)
@@ -614,7 +615,7 @@ func TestDisableSpec_NotFound(t *testing.T) {
 func TestToggleTracing(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", Tracing: false})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", Tracing: false})
 	r.PUT("/specs/:id/tracing", handler.ToggleTracing)
 
 	body := map[string]bool{"enabled": true}
@@ -649,7 +650,7 @@ func TestToggleTracing_NotFound(t *testing.T) {
 
 func TestToggleTracing_NoBody(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", Tracing: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", Tracing: true})
 	r.PUT("/specs/:id/tracing", handler.ToggleTracing)
 
 	// Invalid JSON body → toggles from true → false
@@ -672,7 +673,7 @@ func TestToggleTracing_NoBody(t *testing.T) {
 func TestToggleExampleFallback(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", UseExampleFallback: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", UseExampleFallback: true})
 	r.PUT("/specs/:id/example-fallback", handler.ToggleExampleFallback)
 
 	body := map[string]bool{"enabled": false}
@@ -707,7 +708,7 @@ func TestToggleExampleFallback_NotFound(t *testing.T) {
 
 func TestToggleExampleFallback_NoBody(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", UseExampleFallback: false})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", UseExampleFallback: false})
 	r.PUT("/specs/:id/example-fallback", handler.ToggleExampleFallback)
 
 	// Invalid body → toggles false → true
@@ -730,7 +731,7 @@ func TestToggleExampleFallback_NoBody(t *testing.T) {
 func TestSetBackendURI(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id/backend", handler.SetBackendURI)
 
 	body := map[string]string{"backendUri": "http://my-backend:9090"}
@@ -752,7 +753,7 @@ func TestSetBackendURI(t *testing.T) {
 func TestSetBackendURI_ClearDisablesProxyMode(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://old", ProxyMode: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://old", ProxyMode: true})
 	r.PUT("/specs/:id/backend", handler.SetBackendURI)
 
 	body := map[string]string{"backendUri": ""} // clear
@@ -789,7 +790,7 @@ func TestSetBackendURI_NotFound(t *testing.T) {
 
 func TestSetBackendURI_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id/backend", handler.SetBackendURI)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/backend", bytes.NewReader([]byte("not-json")))
@@ -807,7 +808,7 @@ func TestSetBackendURI_InvalidJSON(t *testing.T) {
 func TestToggleProxyMode_Enable(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://backend"})
 	r.PUT("/specs/:id/proxy-mode", handler.ToggleProxyMode)
 
 	body := map[string]bool{"enabled": true}
@@ -829,7 +830,7 @@ func TestToggleProxyMode_Enable(t *testing.T) {
 func TestToggleProxyMode_EnableWithoutBackendURI(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"}) // no BackendURI
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"}) // no BackendURI
 	r.PUT("/specs/:id/proxy-mode", handler.ToggleProxyMode)
 
 	body := map[string]bool{"enabled": true}
@@ -847,7 +848,7 @@ func TestToggleProxyMode_EnableWithoutBackendURI(t *testing.T) {
 func TestToggleProxyMode_Toggle(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://be", ProxyMode: false})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API", BackendURI: "http://be", ProxyMode: false})
 	r.PUT("/specs/:id/proxy-mode", handler.ToggleProxyMode)
 
 	// Invalid JSON → toggles
@@ -911,7 +912,7 @@ func TestUpdateSpecTags_NotFound(t *testing.T) {
 
 func TestUpdateSpecTags_InvalidJSON(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API"})
 	r.PUT("/specs/:id/tags", handler.UpdateSpecTags)
 
 	req := httptest.NewRequest("PUT", "/specs/spec-1/tags", bytes.NewReader([]byte("not-json")))

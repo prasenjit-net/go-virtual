@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -24,7 +24,7 @@ func setupTestHandlerWithStore(t *testing.T) (*Handler, *store.GlobalStore, *sto
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
@@ -61,7 +61,7 @@ func setupTestHandlerWithCollections(t *testing.T) (*Handler, *store.GlobalStore
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)

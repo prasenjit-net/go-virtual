@@ -5,27 +5,19 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/collection"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 func setupService(t *testing.T) (*Service, *models.Operation, *models.Operation, *store.MemoryCollectionBackend) {
 	t.Helper()
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewLegacyStore(t)
 	spec := &models.Spec{ID: "spec1", Name: "t", Content: testSpecContent}
-	if err := s.CreateSpec(spec); err != nil {
-		t.Fatalf("CreateSpec: %v", err)
-	}
-	getUser := &models.Operation{ID: "op-get-user", SpecID: spec.ID, Method: "GET", Path: "/users/{id}"}
-	listUsers := &models.Operation{ID: "op-list-users", SpecID: spec.ID, Method: "GET", Path: "/users"}
-	if err := s.CreateOperation(getUser); err != nil {
-		t.Fatalf("CreateOperation: %v", err)
-	}
-	if err := s.CreateOperation(listUsers); err != nil {
-		t.Fatalf("CreateOperation: %v", err)
-	}
+	getUser := &models.Operation{Method: "GET", Path: "/users/{id}"}
+	listUsers := &models.Operation{Method: "GET", Path: "/users"}
+	catalogtest.AddSpec(t, s, spec, getUser, listUsers)
 
 	backend := store.NewMemoryCollectionBackend()
 	svc := NewService(s, backend)
@@ -492,7 +484,7 @@ func (b *partialErrorBackend) GetAll(name string) ([]map[string]any, error) {
 }
 
 func TestRender_AdditionalMapperError(t *testing.T) {
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewLegacyStore(t)
 	if err := s.CreateSpec(&models.Spec{ID: "spec-err", Content: testSpecContent}); err != nil {
 		t.Fatal(err)
 	}

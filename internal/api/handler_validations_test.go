@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -14,7 +15,7 @@ import (
 
 func TestListSpecValidations(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1", Name: "S"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "S"})
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", SpecID: "spec-1", Name: "checkA", Enabled: true})
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-2", SpecID: "spec-1", Name: "checkB", Enabled: false})
 
@@ -47,13 +48,13 @@ func TestListSpecValidations_NotFound(t *testing.T) {
 // ── ListOperationValidations ──────────────────────────────────────────────────
 
 func TestListOperationValidations(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1"})
-	_ = store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
-	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", OperationID: "op-1", Name: "checkX", Enabled: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/op-1"})
+	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", OperationID: op1ID, Name: "checkX", Enabled: true})
 
 	r.GET("/operations/:id/validations", handler.ListOperationValidations)
-	req := httptest.NewRequest("GET", "/operations/op-1/validations", nil)
+	req := httptest.NewRequest("GET", "/operations/"+op1ID+"/validations", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -82,7 +83,7 @@ func TestListOperationValidations_NotFound(t *testing.T) {
 
 func TestCreateSpecValidation(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1", Name: "S"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "S"})
 
 	r.POST("/specs/:id/validations", handler.CreateSpecValidation)
 
@@ -131,7 +132,7 @@ func TestCreateSpecValidation_NotFound(t *testing.T) {
 
 func TestCreateSpecValidation_EmptyName(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"})
 	r.POST("/specs/:id/validations", handler.CreateSpecValidation)
 
 	body := map[string]interface{}{"name": ""}
@@ -148,7 +149,7 @@ func TestCreateSpecValidation_EmptyName(t *testing.T) {
 
 func TestCreateSpecValidation_InvalidName(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"})
 	r.POST("/specs/:id/validations", handler.CreateSpecValidation)
 
 	// Name starts with digit — invalid per regex ^[a-zA-Z_][a-zA-Z0-9_]*$
@@ -167,9 +168,9 @@ func TestCreateSpecValidation_InvalidName(t *testing.T) {
 // ── CreateOperationValidation ─────────────────────────────────────────────────
 
 func TestCreateOperationValidation(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1"})
-	_ = store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/op-1"})
 	r.POST("/operations/:id/validations", handler.CreateOperationValidation)
 
 	body := map[string]interface{}{
@@ -177,7 +178,7 @@ func TestCreateOperationValidation(t *testing.T) {
 		"enabled": true,
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/validations", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/validations", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -187,8 +188,8 @@ func TestCreateOperationValidation(t *testing.T) {
 	}
 	var rule models.ValidationRule
 	json.Unmarshal(w.Body.Bytes(), &rule)
-	if rule.OperationID != "op-1" {
-		t.Errorf("expected operationId=op-1, got %q", rule.OperationID)
+	if rule.OperationID != op1ID {
+		t.Errorf("expected operationId="+op1ID+", got %q", rule.OperationID)
 	}
 }
 
@@ -209,14 +210,14 @@ func TestCreateOperationValidation_NotFound(t *testing.T) {
 }
 
 func TestCreateOperationValidation_InvalidName(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1"})
-	_ = store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1"}, &models.Operation{Method: "GET", Path: "/op-1"})
 	r.POST("/operations/:id/validations", handler.CreateOperationValidation)
 
 	body := map[string]interface{}{"name": "bad-name!"}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/validations", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/validations", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -230,6 +231,7 @@ func TestCreateOperationValidation_InvalidName(t *testing.T) {
 
 func TestGetValidation(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", SpecID: "spec-1", Name: "myRule"})
 
 	r.GET("/validations/:id", handler.GetValidation)
@@ -263,6 +265,7 @@ func TestGetValidation_NotFound(t *testing.T) {
 
 func TestUpdateValidation(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", SpecID: "spec-1", Name: "original", Enabled: false})
 
 	r.PUT("/validations/:id", handler.UpdateValidation)
@@ -308,6 +311,7 @@ func TestUpdateValidation_NotFound(t *testing.T) {
 
 func TestUpdateValidation_InvalidName(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", SpecID: "spec-1", Name: "original"})
 	r.PUT("/validations/:id", handler.UpdateValidation)
 
@@ -327,6 +331,7 @@ func TestUpdateValidation_InvalidName(t *testing.T) {
 
 func TestDeleteValidation(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	_, _ = store.CreateValidationRule(&models.ValidationRule{ID: "vr-1", SpecID: "spec-1", Name: "toDelete"})
 
 	r.DELETE("/validations/:id", handler.DeleteValidation)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/ai"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
@@ -21,7 +22,7 @@ import (
 )
 
 func setupTestEngine(t *testing.T) (*Engine, storage.Storage) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 
@@ -301,24 +302,22 @@ func TestReloadRoutes(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op1 := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
 	op2 := &models.Operation{
-		ID:       "op-2",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users/{id}",
 		FullPath: "/api/users/{id}",
 	}
-	store.CreateOperation(op1)
-	store.CreateOperation(op2)
+	catalogtest.AddSpec(t, store, spec, op1, op2)
 
 	// Reload routes
 	err := engine.ReloadRoutes()
@@ -343,16 +342,15 @@ func TestReloadRoutes_DisabledSpec(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  false, // Disabled
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Reload routes
 	err := engine.ReloadRoutes()
@@ -377,32 +375,29 @@ func TestMatchRoute(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op1 := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
 	op2 := &models.Operation{
-		ID:       "op-2",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users/{id}",
 		FullPath: "/api/users/{id}",
 	}
 	op3 := &models.Operation{
-		ID:       "op-3",
+		ID:       catalogtest.OpID("spec-1", "POST", "/users"),
 		SpecID:   "spec-1",
 		Method:   "POST",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
-	store.CreateOperation(op1)
-	store.CreateOperation(op2)
-	store.CreateOperation(op3)
+	catalogtest.AddSpec(t, store, spec, op1, op2, op3)
 
 	engine.ReloadRoutes()
 
@@ -417,21 +412,21 @@ func TestMatchRoute(t *testing.T) {
 			name:           "match simple path",
 			method:         "GET",
 			path:           "/api/users",
-			expectedOp:     "op-1",
+			expectedOp:     catalogtest.OpID("spec-1", "GET", "/users"),
 			expectedParams: map[string]string{},
 		},
 		{
 			name:           "match path with param",
 			method:         "GET",
 			path:           "/api/users/123",
-			expectedOp:     "op-2",
+			expectedOp:     catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 			expectedParams: map[string]string{"id": "123"},
 		},
 		{
 			name:           "match POST method",
 			method:         "POST",
 			path:           "/api/users",
-			expectedOp:     "op-3",
+			expectedOp:     catalogtest.OpID("spec-1", "POST", "/users"),
 			expectedParams: map[string]string{},
 		},
 		{
@@ -505,10 +500,9 @@ func TestServeHTTP_ExampleFallback(t *testing.T) {
 		Enabled:            true,
 		UseExampleFallback: true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
@@ -519,7 +513,7 @@ func TestServeHTTP_ExampleFallback(t *testing.T) {
 			Body:       `{"users": []}`,
 		},
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	engine.ReloadRoutes()
 
@@ -553,21 +547,20 @@ func TestServeHTTP_ResponseConfig(t *testing.T) {
 		Enabled:            true,
 		UseExampleFallback: false,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users/{id}",
 		FullPath: "/api/users/{id}",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add a response config
 	config := &models.ResponseConfig{
 		ID:          "config-1",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		Name:        "Default",
 		StatusCode:  200,
 		Headers:     map[string]string{"Content-Type": "application/json"},
@@ -605,21 +598,20 @@ func TestServeHTTP_ConditionalResponse(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users/{id}",
 		FullPath: "/api/users/{id}",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add two response configs with conditions
 	configNotFound := &models.ResponseConfig{
 		ID:          "config-notfound",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		Name:        "Not Found",
 		StatusCode:  404,
 		Body:        `{"error": "User not found"}`,
@@ -631,7 +623,7 @@ func TestServeHTTP_ConditionalResponse(t *testing.T) {
 	}
 	configDefault := &models.ResponseConfig{
 		ID:          "config-default",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/users/{id}"),
 		Name:        "Default",
 		StatusCode:  200,
 		Body:        `{"id": "{{.path.id}}"}`,
@@ -673,21 +665,20 @@ func TestServeHTTP_ResponseDelay(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add a response config with delay
 	config := &models.ResponseConfig{
 		ID:          "config-1",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/users"),
 		Name:        "Delayed",
 		StatusCode:  200,
 		Body:        `{"ok": true}`,
@@ -716,7 +707,7 @@ func TestServeHTTP_ResponseDelay(t *testing.T) {
 }
 
 func TestServeHTTP_TracingEnabled(t *testing.T) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store, collector, tracingSvc)
@@ -730,10 +721,9 @@ func TestServeHTTP_TracingEnabled(t *testing.T) {
 		Tracing:            true, // Enable tracing
 		UseExampleFallback: true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
@@ -743,7 +733,7 @@ func TestServeHTTP_TracingEnabled(t *testing.T) {
 			Body:       `{"users": []}`,
 		},
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	engine.ReloadRoutes()
 
@@ -778,21 +768,20 @@ func TestServeHTTP_RequestBody(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "POST", "/users"),
 		SpecID:   "spec-1",
 		Method:   "POST",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add a response config that uses body
 	config := &models.ResponseConfig{
 		ID:          "config-1",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "POST", "/users"),
 		Name:        "Echo Name",
 		StatusCode:  201,
 		Body:        `{"created": "{{.body.name}}"}`,
@@ -830,21 +819,20 @@ func TestServeHTTP_QueryParams(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/search"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/search",
 		FullPath: "/api/search",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add a response config that uses query params
 	config := &models.ResponseConfig{
 		ID:          "config-1",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/search"),
 		Name:        "Search",
 		StatusCode:  200,
 		Body:        `{"query": "{{.query.q}}"}`,
@@ -880,21 +868,20 @@ func TestServeHTTP_Headers(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/whoami"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/whoami",
 		FullPath: "/api/whoami",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Add a response config that uses headers
 	config := &models.ResponseConfig{
 		ID:          "config-1",
-		OperationID: "op-1",
+		OperationID: catalogtest.OpID("spec-1", "GET", "/whoami"),
 		Name:        "WhoAmI",
 		StatusCode:  200,
 		Body:        `{"user": "{{.header.X-User-Id}}"}`,
@@ -965,17 +952,16 @@ func TestServeHTTP_NoMatchingConfig(t *testing.T) {
 		Enabled:            true,
 		UseExampleFallback: false,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 		// No example response
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// No response configs
 
@@ -1006,32 +992,29 @@ func TestGetRegisteredRoutes(t *testing.T) {
 		BasePath: "/api",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op1 := &models.Operation{
-		ID:       "op-1",
+		ID:       catalogtest.OpID("spec-1", "GET", "/users"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
 	op2 := &models.Operation{
-		ID:       "op-2",
+		ID:       catalogtest.OpID("spec-1", "POST", "/users"),
 		SpecID:   "spec-1",
 		Method:   "POST",
 		Path:     "/users",
 		FullPath: "/api/users",
 	}
 	op3 := &models.Operation{
-		ID:       "op-3",
+		ID:       catalogtest.OpID("spec-1", "GET", "/posts"),
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/posts",
 		FullPath: "/api/posts",
 	}
-	store.CreateOperation(op1)
-	store.CreateOperation(op2)
-	store.CreateOperation(op3)
+	catalogtest.AddSpec(t, store, spec, op1, op2, op3)
 
 	engine.ReloadRoutes()
 
@@ -1065,16 +1048,15 @@ func TestServeHTTP_ProxyMode(t *testing.T) {
 		ProxyMode:  true,
 		BackendURI: backend.URL,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-proxy",
+		ID:       catalogtest.OpID("spec-proxy", "GET", "/items"),
 		SpecID:   "spec-proxy",
 		Method:   "GET",
 		Path:     "/items",
 		FullPath: "/items",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/items", nil)
@@ -1102,16 +1084,15 @@ func TestServeHTTP_ProxyMode_BackendError(t *testing.T) {
 		ProxyMode:  true,
 		BackendURI: "http://127.0.0.1:1", // nothing there
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-proxy-err",
+		ID:       catalogtest.OpID("spec-proxy-err", "GET", "/fail"),
 		SpecID:   "spec-proxy-err",
 		Method:   "GET",
 		Path:     "/fail",
 		FullPath: "/fail",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/fail", nil)
@@ -1131,7 +1112,7 @@ func TestServeHTTP_ProxyMode_WithTracing(t *testing.T) {
 	}))
 	defer backend.Close()
 
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store, collector, tracingSvc)
@@ -1145,16 +1126,15 @@ func TestServeHTTP_ProxyMode_WithTracing(t *testing.T) {
 		ProxyMode:  true,
 		BackendURI: backend.URL,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-trace-proxy",
+		ID:       catalogtest.OpID("spec-trace-proxy", "GET", "/ping"),
 		SpecID:   "spec-trace-proxy",
 		Method:   "GET",
 		Path:     "/ping",
 		FullPath: "/ping",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/ping", nil)
@@ -1181,18 +1161,11 @@ func TestServeHTTP_PrefersRecordedResponsesBeforeConfigured(t *testing.T) {
 		BackendURI: "http://unused",
 		ProxyMode:  true,
 	}
-	store.CreateSpec(spec)
-	store.CreateOperation(&models.Operation{
-		ID:       "op-order-1",
-		SpecID:   spec.ID,
-		Method:   "GET",
-		Path:     "/items",
-		FullPath: "/items",
-	})
+	catalogtest.AddSpec(t, store, spec, &models.Operation{Method: "GET", Path: "/items"})
 	// Non-recorded configured response — should be found at step ⑦
 	store.CreateResponseConfig(&models.ResponseConfig{
 		ID:          "manual-1",
-		OperationID: "op-order-1",
+		OperationID: catalogtest.OpID("spec-order-1", "GET", "/items"),
 		Name:        "Manual",
 		StatusCode:  200,
 		Body:        `{"source":"manual"}`,
@@ -1204,7 +1177,7 @@ func TestServeHTTP_PrefersRecordedResponsesBeforeConfigured(t *testing.T) {
 	// Recorded proxy response with matching signature — wins at step ③
 	store.CreateResponseConfig(&models.ResponseConfig{
 		ID:          "recorded-1",
-		OperationID: "op-order-1",
+		OperationID: catalogtest.OpID("spec-order-1", "GET", "/items"),
 		Name:        "Recorded",
 		StatusCode:  200,
 		Body:        `{"source":"recorded"}`,
@@ -1247,17 +1220,10 @@ func TestServeHTTP_PrefersRecordedResponsesBeforeProxyFallback(t *testing.T) {
 		BackendURI: backend.URL,
 		ProxyMode:  true,
 	}
-	store.CreateSpec(spec)
-	store.CreateOperation(&models.Operation{
-		ID:       "op-order-2",
-		SpecID:   spec.ID,
-		Method:   "GET",
-		Path:     "/items",
-		FullPath: "/items",
-	})
+	catalogtest.AddSpec(t, store, spec, &models.Operation{Method: "GET", Path: "/items"})
 	store.CreateResponseConfig(&models.ResponseConfig{
 		ID:          "recorded-2",
-		OperationID: "op-order-2",
+		OperationID: catalogtest.OpID("spec-order-2", "GET", "/items"),
 		Name:        "Recorded",
 		StatusCode:  200,
 		Body:        `{"source":"recorded"}`,
@@ -1294,23 +1260,22 @@ func TestServeHTTP_SignatureCondition(t *testing.T) {
 		BasePath: "",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-sig",
+		ID:       catalogtest.OpID("spec-sig", "GET", "/data"),
 		SpecID:   "spec-sig",
 		Method:   "GET",
 		Path:     "/data",
 		FullPath: "/data",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	// Pre-compute the signature for an empty request so we can set up the condition
 	sig := ComputeSignature(map[string]string{}, nil, nil, "", nil)
 
 	config := &models.ResponseConfig{
 		ID:          "config-sig",
-		OperationID: "op-sig",
+		OperationID: catalogtest.OpID("spec-sig", "GET", "/data"),
 		Name:        "Signature match",
 		StatusCode:  200,
 		Body:        `{"matched":true}`,
@@ -1347,20 +1312,19 @@ func TestServeHTTP_SignatureCondition_NoMatch(t *testing.T) {
 		BasePath: "",
 		Enabled:  true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-sig2",
+		ID:       catalogtest.OpID("spec-sig2", "GET", "/check"),
 		SpecID:   "spec-sig2",
 		Method:   "GET",
 		Path:     "/check",
 		FullPath: "/check",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	config := &models.ResponseConfig{
 		ID:          "config-sig2",
-		OperationID: "op-sig2",
+		OperationID: catalogtest.OpID("spec-sig2", "GET", "/check"),
 		Name:        "Recorded",
 		StatusCode:  200,
 		Body:        `{}`,
@@ -1387,7 +1351,7 @@ func TestServeHTTP_SignatureCondition_NoMatch(t *testing.T) {
 // TestServeHTTP_RecordUnmatchedTrace verifies that unmatched requests generate
 // a trace when any spec has tracing enabled.
 func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store, collector, tracingSvc)
@@ -1397,7 +1361,7 @@ func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
 		Enabled: true,
 		Tracing: true,
 	}
-	store.CreateSpec(spec)
+	catalogtest.AddSpec(t, store, spec)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/totally-unknown", nil)
@@ -1420,7 +1384,7 @@ func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
 // TestServeHTTP_RecordUnmatchedTrace_NoTracing verifies that no trace is
 // recorded when no spec has tracing enabled.
 func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store, collector, tracingSvc)
@@ -1430,7 +1394,7 @@ func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
 		Enabled: true,
 		Tracing: false,
 	}
-	store.CreateSpec(spec)
+	catalogtest.AddSpec(t, store, spec)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/unknown-no-trace", nil)
@@ -1446,7 +1410,7 @@ func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
 // TestServeHTTP_ExampleFallback_WithTracing verifies the example-fallback path
 // also records a trace.
 func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store, collector, tracingSvc)
@@ -1459,10 +1423,9 @@ func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
 		Tracing:            true,
 		UseExampleFallback: true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-ex-trace",
+		ID:       catalogtest.OpID("spec-ex-trace", "GET", "/example"),
 		SpecID:   "spec-ex-trace",
 		Method:   "GET",
 		Path:     "/example",
@@ -1472,7 +1435,7 @@ func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
 			Body:       `{"ex":true}`,
 		},
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/example", nil)
@@ -1497,20 +1460,19 @@ func TestServeHTTP_DisabledResponseConfig(t *testing.T) {
 		Name:    "Disabled",
 		Enabled: true,
 	}
-	store.CreateSpec(spec)
 
 	op := &models.Operation{
-		ID:       "op-disabled-cfg",
+		ID:       catalogtest.OpID("spec-disabled-cfg", "GET", "/disabled"),
 		SpecID:   "spec-disabled-cfg",
 		Method:   "GET",
 		Path:     "/disabled",
 		FullPath: "/disabled",
 	}
-	store.CreateOperation(op)
+	catalogtest.AddSpec(t, store, spec, op)
 
 	store.CreateResponseConfig(&models.ResponseConfig{
 		ID:          "cfg-disabled",
-		OperationID: "op-disabled-cfg",
+		OperationID: catalogtest.OpID("spec-disabled-cfg", "GET", "/disabled"),
 		Name:        "Disabled cfg",
 		StatusCode:  200,
 		Body:        `{"ok":true}`,
@@ -1554,18 +1516,10 @@ t.Fatalf("expected 404 before spec load, got %d", w.Code)
 // Add a spec + operation while the engine is running (simulates another
 // instance uploading a spec).
 spec := &models.Spec{ID: "sync-spec", Name: "Sync", Enabled: true}
-st.CreateSpec(spec)
-op := &models.Operation{
-ID:       "sync-op",
-SpecID:   "sync-spec",
-Method:   "GET",
-Path:     "/sync-test",
-FullPath: "/sync-test",
-}
-st.CreateOperation(op)
+catalogtest.AddSpec(t, st, spec, &models.Operation{Method: "GET", Path: "/sync-test"})
 st.CreateResponseConfig(&models.ResponseConfig{
 ID:          "sync-cfg",
-OperationID: "sync-op",
+OperationID: catalogtest.OpID("sync-spec", "GET", "/sync-test"),
 Name:        "sync response",
 StatusCode:  200,
 Body:        `{"synced":true}`,

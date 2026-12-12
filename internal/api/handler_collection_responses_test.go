@@ -9,12 +9,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
+)
+
+// Operation IDs derived from the test specs.
+var (
+	opUsersID = catalogtest.OpID("spec-1", "GET", "/users")
+	opUserID  = catalogtest.OpID("spec-1", "GET", "/users/{id}")
 )
 
 const collRespTestSpecContent = `{
@@ -24,6 +31,7 @@ const collRespTestSpecContent = `{
     "/users/{id}": {
       "get": {
         "operationId": "getUser",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
         "responses": {
           "200": {
             "description": "ok",
@@ -60,7 +68,7 @@ func setupCollectionResponseTestHandler(t *testing.T) (*Handler, storage.Storage
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(s, collector, tracingSvc)
@@ -74,15 +82,7 @@ func setupCollectionResponseTestHandler(t *testing.T) (*Handler, storage.Storage
 		CollectionBackend: backend,
 	})
 
-	if err := s.CreateSpec(&models.Spec{ID: "spec-1", Content: collRespTestSpecContent}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateOperation(&models.Operation{ID: "op-user", SpecID: "spec-1", Method: "GET", Path: "/users/{id}"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateOperation(&models.Operation{ID: "op-users", SpecID: "spec-1", Method: "GET", Path: "/users"}); err != nil {
-		t.Fatal(err)
-	}
+	catalogtest.AddSpec(t, s, &models.Spec{ID: "spec-1", Content: collRespTestSpecContent}, &models.Operation{Method: "GET", Path: "/users/{id}"}, &models.Operation{Method: "GET", Path: "/users"})
 
 	r := gin.New()
 	return handler, s, r, backend
@@ -109,7 +109,7 @@ func TestCreateResponseConfig_Collection_Success(t *testing.T) {
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
 	jsonBody, _ := json.Marshal(validCollectionResponsePayload())
-	req := httptest.NewRequest("POST", "/operations/op-user/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -138,7 +138,7 @@ func TestCreateResponseConfig_Collection_MissingConfig(t *testing.T) {
 
 	body := map[string]any{"name": "Users", "statusCode": 200, "kind": "collection"}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -155,7 +155,7 @@ func TestCreateResponseConfig_Manual_RejectsCollectionResponseField(t *testing.T
 	payload := validCollectionResponsePayload()
 	delete(payload, "kind") // defaults to manual
 	jsonBody, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -183,7 +183,7 @@ func TestCreateResponseConfig_Collection_InvalidFilterSource(t *testing.T) {
 		},
 	}
 	jsonBody, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -217,7 +217,7 @@ func TestCreateResponseConfig_Collection_PrimarySourceRejectedForArrayRoot(t *te
 	}
 	jsonBody, _ := json.Marshal(payload)
 	// /users (op-users) has an array-rooted 200 response.
-	req := httptest.NewRequest("POST", "/operations/op-users/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUsersID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -229,7 +229,7 @@ func TestCreateResponseConfig_Collection_PrimarySourceRejectedForArrayRoot(t *te
 
 func TestUpdateResponseConfig_CannotAddCollectionResponseToManual(t *testing.T) {
 	handler, s, r, _ := setupCollectionResponseTestHandler(t)
-	if err := s.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-user", Name: "Manual", StatusCode: 200, Body: "{}"}); err != nil {
+	if err := s.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: opUserID, Name: "Manual", StatusCode: 200, Body: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	r.PUT("/responses/:id", handler.UpdateResponseConfig)
@@ -252,7 +252,7 @@ func TestCloneResponseConfig_PreservesCollectionKind(t *testing.T) {
 	handler, s, r, _ := setupCollectionResponseTestHandler(t)
 	src := &models.ResponseConfig{
 		ID:          "resp-1",
-		OperationID: "op-user",
+		OperationID: opUserID,
 		Name:        "Users",
 		StatusCode:  200,
 		Kind:        models.ResponseKindCollection,
@@ -291,7 +291,7 @@ func TestCreateResponseScriptBinding_RejectedForCollectionResponse(t *testing.T)
 	handler, s, r, _ := setupCollectionResponseTestHandler(t)
 	src := &models.ResponseConfig{
 		ID:          "resp-1",
-		OperationID: "op-user",
+		OperationID: opUserID,
 		Name:        "Users",
 		StatusCode:  200,
 		Kind:        models.ResponseKindCollection,
@@ -309,7 +309,7 @@ func TestCreateResponseScriptBinding_RejectedForCollectionResponse(t *testing.T)
 
 	body := map[string]any{"scriptId": "script-1", "outputKey": "out", "enabled": true}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses/resp-1/scripts", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses/resp-1/scripts", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -323,7 +323,7 @@ func TestCreateCollectionMapping_RejectedForCollectionResponse(t *testing.T) {
 	handler, s, r, _ := setupCollectionResponseTestHandler(t)
 	src := &models.ResponseConfig{
 		ID:          "resp-1",
-		OperationID: "op-user",
+		OperationID: opUserID,
 		Name:        "Users",
 		StatusCode:  200,
 		Kind:        models.ResponseKindCollection,
@@ -338,7 +338,7 @@ func TestCreateCollectionMapping_RejectedForCollectionResponse(t *testing.T) {
 
 	body := map[string]any{"collectionName": "orders", "operation": "find-one", "outputKey": "out"}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses/resp-1/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses/resp-1/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -367,7 +367,7 @@ func TestPreviewCollectionResponse(t *testing.T) {
 		"request": map[string]any{"pathParams": map[string]any{"id": "42"}},
 	}
 	jsonBody, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/collection-responses/preview", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/collection-responses/preview", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -408,7 +408,7 @@ func TestPreviewCollectionResponse_Matched(t *testing.T) {
 		"request": map[string]any{"pathParams": map[string]any{"id": "42"}},
 	}
 	jsonBody, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/collection-responses/preview", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/collection-responses/preview", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -444,12 +444,10 @@ func TestPreviewCollectionResponse_OperationNotFound(t *testing.T) {
 
 func TestPreviewCollectionResponse_NoCollectionBackend(t *testing.T) {
 	handler, s, r := setupTestHandler(t)
-	if err := s.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/x"}); err != nil {
-		t.Fatal(err)
-	}
+	op1ID := catalogtest.AddOp(t, s, "spec-1", "GET", "/x")
 	r.POST("/operations/:id/collection-responses/preview", handler.PreviewCollectionResponse)
 
-	req := httptest.NewRequest("POST", "/operations/op-1/collection-responses/preview", bytes.NewReader([]byte("{}")))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/collection-responses/preview", bytes.NewReader([]byte("{}")))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -463,7 +461,7 @@ func TestPreviewCollectionResponse_InvalidJSON(t *testing.T) {
 	handler, _, r, _ := setupCollectionResponseTestHandler(t)
 	r.POST("/operations/:id/collection-responses/preview", handler.PreviewCollectionResponse)
 
-	req := httptest.NewRequest("POST", "/operations/op-user/collection-responses/preview", bytes.NewReader([]byte("{not json")))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/collection-responses/preview", bytes.NewReader([]byte("{not json")))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -479,7 +477,7 @@ func TestPreviewCollectionResponse_ValidationError(t *testing.T) {
 
 	payload := map[string]any{"statusCode": 200} // missing collectionResponse
 	jsonBody, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/collection-responses/preview", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/collection-responses/preview", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -491,13 +489,11 @@ func TestPreviewCollectionResponse_ValidationError(t *testing.T) {
 
 func TestCreateResponseConfig_Collection_NoBackendConfigured(t *testing.T) {
 	handler, s, r := setupTestHandler(t)
-	if err := s.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/x"}); err != nil {
-		t.Fatal(err)
-	}
+	op1ID := catalogtest.AddOp(t, s, "spec-1", "GET", "/x")
 	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
 	jsonBody, _ := json.Marshal(validCollectionResponsePayload())
-	req := httptest.NewRequest("POST", "/operations/op-1/responses", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -559,7 +555,7 @@ func TestCollectionResponseOperationsRoundTripAndPreview(t *testing.T) {
 		r.ServeHTTP(w, req)
 		return w
 	}
-	created := request("/operations/op-user/responses", payload)
+	created := request("/operations/"+opUserID+"/responses", payload)
 	if created.Code != 201 {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -585,7 +581,7 @@ func TestCollectionResponseOperationsRoundTripAndPreview(t *testing.T) {
 	if !bytes.Equal(left, right) {
 		t.Fatalf("clone lost configuration: %s != %s", left, right)
 	}
-	preview := request("/operations/op-user/collection-responses/preview", map[string]any{"statusCode": 200, "collectionResponse": cr})
+	preview := request("/operations/"+opUserID+"/collection-responses/preview", map[string]any{"statusCode": 200, "collectionResponse": cr})
 	if preview.Code != 200 {
 		t.Fatalf("preview: %s", preview.Body.String())
 	}
@@ -609,7 +605,7 @@ func TestCreateCollectionResponseWholeMapperOutput(t *testing.T) {
 	cr["additionalMappers"] = []any{map[string]any{"outputKey": "addresses", "mode": "find-many", "collectionName": "address"}}
 	cr["overrides"] = []any{map[string]any{"targetPath": "addresses", "value": map[string]any{"source": "mapper", "key": "addresses"}}}
 	body, _ := json.Marshal(payload)
-	req := httptest.NewRequest("POST", "/operations/op-user/responses", bytes.NewReader(body))
+	req := httptest.NewRequest("POST", "/operations/"+opUserID+"/responses", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)

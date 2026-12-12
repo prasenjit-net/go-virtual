@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -90,7 +91,7 @@ func TestResetStats(t *testing.T) {
 
 func TestGetSpecStatsAndOperationStats(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Spec", Enabled: true})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec", Enabled: true})
 
 	r.GET("/stats/specs/:id", handler.GetSpecStats)
 	req := httptest.NewRequest("GET", "/stats/specs/spec-1", nil)
@@ -266,8 +267,7 @@ func TestVersion(t *testing.T) {
 func TestGetRoutes(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "API 1", BasePath: "/api", Enabled: true})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/users", FullPath: "/api/users"})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "API 1", BasePath: "/api", Enabled: true}, &models.Operation{Method: "GET", Path: "/users"})
 	handler.proxyEngine.ReloadRoutes()
 
 	r.GET("/routes", handler.GetRoutes)
@@ -408,6 +408,7 @@ func TestValidateTemplate_InvalidJSON(t *testing.T) {
 // ── Tags ──────────────────────────────────────────────────────────────────────
 
 func TestTagLifecycleAndSpecTags(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
 	handler, store, r := setupTestHandler(t)
 
 	r.POST("/tags", handler.CreateTag)
@@ -438,9 +439,8 @@ func TestTagLifecycleAndSpecTags(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", w.Code)
 	}
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Spec"})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Tag: "blue", StatusCode: 200})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec"}, &models.Operation{Method: "GET", Path: "/op-1"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Tag: "blue", StatusCode: 200})
 
 	r.PUT("/specs/:id/tags", handler.UpdateSpecTags)
 	updateTags := []byte(`{"tags":["blue","BLUE"," "]}`)
@@ -488,11 +488,13 @@ func TestTagLifecycleAndSpecTags(t *testing.T) {
 }
 
 func TestRenameTagUsage(t *testing.T) {
+	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
 	handler, store, _ := setupTestHandler(t)
 
-	store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Spec", EnabledTags: []string{"old"}})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Tag: "old", StatusCode: 200})
+	store.CreateTag(&models.Tag{Name: "old"})
+	store.CreateTag(&models.Tag{Name: "new"}) // references may only name existing tags
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec", EnabledTags: []string{"old"}}, &models.Operation{Method: "GET", Path: "/op-1"})
+	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Tag: "old", StatusCode: 200})
 
 	handler.renameTagUsage("old", "new")
 

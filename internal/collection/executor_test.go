@@ -4,17 +4,18 @@ import (
 	"context"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 func TestExecutorInsertAndFind(t *testing.T) {
-	st := storage.NewMemoryStorage()
+	st := catalogtest.NewLegacyStore(t)
+	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(st, store.NewMemoryCollectionBackend())
 
 	// Create a response config and mapping
-	resp := &models.ResponseConfig{ID: "r1", OperationID: "op1", Enabled: true}
+	resp := &models.ResponseConfig{ID: "r1", OperationID: op1ID, Enabled: true}
 	st.CreateResponseConfig(resp)
 
 	mapping := &models.CollectionMapping{
@@ -74,7 +75,7 @@ func TestExecutorInsertAndFind(t *testing.T) {
 		Order:     1,
 		Enabled:   true,
 	}
-	resp2 := &models.ResponseConfig{ID: "r2", OperationID: "op1", Enabled: true}
+	resp2 := &models.ResponseConfig{ID: "r2", OperationID: op1ID, Enabled: true}
 	st.CreateResponseConfig(resp2)
 	st.CreateCollectionMapping(findMapping)
 
@@ -92,7 +93,8 @@ func TestExecutorInsertAndFind(t *testing.T) {
 }
 
 func TestExecutorRunForSpec(t *testing.T) {
-	st := storage.NewMemoryStorage()
+	st := catalogtest.NewLegacyStore(t)
+	catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(st, store.NewMemoryCollectionBackend())
 
 	mapping := &models.CollectionMapping{
@@ -129,12 +131,13 @@ func TestExecutorRunForSpec(t *testing.T) {
 }
 
 func TestExecutorRunForOperation(t *testing.T) {
-	st := storage.NewMemoryStorage()
+	st := catalogtest.NewLegacyStore(t)
+	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(st, store.NewMemoryCollectionBackend())
 
 	mapping := &models.CollectionMapping{
 		ID:             "m1",
-		OperationID:    "op1",
+		OperationID:    op1ID,
 		CollectionName: "items",
 		Name:           "Op Insert",
 		Operation:      models.ColOpInsert,
@@ -146,7 +149,7 @@ func TestExecutorRunForOperation(t *testing.T) {
 	st.CreateCollectionMapping(mapping)
 
 	sess := store.NewEphemeralSession(nil)
-	output, traces, err := exec.RunForOperation(context.Background(), "op1", &RequestContext{}, sess)
+	output, traces, err := exec.RunForOperation(context.Background(), op1ID, &RequestContext{}, sess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +166,7 @@ func TestExecutorRunForOperation(t *testing.T) {
 }
 
 func TestExecutorRunOneMapping(t *testing.T) {
-	exec := NewExecutor(storage.NewMemoryStorage(), store.NewMemoryCollectionBackend())
+	exec := NewExecutor(catalogtest.NewLegacyStore(t), store.NewMemoryCollectionBackend())
 	sess := store.NewEphemeralSession(nil)
 
 	mapping := &models.CollectionMapping{
@@ -193,7 +196,7 @@ func TestExecutorRunOneMapping(t *testing.T) {
 }
 
 func TestExecutorRunOneMappingReturnsNotFoundStatus(t *testing.T) {
-	exec := NewExecutor(storage.NewMemoryStorage(), store.NewMemoryCollectionBackend())
+	exec := NewExecutor(catalogtest.NewLegacyStore(t), store.NewMemoryCollectionBackend())
 	sess := store.NewEphemeralSession(nil)
 
 	mapping := &models.CollectionMapping{
@@ -222,10 +225,11 @@ func TestExecutorRunOneMappingReturnsNotFoundStatus(t *testing.T) {
 }
 
 func TestExecutorSkipsDisabledMappings(t *testing.T) {
-	st := storage.NewMemoryStorage()
+	st := catalogtest.NewLegacyStore(t)
+	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(st, store.NewMemoryCollectionBackend())
 
-	resp := &models.ResponseConfig{ID: "r1", OperationID: "op1"}
+	resp := &models.ResponseConfig{ID: "r1", OperationID: op1ID}
 	st.CreateResponseConfig(resp)
 
 	mapping := &models.CollectionMapping{

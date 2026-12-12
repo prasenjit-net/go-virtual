@@ -11,14 +11,14 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
-func setupTestRouter() *Router {
-	store := storage.NewMemoryStorage()
+func setupTestRouter(t *testing.T) *Router {
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(store, collector, tracingSvc)
@@ -31,7 +31,7 @@ func setupTestRouter() *Router {
 }
 
 func TestRouter_CORSOptions(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 
 	req := httptest.NewRequest("OPTIONS", "/_api/health", nil)
 	w := httptest.NewRecorder()
@@ -46,7 +46,7 @@ func TestRouter_CORSOptions(t *testing.T) {
 }
 
 func TestRouter_StatsStreamRoute(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest("GET", "/_api/stats/stream", nil).WithContext(ctx)
@@ -79,7 +79,7 @@ func TestRouter_StatsStreamRoute(t *testing.T) {
 }
 
 func TestServeUIFromFS_MissingDir(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 	router.ServeUIFromFS(filepath.Join(t.TempDir(), "missing"))
 
 	req := httptest.NewRequest("GET", "/_ui/anything", nil)
@@ -92,7 +92,7 @@ func TestServeUIFromFS_MissingDir(t *testing.T) {
 }
 
 func TestServeUIFromFS_IndexFallback(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.html")
@@ -115,7 +115,7 @@ func TestServeUIFromFS_IndexFallback(t *testing.T) {
 }
 
 func TestServeEmbeddedUI(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 
 	uiFS := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("<html>embedded</html>")},
@@ -150,7 +150,7 @@ func TestServeEmbeddedUI(t *testing.T) {
 }
 
 func TestServeEmbeddedUI_DoesNotHijackProxyRoutes(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 
 	uiFS := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("<html>embedded</html>")},
@@ -168,7 +168,7 @@ func TestServeEmbeddedUI_DoesNotHijackProxyRoutes(t *testing.T) {
 }
 
 func TestServeDocsFromFS_MissingDir(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 	router.ServeDocsFromFS(filepath.Join(t.TempDir(), "missing"))
 
 	req := httptest.NewRequest("GET", "/_docs/anything", nil)
@@ -181,7 +181,7 @@ func TestServeDocsFromFS_MissingDir(t *testing.T) {
 }
 
 func TestServeDocsFromFS(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.html")
 	if err := os.WriteFile(indexPath, []byte("<html>docs</html>"), 0644); err != nil {
@@ -206,7 +206,7 @@ func TestServeDocsFromFS(t *testing.T) {
 }
 
 func TestServeEmbeddedDocs(t *testing.T) {
-	router := setupTestRouter()
+	router := setupTestRouter(t)
 	docsFS := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("<html>embedded docs</html>")},
 		"guide.html": &fstest.MapFile{Data: []byte("<html>guide</html>")},
@@ -237,7 +237,7 @@ func TestServeEmbeddedDocs(t *testing.T) {
 }
 
 func TestHeadlessRouter_AdminAPIDisabled(t *testing.T) {
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
@@ -261,7 +261,7 @@ func TestHeadlessRouter_AdminAPIDisabled(t *testing.T) {
 }
 
 func TestHeadlessRouter_UIDisabled(t *testing.T) {
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)

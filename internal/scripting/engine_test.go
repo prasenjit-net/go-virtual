@@ -5,21 +5,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
-// newEngineStore returns a MemoryStorage pre-populated with the given scripts and bindings.
+// The spec, operation and response the test bindings attach to.
+const (
+	testSpecID     = "spec-1"
+	testResponseID = "resp-1"
+)
+
+var testOpID = catalogtest.OpID(testSpecID, "GET", "/items")
+
+// newEngineStore returns a store holding the test spec, operation and
+// response, and the given scripts and bindings. A binding whose script is
+// not among scripts is not stored, as the catalog refuses it; tests pass such
+// bindings to RunOneBinding directly.
 func newEngineStore(t *testing.T, scripts []*models.Script, bindings []*models.ScriptBinding) storage.Storage {
 	t.Helper()
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
+	catalogtest.AddOp(t, store, testSpecID, "GET", "/items")
+	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: testResponseID, OperationID: testOpID, Enabled: true}); err != nil {
+		t.Fatalf("CreateResponseConfig: %v", err)
+	}
+	known := map[string]bool{}
 	for _, s := range scripts {
 		if err := store.CreateScript(s); err != nil {
 			t.Fatalf("CreateScript: %v", err)
 		}
+		known[s.ID] = true
 	}
 	for _, b := range bindings {
+		if !known[b.ScriptID] {
+			continue
+		}
 		if err := store.CreateScriptBinding(b); err != nil {
 			t.Fatalf("CreateScriptBinding: %v", err)
 		}
@@ -53,7 +74,7 @@ func TestRunBindings_NoBindings(t *testing.T) {
 	store := newEngineStore(t, nil, nil)
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, traces := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Errorf("Expected empty output, got %v", out)
 	}
@@ -92,13 +113,13 @@ def run(req):
     return {"id": req.path("userId", ""), "ok": True}
 `
 	script := makeScript("s1", src)
-	binding := makeBinding("b1", "op-1", "s1", "user", 0)
+	binding := makeBinding("b1", testOpID, "s1", "user", 0)
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
 	input := &ScriptInput{Path: map[string]string{"userId": "42"}}
-	out, traces := engine.RunBindings(context.Background(), "op-1", input, nil)
+	out, traces := engine.RunBindings(context.Background(), testOpID, input, nil)
 
 	if len(out) != 1 {
 		t.Fatalf("Expected 1 output key, got %d: %v", len(out), out)
@@ -132,13 +153,13 @@ func TestRunBindings_MultipleBindingsOrdered(t *testing.T) {
 	s1 := makeScript("s1", src1)
 	s2 := makeScript("s2", src2)
 	// b2 has lower order than b1 — should execute first but keyed under its own key
-	b1 := makeBinding("b1", "op-1", "s1", "alpha", 10)
-	b2 := makeBinding("b2", "op-1", "s2", "beta", 1)
+	b1 := makeBinding("b1", testOpID, "s1", "alpha", 10)
+	b2 := makeBinding("b2", testOpID, "s2", "beta", 1)
 
 	store := newEngineStore(t, []*models.Script{s1, s2}, []*models.ScriptBinding{b1, b2})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, traces := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 
 	if len(out) != 2 {
 		t.Fatalf("Expected 2 output keys, got %d", len(out))
@@ -159,13 +180,13 @@ func TestRunBindings_MultipleBindingsOrdered(t *testing.T) {
 func TestRunBindings_DisabledBindingSkipped(t *testing.T) {
 	src := `def run(req): return "should not run"`
 	script := makeScript("s1", src)
-	binding := makeBinding("b1", "op-1", "s1", "result", 0)
+	binding := makeBinding("b1", testOpID, "s1", "result", 0)
 	binding.Enabled = false
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, _ := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, _ := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Errorf("Expected empty output for disabled binding, got %v", out)
 	}
@@ -175,12 +196,12 @@ func TestRunBindings_DisabledScriptSkipped(t *testing.T) {
 	src := `def run(req): return "should not run"`
 	script := makeScript("s1", src)
 	script.Enabled = false
-	binding := makeBinding("b1", "op-1", "s1", "result", 0)
+	binding := makeBinding("b1", testOpID, "s1", "result", 0)
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, _ := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, _ := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Errorf("Expected empty output for disabled script, got %v", out)
 	}
@@ -190,13 +211,13 @@ func TestRunBindings_ScriptErrorDoesNotAbort(t *testing.T) {
 	// s1 errors, s2 succeeds — s2's output must still be present
 	bad := makeScript("s1", `def run(req): return 1 // 0`)
 	good := makeScript("s2", `def run(req): return "ok"`)
-	b1 := makeBinding("b1", "op-1", "s1", "bad", 0)
-	b2 := makeBinding("b2", "op-1", "s2", "good", 1)
+	b1 := makeBinding("b1", testOpID, "s1", "bad", 0)
+	b2 := makeBinding("b2", testOpID, "s2", "good", 1)
 
 	store := newEngineStore(t, []*models.Script{bad, good}, []*models.ScriptBinding{b1, b2})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, traces := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 
 	if _, ok := out["bad"]; ok {
 		t.Error("Expected 'bad' key absent from output on error")
@@ -218,12 +239,12 @@ func TestRunBindings_ScriptErrorDoesNotAbort(t *testing.T) {
 
 func TestRunBindings_CompilationErrorGraceful(t *testing.T) {
 	script := makeScript("s1", `def run(req  # syntax error`)
-	binding := makeBinding("b1", "op-1", "s1", "result", 0)
+	binding := makeBinding("b1", testOpID, "s1", "result", 0)
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunBindings(context.Background(), "op-1", &ScriptInput{}, nil)
+	out, traces := engine.RunBindings(context.Background(), testOpID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Errorf("Expected empty output for compile error, got %v", out)
 	}
@@ -237,7 +258,7 @@ func TestRunOneBindingExecutesEnabledScript(t *testing.T) {
 def run(req):
     return {"id": req.path("id"), "ok": True}
 `)
-	binding := makeBinding("b1", "op-1", "s1", "result", 0)
+	binding := makeBinding("b1", testOpID, "s1", "result", 0)
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
@@ -293,7 +314,7 @@ func TestRunOneBindingReportsScriptProblems(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			binding := makeBinding("b1", "op-1", "s1", "result", 0)
+			binding := makeBinding("b1", testOpID, "s1", "result", 0)
 			store := newEngineStore(t, tt.scripts, []*models.ScriptBinding{binding})
 			engine := NewScriptEngine(store, 100)
 
@@ -315,16 +336,16 @@ func TestRunOneBindingReportsScriptProblems(t *testing.T) {
 func TestRunBindings_CacheHit(t *testing.T) {
 	src := `def run(req): return "cached"`
 	script := makeScript("s1", src)
-	binding := makeBinding("b1", "op-1", "s1", "out", 0)
+	binding := makeBinding("b1", testOpID, "s1", "out", 0)
 
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 	input := &ScriptInput{}
 
 	// First call: compiles and caches
-	out1, _ := engine.RunBindings(context.Background(), "op-1", input, nil)
+	out1, _ := engine.RunBindings(context.Background(), testOpID, input, nil)
 	// Second call: should hit cache
-	out2, _ := engine.RunBindings(context.Background(), "op-1", input, nil)
+	out2, _ := engine.RunBindings(context.Background(), testOpID, input, nil)
 
 	if out1["out"] != "cached" || out2["out"] != "cached" {
 		t.Errorf("Expected 'cached' from both calls, got %v, %v", out1, out2)
@@ -403,7 +424,7 @@ func TestRunSpecBindings_NoBindings(t *testing.T) {
 	store := newEngineStore(t, nil, nil)
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunSpecBindings(context.Background(), "spec-1", &ScriptInput{}, nil)
+	out, traces := engine.RunSpecBindings(context.Background(), testSpecID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Fatalf("expected empty output, got %v", out)
 	}
@@ -416,7 +437,7 @@ func TestRunSpecBindings_SingleBinding(t *testing.T) {
 	script := makeScript("s1", `def run(req): return {"scope": "spec", "id": req.path("specId", "")}`)
 	binding := &models.ScriptBinding{
 		ID:        "b1",
-		SpecID:    "spec-1",
+		SpecID:    testSpecID,
 		ScriptID:  "s1",
 		OutputKey: "spec",
 		Order:     0,
@@ -426,7 +447,7 @@ func TestRunSpecBindings_SingleBinding(t *testing.T) {
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunSpecBindings(context.Background(), "spec-1", &ScriptInput{Path: map[string]string{"specId": "spec-1"}}, nil)
+	out, traces := engine.RunSpecBindings(context.Background(), testSpecID, &ScriptInput{Path: map[string]string{"specId": testSpecID}}, nil)
 	if len(out) != 1 {
 		t.Fatalf("expected 1 output key, got %d: %v", len(out), out)
 	}
@@ -434,7 +455,7 @@ func TestRunSpecBindings_SingleBinding(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected map output, got %T", out["spec"])
 	}
-	if specOut["scope"] != "spec" || specOut["id"] != "spec-1" {
+	if specOut["scope"] != "spec" || specOut["id"] != testSpecID {
 		t.Fatalf("unexpected spec output: %v", specOut)
 	}
 	if len(traces) != 1 || traces[0].OutputKey != "spec" || traces[0].Error != "" {
@@ -446,7 +467,7 @@ func TestRunSpecBindings_DisabledSkipped(t *testing.T) {
 	script := makeScript("s1", `def run(req): return "spec"`)
 	binding := &models.ScriptBinding{
 		ID:        "b1",
-		SpecID:    "spec-1",
+		SpecID:    testSpecID,
 		ScriptID:  "s1",
 		OutputKey: "spec",
 		Order:     0,
@@ -456,7 +477,7 @@ func TestRunSpecBindings_DisabledSkipped(t *testing.T) {
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunSpecBindings(context.Background(), "spec-1", &ScriptInput{}, nil)
+	out, traces := engine.RunSpecBindings(context.Background(), testSpecID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Fatalf("expected empty output, got %v", out)
 	}
@@ -469,7 +490,7 @@ func TestRunResponseBindings_NoBindings(t *testing.T) {
 	store := newEngineStore(t, nil, nil)
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunResponseBindings(context.Background(), "resp-1", &ScriptInput{}, nil)
+	out, traces := engine.RunResponseBindings(context.Background(), testResponseID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Fatalf("expected empty output, got %v", out)
 	}
@@ -482,7 +503,7 @@ func TestRunResponseBindings_SingleBinding(t *testing.T) {
 	script := makeScript("s1", `def run(req): return {"scope": "response", "id": req.path("responseId", "")}`)
 	binding := &models.ScriptBinding{
 		ID:               "b1",
-		ResponseConfigID: "resp-1",
+		ResponseConfigID: testResponseID,
 		ScriptID:         "s1",
 		OutputKey:        "response",
 		Order:            0,
@@ -492,7 +513,7 @@ func TestRunResponseBindings_SingleBinding(t *testing.T) {
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunResponseBindings(context.Background(), "resp-1", &ScriptInput{Path: map[string]string{"responseId": "resp-1"}}, nil)
+	out, traces := engine.RunResponseBindings(context.Background(), testResponseID, &ScriptInput{Path: map[string]string{"responseId": testResponseID}}, nil)
 	if len(out) != 1 {
 		t.Fatalf("expected 1 output key, got %d: %v", len(out), out)
 	}
@@ -500,7 +521,7 @@ func TestRunResponseBindings_SingleBinding(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected map output, got %T", out["response"])
 	}
-	if responseOut["scope"] != "response" || responseOut["id"] != "resp-1" {
+	if responseOut["scope"] != "response" || responseOut["id"] != testResponseID {
 		t.Fatalf("unexpected response output: %v", responseOut)
 	}
 	if len(traces) != 1 || traces[0].OutputKey != "response" || traces[0].Error != "" {
@@ -512,7 +533,7 @@ func TestRunResponseBindings_DisabledSkipped(t *testing.T) {
 	script := makeScript("s1", `def run(req): return "response"`)
 	binding := &models.ScriptBinding{
 		ID:               "b1",
-		ResponseConfigID: "resp-1",
+		ResponseConfigID: testResponseID,
 		ScriptID:         "s1",
 		OutputKey:        "response",
 		Order:            0,
@@ -522,7 +543,7 @@ func TestRunResponseBindings_DisabledSkipped(t *testing.T) {
 	store := newEngineStore(t, []*models.Script{script}, []*models.ScriptBinding{binding})
 	engine := NewScriptEngine(store, 100)
 
-	out, traces := engine.RunResponseBindings(context.Background(), "resp-1", &ScriptInput{}, nil)
+	out, traces := engine.RunResponseBindings(context.Background(), testResponseID, &ScriptInput{}, nil)
 	if len(out) != 0 {
 		t.Fatalf("expected empty output, got %v", out)
 	}

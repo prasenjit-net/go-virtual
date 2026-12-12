@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	"github.com/prasenjit/go-virtual/internal/storage"
@@ -15,7 +16,7 @@ func setupTestHandler(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(store, collector, tracingSvc)

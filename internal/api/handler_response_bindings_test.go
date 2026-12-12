@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
@@ -30,7 +31,8 @@ func setupResponseBindingTest(t *testing.T) (*Handler, storage.Storage, *httptes
 
 func seedResponseBindingData(t *testing.T, store storage.Storage) {
 	t.Helper()
-	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Name: "Primary", StatusCode: 200}); err != nil {
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Name: "Primary", StatusCode: 200}); err != nil {
 		t.Fatalf("CreateResponseConfig: %v", err)
 	}
 	if err := store.CreateScript(&models.Script{ID: "script-1", Name: "Script One", Source: "def run(req): return 1", Enabled: true}); err != nil {

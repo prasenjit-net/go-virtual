@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
@@ -27,8 +28,20 @@ func startFakeBackend(statusCode int, body string, headers map[string]string) *h
 
 func makeTestRecorder(t *testing.T) (*Recorder, storage.Storage) {
 	t.Helper()
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	return NewRecorder(store), store
+}
+
+// recorderOp returns an operation the store knows, so recorded responses can
+// be saved for it. name becomes its path.
+func recorderOp(t *testing.T, s storage.Storage, name string) *models.Operation {
+	t.Helper()
+	id := catalogtest.AddOp(t, s, "spec-rec", "POST", "/"+name)
+	op, err := s.GetOperation(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return op
 }
 
 type barrierStorage struct {
@@ -239,7 +252,7 @@ func TestRecordResponse_CreatesNewEntry(t *testing.T) {
 
 	rec, store := makeTestRecorder(t)
 
-	op := &models.Operation{ID: "op-record-1"}
+	op := recorderOp(t, store, "op-record-1")
 	spec := &models.Spec{BackendURI: backend.URL}
 
 	_, _, _, err := rec.ProxyAndRecord("POST", "/items", "", http.Header{}, `{"name":"x"}`, op, spec, "deadsig1", true)
@@ -247,7 +260,7 @@ func TestRecordResponse_CreatesNewEntry(t *testing.T) {
 		t.Fatalf("ProxyAndRecord: %v", err)
 	}
 
-	cfgs := waitForRecord(store, "op-record-1", 500*time.Millisecond)
+	cfgs := waitForRecord(store, op.ID, 500*time.Millisecond)
 	if len(cfgs) == 0 {
 		t.Fatal("expected a recorded ResponseConfig to be created")
 	}
@@ -280,12 +293,12 @@ func TestRecordResponse_UpdatesExistingEntry(t *testing.T) {
 	defer backend.Close()
 
 	rec, store := makeTestRecorder(t)
-	op := &models.Operation{ID: "op-update-1"}
+	op := recorderOp(t, store, "op-update-1")
 	spec := &models.Spec{BackendURI: backend.URL}
 
 	// First call — creates entry
 	rec.ProxyAndRecord("GET", "/x", "", http.Header{}, "", op, spec, "stablesig", true)
-	cfgs := waitForRecord(store, "op-update-1", 500*time.Millisecond)
+	cfgs := waitForRecord(store, op.ID, 500*time.Millisecond)
 	if len(cfgs) == 0 {
 		t.Fatal("first call should have created a recorded config")
 	}
@@ -300,7 +313,7 @@ func TestRecordResponse_UpdatesExistingEntry(t *testing.T) {
 	rec.ProxyAndRecord("GET", "/x", "", http.Header{}, "", op, spec, "stablesig", true)
 	time.Sleep(100 * time.Millisecond)
 
-	cfgs2, _ := store.GetResponseConfigsByOperation("op-update-1")
+	cfgs2, _ := store.GetResponseConfigsByOperation(op.ID)
 	if len(cfgs2) != 1 {
 		t.Errorf("expected exactly 1 recorded config after update, got %d", len(cfgs2))
 	}
@@ -313,10 +326,10 @@ func TestRecordResponse_UpdatesExistingEntry(t *testing.T) {
 }
 
 func TestSaveResponse_ConcurrentSameSignatureDoesNotDuplicate(t *testing.T) {
-	inner := storage.NewMemoryStorage()
+	inner := catalogtest.NewLegacyStore(t)
 	store := newBarrierStorage(inner)
 	rec := NewRecorder(store)
-	op := &models.Operation{ID: "op-concurrent-1"}
+	op := recorderOp(t, inner, "op-concurrent-1")
 
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -350,11 +363,11 @@ func TestRecordResponse_NameContainsTimestamp(t *testing.T) {
 	defer backend.Close()
 
 	rec, store := makeTestRecorder(t)
-	op := &models.Operation{ID: "op-name-1"}
+	op := recorderOp(t, store, "op-name-1")
 	spec := &models.Spec{BackendURI: backend.URL}
 
 	rec.ProxyAndRecord("GET", "/", "", http.Header{}, "", op, spec, "namesig", true)
-	cfgs := waitForRecord(store, "op-name-1", 500*time.Millisecond)
+	cfgs := waitForRecord(store, op.ID, 500*time.Millisecond)
 	if len(cfgs) == 0 {
 		t.Fatal("expected a recorded config")
 	}
@@ -405,7 +418,7 @@ func TestSkipRecordedResponseHeaders_ContainsExpected(t *testing.T) {
 // ---- NewRecorder ----
 
 func TestNewRecorder(t *testing.T) {
-	store := storage.NewMemoryStorage()
+	store := catalogtest.NewLegacyStore(t)
 	rec := NewRecorder(store)
 	if rec == nil {
 		t.Fatal("expected non-nil recorder")

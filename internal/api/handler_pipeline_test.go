@@ -8,22 +8,26 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
+)
+
+// Operation IDs derived from the test specs.
+var (
+	pipelineOpID = catalogtest.OpID("spec-1", "GET", "/pets")
 )
 
 func setupPipelineTest(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
 	t.Helper()
 
 	handler, store, r := setupTestHandler(t)
-	if err := store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Spec"}); err != nil {
-		t.Fatalf("CreateSpec: %v", err)
-	}
-	if err := store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/pets"}); err != nil {
-		t.Fatalf("CreateOperation: %v", err)
-	}
-	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Name: "OK", StatusCode: 200}); err != nil {
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec"}, &models.Operation{Method: "GET", Path: "/pets"})
+	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: pipelineOpID, Name: "OK", StatusCode: 200}); err != nil {
 		t.Fatalf("CreateResponseConfig: %v", err)
+	}
+	if err := store.CreateScript(&models.Script{ID: "script-1", Name: "Script One", Source: "def run(req): return 1", Enabled: true}); err != nil {
+		t.Fatalf("CreateScript: %v", err)
 	}
 
 	return handler, store, r
@@ -61,9 +65,9 @@ func TestListPipelineScopes(t *testing.T) {
 	mustCreateValidationRule(t, store, &models.ValidationRule{ID: "spec-validation", SpecID: "spec-1", Name: "specValidation", Order: 20, Enabled: true})
 	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "spec-collection", SpecID: "spec-1", CollectionName: "pets", Operation: models.ColOpFindOne, OutputKey: "specCollection", Order: 10, Enabled: true})
 
-	mustCreateScriptBinding(t, store, &models.ScriptBinding{ID: "op-script", OperationID: "op-1", ScriptID: "script-1", OutputKey: "opScript", Order: 5, Enabled: true})
-	mustCreateValidationRule(t, store, &models.ValidationRule{ID: "op-validation", OperationID: "op-1", Name: "opValidation", Order: 5, Enabled: true})
-	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "op-collection", OperationID: "op-1", CollectionName: "pets", Operation: models.ColOpFindMany, OutputKey: "opCollection", Order: 5, Enabled: true})
+	mustCreateScriptBinding(t, store, &models.ScriptBinding{ID: "op-script", OperationID: pipelineOpID, ScriptID: "script-1", OutputKey: "opScript", Order: 5, Enabled: true})
+	mustCreateValidationRule(t, store, &models.ValidationRule{ID: "op-validation", OperationID: pipelineOpID, Name: "opValidation", Order: 5, Enabled: true})
+	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "op-collection", OperationID: pipelineOpID, CollectionName: "pets", Operation: models.ColOpFindMany, OutputKey: "opCollection", Order: 5, Enabled: true})
 
 	mustCreateScriptBinding(t, store, &models.ScriptBinding{ID: "resp-script", ResponseConfigID: "resp-1", ScriptID: "script-1", OutputKey: "respScript", Order: 20, Enabled: true})
 	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "resp-collection", ResponseConfigID: "resp-1", CollectionName: "pets", Operation: models.ColOpInsert, OutputKey: "respCollection", Order: 10, Enabled: true})
@@ -82,7 +86,7 @@ func TestListPipelineScopes(t *testing.T) {
 		},
 		{
 			name:      "operation ties sort by script validation collection",
-			path:      "/operations/op-1/pipeline",
+			path:      "/operations/" + pipelineOpID + "/pipeline",
 			wantTypes: []models.PipelineStepType{models.PipelineStepScript, models.PipelineStepValidation, models.PipelineStepCollection},
 			wantIDs:   []string{"op-script", "op-validation", "op-collection"},
 		},
@@ -138,21 +142,21 @@ func TestReorderOperationPipelineUpdatesAllStepTypes(t *testing.T) {
 	handler, store, r := setupPipelineTest(t)
 	r.PUT("/operations/:id/pipeline/reorder", handler.ReorderOperationPipeline)
 
-	mustCreateScriptBinding(t, store, &models.ScriptBinding{ID: "script-1", OperationID: "op-1", ScriptID: "script-1", OutputKey: "script", Order: 90, Enabled: true})
-	mustCreateValidationRule(t, store, &models.ValidationRule{ID: "validation-1", OperationID: "op-1", Name: "validation", Order: 80, Enabled: true})
-	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "collection-1", OperationID: "op-1", CollectionName: "pets", Operation: models.ColOpFindOne, OutputKey: "collection", Order: 70, Enabled: true})
+	mustCreateScriptBinding(t, store, &models.ScriptBinding{ID: "script-1", OperationID: pipelineOpID, ScriptID: "script-1", OutputKey: "script", Order: 90, Enabled: true})
+	mustCreateValidationRule(t, store, &models.ValidationRule{ID: "validation-1", OperationID: pipelineOpID, Name: "validation", Order: 80, Enabled: true})
+	mustCreateCollectionMapping(t, store, &models.CollectionMapping{ID: "collection-1", OperationID: pipelineOpID, CollectionName: "pets", Operation: models.ColOpFindOne, OutputKey: "collection", Order: 70, Enabled: true})
 
 	body := `[
 		{"type":"collection","id":"collection-1"},
 		{"type":"validation","id":"validation-1"},
 		{"type":"script","id":"script-1"}
 	]`
-	w := performPipelineRequest(r, http.MethodPut, "/operations/op-1/pipeline/reorder", body)
+	w := performPipelineRequest(r, http.MethodPut, "/operations/"+pipelineOpID+"/pipeline/reorder", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 
-	bindings, err := store.GetScriptBindings("op-1")
+	bindings, err := store.GetScriptBindings(pipelineOpID)
 	if err != nil {
 		t.Fatalf("GetScriptBindings: %v", err)
 	}
@@ -251,35 +255,35 @@ func TestReorderPipelineErrors(t *testing.T) {
 		{
 			name:       "bad json",
 			method:     http.MethodPut,
-			path:       "/operations/op-1/pipeline/reorder",
+			path:       "/operations/" + pipelineOpID + "/pipeline/reorder",
 			body:       `{`,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "unknown type",
 			method:     http.MethodPut,
-			path:       "/operations/op-1/pipeline/reorder",
+			path:       "/operations/" + pipelineOpID + "/pipeline/reorder",
 			body:       `[{"type":"bogus","id":"x"}]`,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "missing script binding",
 			method:     http.MethodPut,
-			path:       "/operations/op-1/pipeline/reorder",
+			path:       "/operations/" + pipelineOpID + "/pipeline/reorder",
 			body:       `[{"type":"script","id":"missing"}]`,
 			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "missing validation rule",
 			method:     http.MethodPut,
-			path:       "/operations/op-1/pipeline/reorder",
+			path:       "/operations/" + pipelineOpID + "/pipeline/reorder",
 			body:       `[{"type":"validation","id":"missing"}]`,
 			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "missing collection mapping",
 			method:     http.MethodPut,
-			path:       "/operations/op-1/pipeline/reorder",
+			path:       "/operations/" + pipelineOpID + "/pipeline/reorder",
 			body:       `[{"type":"collection","id":"missing"}]`,
 			wantStatus: http.StatusNotFound,
 		},

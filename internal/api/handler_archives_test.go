@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/archive"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
@@ -44,7 +45,7 @@ func setupTestHandlerWithArchives(t *testing.T) (*Handler, storage.Storage, *gin
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewLegacyStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
@@ -307,7 +308,7 @@ func setupTestHandlerWithSnapshot(t *testing.T) (*Handler, storage.Storage, *gin
 t.Helper()
 gin.SetMode(gin.TestMode)
 
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewLegacyStore(t)
 collector := stats.NewCollector()
 tracingSvc := tracing.NewService(100)
 proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
@@ -548,7 +549,7 @@ t.Errorf("expected error response for corrupt ZIP, got 200")
 
 func TestUploadArchive_Success(t *testing.T) {
 // Build a valid ZIP from a seeded storage, then upload it
-srcStor := storage.NewMemoryStorage()
+srcStor := catalogtest.NewLegacyStore(t)
 gs1, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "s1.json"))
 if err != nil {
 t.Fatalf("NewGlobalStore: %v", err)
