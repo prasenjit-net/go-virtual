@@ -932,3 +932,38 @@ func mustScript(t *testing.T, c *Catalog, id string) *models.Script {
 	}
 	return s
 }
+
+// racingBackend lets another instance seed the shared backend between this
+// instance's Load and its first Commit, as when several replicas start
+// together on an empty database.
+type racingBackend struct {
+	*storage.MemoryBackend
+	t     *testing.T
+	raced bool
+}
+
+func (r *racingBackend) Commit(ctx context.Context, m []storage.Mutation) error {
+	if !r.raced {
+		r.raced = true
+		open(r.t, r.MemoryBackend)
+	}
+	return r.MemoryBackend.Commit(ctx, m)
+}
+
+func TestOpenRacingAnotherInstanceSeedsOnce(t *testing.T) {
+	rb := &racingBackend{MemoryBackend: storage.NewMemoryBackend(), t: t}
+	c := open(t, rb)
+	if got, want := len(c.View().AIScenarios()), len(models.DefaultAIScenarios()); got != want {
+		t.Errorf("%d AI scenarios, want %d", got, want)
+	}
+	if _, ok := c.View().Tag(models.DefaultTagName); !ok {
+		t.Error("default tag missing")
+	}
+	recs, err := rb.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 1 + len(models.DefaultAIScenarios()); len(recs) != want {
+		t.Errorf("backend holds %d records, want %d", len(recs), want)
+	}
+}

@@ -72,8 +72,19 @@ type Snapshot struct {
 
 // Open loads every record from backend and returns a ready catalog. When the
 // backend is empty it seeds the default tag and AI scenarios; the default tag
-// is also re-added if missing.
+// is also re-added if missing. If another instance sharing the backend seeds
+// them at the same moment, Open loads again and uses theirs.
 func Open(ctx context.Context, backend storage.Backend, opts Options) (*Catalog, error) {
+	const attempts = 5
+	for i := 1; ; i++ {
+		c, err := openOnce(ctx, backend, opts)
+		if err == nil || !errors.Is(err, ErrConflict) || i == attempts {
+			return c, err
+		}
+	}
+}
+
+func openOnce(ctx context.Context, backend storage.Backend, opts Options) (*Catalog, error) {
 	c := &Catalog{
 		backend:   backend,
 		cache:     newOpCache(),
