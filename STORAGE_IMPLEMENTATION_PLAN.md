@@ -361,18 +361,18 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 - Swap `storage.NewMemoryStorage()` in tests for `catalogtest.NewLegacyStore(t)`.
 - **Delete the old memory, file and mongo backends in this phase.** There is no data to keep, so nothing needs them.
 
-Until the read path switches (PR 6b), `syncRoutes` in `cmd/server` rebuilds routes whenever an `OnChange` event touches specs or operation settings, so catalog writes (local or from `Watch`) are served without a `ReloadRoutes` call. MongoDB route sync through the old change streams is gone; only the global store still uses `internal/sync`.
+MongoDB route sync through the old change streams is gone; only the global store still uses `internal/sync`. `cmd/server` runs `Catalog.Run` so changes from other instances are applied.
 
 **Read-path consumers switch to `catalog.Reader` (PR 6b):**
 
 | Package | Change |
 |---|---|
-| `internal/proxy` engine | Take `View()` once per request in `ServeHTTP` and pass it down. Rebuild routes from `OnChange` instead of `routeSyncLoop` and `ReloadRoutes` calls from handlers. Store an immutable spec pointer in `route`. `recordUnmatchedTrace` reads `View().Specs()`, which fixes #10. Use the catalog's stable pipeline order (order, step type, ID). |
-| `internal/proxy` recorder | Writes through `Update` (`Put` response). |
-| `internal/scripting` engine | `GetScript` and binding lists come from `Reader`. Remove its own storage lookups. |
-| `internal/collection` executor | `Mappings(scope)` from `Reader`. |
-| `internal/collectionresponse` service | `Spec` from `Reader`, and the spec response definitions from the catalog's derived data where possible. |
-| `internal/validation` runner | `Validations(scope)`. |
+| `internal/proxy` engine | `NewEngine` takes the `*catalog.Catalog`. Take `View()` once per request in `ServeHTTP` and pass it down. The engine rebuilds its routing table in an `OnChange` listener when a change touches a spec; listeners run before `Update` returns, so a write is served by the next request. `routeSyncLoop`, `StartRouteSync`, `ReloadRoutes` and the handlers' calls to it are gone. A matched route entry is resolved again against the request's view (`resolveRoute`), so the spec and operation (with its settings) always come from the same view as everything else. `recordUnmatchedTrace` reads `View().Specs()`, which fixes #10. Pipeline order is (order, step type, ID). |
+| `internal/proxy` recorder | Looks up and writes in one `Update`, so concurrent saves for one signature cannot duplicate; the per-signature locks are gone. Skips read-only catalogs and missing operations. |
+| `internal/scripting` engine | No store. `RunOneBinding` and `RunBindings(scope)` take a `Source` (`Script`, `Bindings`), which `catalog.Reader` implements; the three per-scope copies of the binding loop are one. |
+| `internal/collection` executor | No store. `Run(src, scope)` replaces `Run`/`RunForSpec`/`RunForOperation`; equal orders keep the catalog's ID order. |
+| `internal/collectionresponse` service | No store. `TryMatch`, `ValidateAgainstOperation` and `ResolveTemplateFor` take the spec content; the engine passes it from the request's view. Using the catalog's derived response definitions is left for later. |
+| `internal/validation` runner | Already storage-free; the engine passes it `Validations(scope)` from the view. |
 
 **Tests:** the existing engine, scripting and collection tests pass against `catalogtest`. Add a test that a write through `Update` is served by the proxy on the next request, with no explicit route reload.
 
