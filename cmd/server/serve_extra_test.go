@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/prasenjit/go-virtual/internal/config"
+	"github.com/prasenjit/go-virtual/internal/storage"
 	gvsync "github.com/prasenjit/go-virtual/internal/sync"
 	"github.com/spf13/viper"
 )
@@ -71,18 +72,10 @@ func TestPrintInitSummary(t *testing.T) {
 	}
 }
 
-func TestBuildChangeHandler_NotifiesRoutes(t *testing.T) {
-	routeNotifyCh := make(chan struct{}, 2)
-	handler := buildChangeHandler(routeNotifyCh, nil)
-
-	handler(gvsync.ChangeEvent{Collection: "specs", Operation: gvsync.ChangeOpInsert, DocumentID: "s1"})
-	handler(gvsync.ChangeEvent{Collection: "operations", Operation: gvsync.ChangeOpReplace, DocumentID: "o1"})
+func TestBuildChangeHandler_IgnoresWithoutGlobalStore(t *testing.T) {
+	handler := buildChangeHandler(nil)
 	handler(gvsync.ChangeEvent{Collection: "global_store", Operation: gvsync.ChangeOpDelete, DocumentID: "k1"})
 	handler(gvsync.ChangeEvent{Collection: "other", Operation: gvsync.ChangeOpInsert, DocumentID: "x"})
-
-	if len(routeNotifyCh) != 2 {
-		t.Fatalf("expected 2 route notifications, got %d", len(routeNotifyCh))
-	}
 }
 
 func TestRunWatcher_LogsLifecycle(t *testing.T) {
@@ -99,12 +92,12 @@ func TestRunWatcher_LogsLifecycle(t *testing.T) {
 }
 
 func TestStartMongoSync_ModeOff(t *testing.T) {
-	startMongoSync(context.Background(), config.MongoConfig{Sync: config.MongoSyncConfig{Mode: config.MongoSyncModeOff}}, nil, nil)
+	startMongoSync(context.Background(), config.MongoConfig{Sync: config.MongoSyncConfig{Mode: config.MongoSyncModeOff}}, nil)
 }
 
 func TestMongoBackends_EmptyURI(t *testing.T) {
 	cfg := config.MongoConfig{}
-	if _, err := newMongoStorageBackend(cfg); err == nil {
+	if _, err := storage.OpenMongoBackend(context.Background(), cfg); err == nil {
 		t.Fatal("expected mongo storage backend to reject empty URI")
 	}
 	if _, err := newMongoGlobalStoreBackend(cfg); err == nil {

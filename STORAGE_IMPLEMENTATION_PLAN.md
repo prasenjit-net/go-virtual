@@ -356,12 +356,14 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 
 **Wiring (`cmd/server/serve.go`):** build `storage.Backend` from `storage.type`, then `catalog.Open(backend, opts)`. In headless mode, open the catalog read-only and use a read-only file backend: no lock, no journal replay, no `meta.json` creation.
 
-**Temporary adapter (`internal/catalog/legacy.go`):** `LegacyStore` implements today's `storage.Storage` on top of the catalog. Reads come from `View()`, and each write method becomes a one-line `Update`. Its cascade methods become no-ops, because the catalog already cascades. This keeps `internal/api`, `internal/archive` and the 136 `NewMemoryStorage()` call sites in tests compiling while consumers move over.
+**Temporary adapter (`internal/catalog/legacy.go`):** `LegacyStore` implements today's `storage.Storage` on top of the catalog. Reads come from `View()`, and each write method becomes a one-line `Update`. Its cascade methods (`DeleteResponsesByOperation`, `DeleteScriptBindingsByScript`, …) still delete exactly what they name, so callers that rely on them keep working; deleting a parent through the catalog already cascades on its own. Operations are derived from spec content, so `CreateOperation`/`UpdateOperation` only accept operations the spec defines and store their signature settings as `OperationSettings`. This keeps `internal/api`, `internal/archive` and the 136 `NewMemoryStorage()` call sites in tests compiling while consumers move over.
 
 - Swap `storage.NewMemoryStorage()` in tests for `catalogtest.NewLegacyStore(t)`.
 - **Delete the old memory, file and mongo backends in this phase.** There is no data to keep, so nothing needs them.
 
-**Read-path consumers switch to `catalog.Reader`:**
+Until the read path switches (PR 6b), `syncRoutes` in `cmd/server` rebuilds routes whenever an `OnChange` event touches specs or operation settings, so catalog writes (local or from `Watch`) are served without a `ReloadRoutes` call. MongoDB route sync through the old change streams is gone; only the global store still uses `internal/sync`.
+
+**Read-path consumers switch to `catalog.Reader` (PR 6b):**
 
 | Package | Change |
 |---|---|
@@ -474,7 +476,8 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 | 3 | Phase 1b catalog with full tests | 2 |
 | 4 | Phase 2 file backend and `internal/fsutil` (and `internal/store` switched to it) | 2 |
 | 5 | Phase 3 MongoDB backend | 2 |
-| 6 | Phase 4 wiring, `LegacyStore`, read-path switch, old backends deleted | 3, 4, 5 |
+| 6 | Phase 4 wiring, `LegacyStore`, tests on `catalogtest`, old backends deleted | 3, 4, 5 |
+| 6b | Phase 4 read-path switch (proxy, scripting, collection, collectionresponse, validation on `catalog.Reader`; fixes #10) | 6 |
 | 7–9 | Phase 5 API moved over, split by handler group: specs and operations; responses, scripts and bindings; mappings, validations, tags and AI scenarios. The last of these removes `LegacyStore` | 6 |
 | 10 | Phase 5 UI `rev` and 409 handling | 7 |
 | 11 | Phase 7 archives | 6 |

@@ -250,6 +250,9 @@ type StorageConfig struct {
 	Type  string      `yaml:"type"`  // "file", "memory", or "mongo"
 	Path  string      `yaml:"path"`  // Path for file storage
 	Mongo MongoConfig `yaml:"mongo"` // MongoDB settings (used when Type is "mongo")
+	// AllowInvalidOnLoad starts the server without stored records that fail
+	// validation, instead of refusing to start. They are logged.
+	AllowInvalidOnLoad bool `yaml:"allowInvalidOnLoad"`
 }
 
 // Normalize applies defaults and normalises the storage configuration.

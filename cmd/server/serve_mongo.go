@@ -12,10 +12,6 @@ import (
 	gvstore "github.com/prasenjit/go-virtual/internal/store"
 )
 
-func newMongoStorageBackend(cfg config.MongoConfig) (storage.Storage, error) {
-	return storage.NewMongoStorage(cfg)
-}
-
 func newMongoGlobalStoreBackend(cfg config.MongoConfig) (gvstore.GlobalStoreBackend, error) {
 	return gvstore.NewMongoGlobalStoreFromConfig(cfg)
 }
@@ -24,16 +20,14 @@ func newMongoCollectionBackend(cfg config.MongoConfig) (gvstore.CollectionBacken
 	return gvstore.NewMongoCollectionBackendFromConfig(cfg)
 }
 
-func runMongoSetup(store storage.Storage, log *slog.Logger) {
-	ms, ok := store.(*storage.MongoStorage)
-	if !ok {
-		return
-	}
+// runMongoSetup creates the config collection's index. Failure is not fatal:
+// the server works without it.
+func runMongoSetup(ctx context.Context, b *storage.MongoBackend, log *slog.Logger) {
 	log.Info("Running MongoDB setup: ensuring indexes", "event", "mongo_setup_start")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := ms.EnsureIndexes(ctx); err != nil {
-		log.Warn("MongoDB index setup failed — server will start anyway but queries may be slow",
+	if err := b.EnsureIndexes(ctx); err != nil {
+		log.Warn("MongoDB index setup failed; the server starts anyway",
 			"event", "mongo_setup_failed", "error", err)
 		return
 	}
