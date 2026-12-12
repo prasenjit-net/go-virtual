@@ -320,10 +320,10 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 
 ```
 { _id: "<kind>/<id>", kind: "<kind>", rev: <int64>, data: { …model as BSON… } }
-{ _id: "meta", schemaVersion: 1, createdAt: … }
+{ _id: "meta", kind: "_meta", schemaVersion: 1, createdAt: … }
 ```
 
-- JSON → BSON via `bson.UnmarshalExtJSON(record.Data, false, &doc)`. `Load` does the reverse with `bson.MarshalExtJSON`, in relaxed mode so numbers and dates come back as written. Write a round-trip test on every model to make sure nothing changes type, for example `int` and `float64` inside `map[string]any`.
+- JSON → BSON with an exact converter (`internal/storage/bsonjson.go`), not `bson.UnmarshalExtJSON`: extended JSON would turn user values such as `{"$oid": …}` into BSON types. A record is stored as a sub-document only when converting back gives the same bytes. Otherwise `data` holds the JSON text. Examples are a number written `1.0`, a key starting with `$` or containing `.`, or a duplicate key. Both forms load the same way. Round-trip tests cover every model.
 - **Old-data guard:** if any of the old collections (`<prefix>specs`, `<prefix>responses` and so on) exist and `meta` does not, refuse to start.
 
 **Commit:**
@@ -333,11 +333,12 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
   - Delete → `DeleteOne({_id, rev})`. Zero deleted is `ErrConflict`.
 - **Standalone:** the same operations, ordered, outside a transaction. A failure midway returns an error saying which mutations were applied. This limitation is documented.
 
-**Watch:** reuse `internal/sync`.
-- Point `MongoChangeWatcher` / `PollingWatcher` at the single `config` collection.
-- Change stream with `fullDocument: updateLookup`. Polling: the fingerprint diff gives the changed IDs, and those documents are then fetched.
-- Convert to `storage.Change`.
-- `startMongoSync` in `cmd/server/serve_sync.go` keeps its global-store watch unchanged and swaps the route collections for the catalog's `Watch`.
+**Watch:** built into the backend, not taken from `internal/sync`. The polling watcher there fingerprints `data` as a string, so it cannot see changes inside a sub-document.
+- Change stream with `fullDocument: updateLookup`, starting at the cluster time captured just before `Load`, so nothing committed between `Load` and `Watch` is lost. If the stream breaks, a refresh scan runs first and a new stream starts from that scan's time.
+- Polling scans `{_id, rev}`, then fetches only the documents that changed.
+- The backend tracks the revisions it has loaded, committed or reported. It drops echoes of its own commits and replays of what `Load` already returned.
+- `auto` falls back to polling on a standalone server. `off` returns `ErrWatchUnsupported`.
+- `startMongoSync` in `cmd/server/serve_sync.go` keeps its global-store watch on `internal/sync` and replaces the route-collection watch with `catalog.Run`.
 
 **Indexes:** `go-virtual init` creates one index, on `kind`. Delete the old `EnsureIndexes` list. The server does not need the index to work, because `Load` does a full scan either way.
 
@@ -347,6 +348,7 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 - Watch delivers puts and deletes.
 - BSON round trip for every model.
 - Old-collection detection.
+- Two catalogs on one database stay in sync, including when both start at once on an empty database. `catalog.Open` reloads and retries when seeding the defaults conflicts with another instance.
 
 ---
 

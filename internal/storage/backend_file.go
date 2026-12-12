@@ -21,9 +21,9 @@ import (
 // FileSchemaVersion is the data folder layout version written to meta.json.
 const FileSchemaVersion = 1
 
-// ErrOldLayout is returned when a data folder holds data in the layout used
-// before schema version 1. That data is not migrated.
-var ErrOldLayout = errors.New("storage: data folder uses the old, unsupported layout")
+// ErrOldLayout is returned when a data folder or MongoDB database holds data
+// in the layout used before schema version 1. That data is not migrated.
+var ErrOldLayout = errors.New("storage: stored data uses the old, unsupported layout")
 
 // FileOptions configures OpenFileBackend.
 type FileOptions struct {
