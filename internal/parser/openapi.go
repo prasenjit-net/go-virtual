@@ -97,6 +97,25 @@ func (p *Parser) ParseOperations(content string, specID string, basePath string)
 	return p.extractOperations(doc, specID, normalizeBasePath(basePath)), nil
 }
 
+// ParseSpecOperations validates content and extracts its operations for the
+// spec with the given ID. Unlike ParseOperations it rejects documents that do
+// not pass OpenAPI validation, so it can guard writes. Operation IDs are the
+// same deterministic IDs ParseOperations produces. The order of the returned
+// operations is unspecified.
+func (p *Parser) ParseSpecOperations(content, specID, basePath string) ([]*models.Operation, error) {
+	loader := openapi3.NewLoader()
+	loader.IsExternalRefsAllowed = true
+
+	doc, err := loader.LoadFromData([]byte(content))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse OpenAPI spec: %w", err)
+	}
+	if err := doc.Validate(loader.Context); err != nil {
+		return nil, fmt.Errorf("invalid OpenAPI spec: %w", err)
+	}
+	return p.extractOperations(doc, specID, normalizeBasePath(basePath)), nil
+}
+
 // extractOperations extracts all operations from the OpenAPI document
 func (p *Parser) extractOperations(doc *openapi3.T, specID, basePath string) []*models.Operation {
 	var operations []*models.Operation
