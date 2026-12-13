@@ -13,7 +13,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -64,11 +63,11 @@ const collRespTestSpecContent = `{
 
 // setupCollectionResponseTestHandler wires a collection backend so
 // h.collResponseSvc is non-nil, and seeds a spec + two operations.
-func setupCollectionResponseTestHandler(t *testing.T) (*Handler, storage.Storage, *gin.Engine, *store.MemoryCollectionBackend) {
+func setupCollectionResponseTestHandler(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine, *store.MemoryCollectionBackend) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	s := catalogtest.NewLegacyStore(t)
+	s := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(s.Catalog(), collector, tracingSvc)

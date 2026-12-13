@@ -91,7 +91,7 @@ func TestEngineServesCatalogWritesWithoutReload(t *testing.T) {
 // entry the view no longer has serves nothing instead of stale config.
 func TestEngineResolvesRouteAgainstRequestView(t *testing.T) {
 	cat := catalogtest.NewCatalog(t)
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	engine := NewEngine(cat, stats.NewCollector(), tracing.NewService(10))
 	spec := &models.Spec{ID: "s", Name: "S", Enabled: true}
 	catalogtest.AddSpec(t, store, spec, &models.Operation{Method: "GET", Path: "/a"})
@@ -183,7 +183,7 @@ func TestEngineServesRemoteChanges(t *testing.T) {
 // Unmatched requests are traced only while an enabled spec has tracing on.
 func TestUnmatchedTraceNeedsEnabledTracingSpec(t *testing.T) {
 	cat := catalogtest.NewCatalog(t)
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	traces := tracing.NewService(10)
 	engine := NewEngine(cat, stats.NewCollector(), traces)
 

@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 // Operation IDs derived from the test specs.
@@ -19,7 +18,7 @@ var (
 )
 
 // seedResponseConfig creates the prerequisite spec, operation, and response config.
-func seedResponseConfig(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func seedResponseConfig(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	handler, store, r := setupTestHandler(t)
 	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "S"}, &models.Operation{Method: "GET", Path: "/test"})

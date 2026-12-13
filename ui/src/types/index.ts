@@ -665,6 +665,9 @@ export interface ArchiveCounts {
     scripts: number;
     tags: number;
     storeEntries: number;
+    collections?: number;
+    /** Catalog records of every kind (spec, response, script_binding, …). */
+    records?: Record<string, number>;
 }
 
 export interface ArchiveMeta {

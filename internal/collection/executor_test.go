@@ -10,7 +10,7 @@ import (
 )
 
 func TestExecutorInsertAndFind(t *testing.T) {
-	st := catalogtest.NewLegacyStore(t)
+	st := catalogtest.NewStore(t)
 	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(store.NewMemoryCollectionBackend())
 
@@ -93,7 +93,7 @@ func TestExecutorInsertAndFind(t *testing.T) {
 }
 
 func TestExecutorRunForSpec(t *testing.T) {
-	st := catalogtest.NewLegacyStore(t)
+	st := catalogtest.NewStore(t)
 	catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(store.NewMemoryCollectionBackend())
 
@@ -131,7 +131,7 @@ func TestExecutorRunForSpec(t *testing.T) {
 }
 
 func TestExecutorRunForOperation(t *testing.T) {
-	st := catalogtest.NewLegacyStore(t)
+	st := catalogtest.NewStore(t)
 	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(store.NewMemoryCollectionBackend())
 
@@ -225,7 +225,7 @@ func TestExecutorRunOneMappingReturnsNotFoundStatus(t *testing.T) {
 }
 
 func TestExecutorSkipsDisabledMappings(t *testing.T) {
-	st := catalogtest.NewLegacyStore(t)
+	st := catalogtest.NewStore(t)
 	op1ID := catalogtest.AddOp(t, st, "spec1", "GET", "/items")
 	exec := NewExecutor(store.NewMemoryCollectionBackend())
 

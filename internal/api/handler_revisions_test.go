@@ -202,7 +202,7 @@ func TestOperationSettingsRevisionChecks(t *testing.T) {
 // Deleting a spec through the API removes everything attached to it.
 func TestDeleteSpecLeavesNothingBehind(t *testing.T) {
 	cat := catalogtest.NewCatalog(t)
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	a := newAPIClient(t, cat)
 	specID, _ := createRevSpec(t, a)
 	opID := catalogtest.OpID(specID, "GET", "/items")
@@ -247,7 +247,7 @@ func TestDeleteSpecLeavesNothingBehind(t *testing.T) {
 // A reorder naming an unknown step changes nothing.
 func TestPipelineReorderIsAtomic(t *testing.T) {
 	cat := catalogtest.NewCatalog(t)
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	a := newAPIClient(t, cat)
 	specID, _ := createRevSpec(t, a)
 	opID := catalogtest.OpID(specID, "GET", "/items")
@@ -276,7 +276,7 @@ func TestPipelineReorderIsAtomic(t *testing.T) {
 // A clone carries the response's script bindings and collection mappings.
 func TestCloneResponseCopiesBindingsAndMappings(t *testing.T) {
 	cat := catalogtest.NewCatalog(t)
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	a := newAPIClient(t, cat)
 	specID, _ := createRevSpec(t, a)
 	opID := catalogtest.OpID(specID, "GET", "/items")

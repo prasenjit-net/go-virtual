@@ -26,7 +26,7 @@ func TestOpenCatalogFileThenHeadless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := catalog.NewLegacyStore(cat)
+	store := catalogtest.Wrap(cat)
 	catalogtest.AddSpec(t, store, &models.Spec{ID: "s1", Name: "Pets", Enabled: true}, &models.Operation{Method: "GET", Path: "/pets"})
 	if err := cat.Close(); err != nil {
 		t.Fatal(err)

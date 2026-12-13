@@ -13,7 +13,7 @@ import (
 
 func setupService(t *testing.T) (*Service, *models.Operation, *models.Operation, *store.MemoryCollectionBackend) {
 	t.Helper()
-	s := catalogtest.NewLegacyStore(t)
+	s := catalogtest.NewStore(t)
 	spec := &models.Spec{ID: "spec1", Name: "t", Content: testSpecContent}
 	getUser := &models.Operation{Method: "GET", Path: "/users/{id}"}
 	listUsers := &models.Operation{Method: "GET", Path: "/users"}
@@ -484,7 +484,7 @@ func (b *partialErrorBackend) GetAll(name string) ([]map[string]any, error) {
 }
 
 func TestRender_AdditionalMapperError(t *testing.T) {
-	s := catalogtest.NewLegacyStore(t)
+	s := catalogtest.NewStore(t)
 	if err := s.CreateSpec(&models.Spec{ID: "spec-err", Content: testSpecContent}); err != nil {
 		t.Fatal(err)
 	}

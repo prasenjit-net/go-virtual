@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/ai"
-	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -29,7 +28,7 @@ func TestGenerateAIResponse_NotConfigured(t *testing.T) {
 	// Handler has no AI generator wired — should return 503.
 	// The operation lookup happens first, so we need the op to exist in the store.
 	handler, r := setupAITest(t)
-	op1ID := catalogtest.AddOp(t, catalog.NewLegacyStore(handler.cat), "spec-1", "GET", "/pets")
+	op1ID := catalogtest.AddOp(t, catalogtest.Wrap(handler.cat), "spec-1", "GET", "/pets")
 
 	body, _ := json.Marshal(map[string]string{"userPrompt": "success response"})
 	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/ai-response", bytes.NewReader(body))

@@ -18,7 +18,7 @@ import (
 )
 
 func setupTestRouter(t *testing.T) *Router {
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(store.Catalog(), collector, tracingSvc)
@@ -237,7 +237,7 @@ func TestServeEmbeddedDocs(t *testing.T) {
 }
 
 func TestHeadlessRouter_AdminAPIDisabled(t *testing.T) {
-	stor := catalogtest.NewLegacyStore(t)
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
@@ -261,7 +261,7 @@ func TestHeadlessRouter_AdminAPIDisabled(t *testing.T) {
 }
 
 func TestHeadlessRouter_UIDisabled(t *testing.T) {
-	stor := catalogtest.NewLegacyStore(t)
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)

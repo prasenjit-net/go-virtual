@@ -10,11 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 // setupScriptTest registers all script and binding routes and returns the handler.
-func setupScriptTest(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupScriptTest(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	handler, store, r := setupTestHandler(t)
 	r.GET("/scripts", handler.ListScripts)

@@ -5,14 +5,13 @@ import (
 	"testing"
 
 	"github.com/prasenjit/go-virtual/internal/archive"
-	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
-	src := catalogtest.NewLegacyStore(t)
+	src := catalogtest.NewStore(t)
 	seedStorage(t, src)
 	cfg, err := src.GetResponseConfig("resp-001")
 	if err != nil {
@@ -24,12 +23,12 @@ func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
 	if err := src.UpdateResponseConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	raw, _, err := archive.BuildZIP("defaults", src, newTestStore(t), nil)
+	raw, _, err := archive.BuildZIP("defaults", src.Catalog(), newTestStore(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst := catalogtest.NewLegacyStore(t)
-	result, err := archive.ApplyZIP(raw, archive.RestoreOptions{}, dst, newTestStore(t), nil)
+	dst := catalogtest.NewStore(t)
+	result, err := archive.ApplyZIP(raw, archive.RestoreOptions{}, dst.Catalog(), newTestStore(t), nil)
 	if err != nil || len(result.Errors) > 0 {
 		t.Fatalf("restore: %v %v", result, err)
 	}
@@ -44,12 +43,12 @@ func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
 
 func TestStandaloneMapperDefaultFilePersistence(t *testing.T) {
 	dir := t.TempDir()
-	openFile := func() *catalog.LegacyStore {
+	openFile := func() *catalogtest.Store {
 		b, err := storage.OpenFileBackend(dir, storage.FileOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return catalogtest.OpenLegacyStore(t, b)
+		return catalogtest.OpenStore(t, b)
 	}
 	src := openFile()
 	seedStorage(t, src)

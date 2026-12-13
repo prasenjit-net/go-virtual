@@ -16,13 +16,12 @@ import (
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
-func setupTestEngine(t *testing.T) (*Engine, storage.Storage) {
-	store := catalogtest.NewLegacyStore(t)
+func setupTestEngine(t *testing.T) (*Engine, *catalogtest.Store) {
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 
@@ -693,7 +692,7 @@ func TestServeHTTP_ResponseDelay(t *testing.T) {
 }
 
 func TestServeHTTP_TracingEnabled(t *testing.T) {
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store.Catalog(), collector, tracingSvc)
@@ -1090,7 +1089,7 @@ func TestServeHTTP_ProxyMode_WithTracing(t *testing.T) {
 	}))
 	defer backend.Close()
 
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store.Catalog(), collector, tracingSvc)
@@ -1324,7 +1323,7 @@ func TestServeHTTP_SignatureCondition_NoMatch(t *testing.T) {
 // TestServeHTTP_RecordUnmatchedTrace verifies that unmatched requests generate
 // a trace when any spec has tracing enabled.
 func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store.Catalog(), collector, tracingSvc)
@@ -1356,7 +1355,7 @@ func TestServeHTTP_RecordUnmatchedTrace(t *testing.T) {
 // TestServeHTTP_RecordUnmatchedTrace_NoTracing verifies that no trace is
 // recorded when no spec has tracing enabled.
 func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store.Catalog(), collector, tracingSvc)
@@ -1381,7 +1380,7 @@ func TestServeHTTP_RecordUnmatchedTrace_NoTracing(t *testing.T) {
 // TestServeHTTP_ExampleFallback_WithTracing verifies the example-fallback path
 // also records a trace.
 func TestServeHTTP_ExampleFallback_WithTracing_Config(t *testing.T) {
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(store.Catalog(), collector, tracingSvc)

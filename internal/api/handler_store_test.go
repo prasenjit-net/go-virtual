@@ -24,7 +24,7 @@ func setupTestHandlerWithStore(t *testing.T) (*Handler, *store.GlobalStore, *sto
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := catalogtest.NewLegacyStore(t)
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
@@ -61,7 +61,7 @@ func setupTestHandlerWithCollections(t *testing.T) (*Handler, *store.GlobalStore
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := catalogtest.NewLegacyStore(t)
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)

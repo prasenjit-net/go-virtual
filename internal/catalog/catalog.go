@@ -179,6 +179,13 @@ func (c *Catalog) View() Reader {
 	return reader{s: c.cur.Load()}
 }
 
+// CopyView is View for a caller that changes what it reads: every value it
+// returns is a private copy. View's values are shared and must not be
+// changed.
+func (c *Catalog) CopyView() Reader {
+	return reader{s: c.cur.Load(), copies: true}
+}
+
 // LoadProblems lists stored records that Open skipped because
 // Options.AllowInvalid was set.
 func (c *Catalog) LoadProblems() []Problem {

@@ -12,7 +12,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -42,9 +41,9 @@ const collResponseTestSpecContent = `{
 
 // setupCollectionTestEngine wires a session manager and an in-memory
 // collection backend so Collection Responses can run their queries.
-func setupCollectionTestEngine(t *testing.T) (*Engine, storage.Storage, *store.MemoryCollectionBackend) {
+func setupCollectionTestEngine(t *testing.T) (*Engine, *catalogtest.Store, *store.MemoryCollectionBackend) {
 	t.Helper()
-	s := catalogtest.NewLegacyStore(t)
+	s := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 
@@ -60,7 +59,7 @@ func setupCollectionTestEngine(t *testing.T) (*Engine, storage.Storage, *store.M
 // setupUserSpecAndOperation defines.
 var collTestOpID = catalogtest.OpID("spec-1", "GET", "/users/{id}")
 
-func setupUserSpecAndOperation(t *testing.T, s storage.Storage) {
+func setupUserSpecAndOperation(t *testing.T, s *catalogtest.Store) {
 	t.Helper()
 	spec := &models.Spec{
 		ID:                 "spec-1",
@@ -265,7 +264,7 @@ func (erroringCollectionBackend) DropCollection(string) error {
 }
 
 func TestServeHTTP_CollectionResponse_BackendErrorReturns500AndDoesNotFallThrough(t *testing.T) {
-	s := catalogtest.NewLegacyStore(t)
+	s := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	engine := NewEngine(s.Catalog(), collector, tracingSvc)

@@ -7,16 +7,15 @@ import (
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
 // setupTestHandler creates a minimal Handler + gin.Engine for unit tests.
-func setupTestHandler(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupTestHandler(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(store.Catalog(), collector, tracingSvc)

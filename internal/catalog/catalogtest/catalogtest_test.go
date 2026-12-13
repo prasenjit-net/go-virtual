@@ -7,7 +7,7 @@ import (
 )
 
 func TestAddSpecDerivesDescribedOperations(t *testing.T) {
-	s := NewLegacyStore(t)
+	s := NewStore(t)
 	yes := true
 	get := &models.Operation{Method: "GET", Path: "/users/{id}", DeclaredQueryParams: []string{"q"},
 		DeclaredHeaderParams: []string{"X-Tenant"}, SignatureConfig: &models.SignatureConfig{IncludeBody: &yes},

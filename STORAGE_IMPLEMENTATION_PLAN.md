@@ -476,6 +476,13 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 - **Tests:** snapshot → zip → restore round trip on all three backends, with every kind present. An archive with a broken reference is rejected with no changes made.
 - **Then delete `LegacyStore` and `internal/storage/interface.go`.** The archive manager is their last production user. Tests that seed through `catalogtest.NewLegacyStore` (proxy, scripting, collection, collectionresponse, api, archive) move to catalog transactions or small `catalogtest` helpers, and `catalogtest.AddSpec`/`AddOp` take a `*catalog.Catalog`.
 
+**As built (PR 11):**
+- `storage/filecodec.go` holds the data folder codec (`EncodeRecordFiles`, `DecodeRecordFiles`, `MetaFile`, `CheckMetaFile`); the file backend and archives both use it.
+- Archive format version 2: `meta.json`, every record as `<kind>/<name>.json` plus side files, `store.json`, `collections/<name>.json`, `manifest.json` (counts, including `records` per kind, and a checksum for every other file). Version 1 archives are refused.
+- Restore verifies the version and every checksum, refuses files the manifest does not list, decodes every record, then calls `cat.Restore` once: a bad archive changes nothing, the global store and collections included. Store and collection problems after a successful catalog restore are reported, not undone. `created`/`updated` are counted by kind.
+- `go-virtual export --out data.zip [--label]` reads the configured storage read-only (no file lock, so it can run next to a server) and writes the same ZIP. Unzipped into an empty `storage.path`, it is served as is, headless included.
+- `catalog.CopyView()` returns a Reader of private copies. `LegacyStore` and `storage.Storage` are gone. Tests use `catalogtest.Store`, a test-only record-at-a-time wrapper with the ~35 methods they need (each write one transaction, reads are copies); `AddSpec`/`AddOp` take it.
+
 ---
 
 ## Phase 8: Cleanup and docs

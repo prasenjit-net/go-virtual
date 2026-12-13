@@ -25,7 +25,7 @@ var testOpID = catalogtest.OpID(testSpecID, "GET", "/items")
 // bindings to RunOneBinding directly.
 func newEngineStore(t *testing.T, scripts []*models.Script, bindings []*models.ScriptBinding) catalog.Reader {
 	t.Helper()
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	catalogtest.AddOp(t, store, testSpecID, "GET", "/items")
 	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: testResponseID, OperationID: testOpID, Enabled: true}); err != nil {
 		t.Fatalf("CreateResponseConfig: %v", err)

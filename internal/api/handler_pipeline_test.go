@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 // Operation IDs derived from the test specs.
@@ -18,7 +17,7 @@ var (
 	pipelineOpID = catalogtest.OpID("spec-1", "GET", "/pets")
 )
 
-func setupPipelineTest(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupPipelineTest(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 
 	handler, store, r := setupTestHandler(t)
@@ -313,21 +312,21 @@ func TestReorderPipelineErrors(t *testing.T) {
 	}
 }
 
-func mustCreateScriptBinding(t *testing.T, store storage.Storage, binding *models.ScriptBinding) {
+func mustCreateScriptBinding(t *testing.T, store *catalogtest.Store, binding *models.ScriptBinding) {
 	t.Helper()
 	if err := store.CreateScriptBinding(binding); err != nil {
 		t.Fatalf("CreateScriptBinding(%s): %v", binding.ID, err)
 	}
 }
 
-func mustCreateValidationRule(t *testing.T, store storage.Storage, rule *models.ValidationRule) {
+func mustCreateValidationRule(t *testing.T, store *catalogtest.Store, rule *models.ValidationRule) {
 	t.Helper()
 	if _, err := store.CreateValidationRule(rule); err != nil {
 		t.Fatalf("CreateValidationRule(%s): %v", rule.ID, err)
 	}
 }
 
-func mustCreateCollectionMapping(t *testing.T, store storage.Storage, mapping *models.CollectionMapping) {
+func mustCreateCollectionMapping(t *testing.T, store *catalogtest.Store, mapping *models.CollectionMapping) {
 	t.Helper()
 	if err := store.CreateCollectionMapping(mapping); err != nil {
 		t.Fatalf("CreateCollectionMapping(%s): %v", mapping.ID, err)

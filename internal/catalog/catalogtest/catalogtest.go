@@ -32,16 +32,10 @@ func Open(t testing.TB, b storage.Backend) *catalog.Catalog {
 	return c
 }
 
-// NewLegacyStore returns a LegacyStore on a fresh in-memory catalog.
-func NewLegacyStore(t testing.TB) *catalog.LegacyStore {
+// OpenStore returns a Store on a catalog over b, closed when the test ends.
+func OpenStore(t testing.TB, b storage.Backend) *Store {
 	t.Helper()
-	return catalog.NewLegacyStore(NewCatalog(t))
-}
-
-// OpenLegacyStore returns a LegacyStore on a catalog over b.
-func OpenLegacyStore(t testing.TB, b storage.Backend) *catalog.LegacyStore {
-	t.Helper()
-	return catalog.NewLegacyStore(Open(t, b))
+	return Wrap(Open(t, b))
 }
 
 // OpID returns the ID of the operation a spec defines for method and path.
@@ -52,7 +46,7 @@ func OpID(specID, method, path string) string { return parser.OperationID(specID
 // is then replaced, in place, by the operation the catalog derived, so its
 // ID and FullPath are the real ones; a SignatureConfig set on an op is
 // stored as that operation's settings.
-func AddSpec(t testing.TB, s storage.Storage, spec *models.Spec, ops ...*models.Operation) {
+func AddSpec(t testing.TB, s *Store, spec *models.Spec, ops ...*models.Operation) {
 	t.Helper()
 	if spec.Content == "" {
 		spec.Content = SpecContent(ops...)
@@ -81,7 +75,7 @@ func AddSpec(t testing.TB, s storage.Storage, spec *models.Spec, ops ...*models.
 // operation's ID. The spec is created (enabled, no base path) if it does not
 // exist; otherwise the operation is added to its generated content. Use it in
 // tests that need an operation to attach responses, bindings or mappings to.
-func AddOp(t testing.TB, s storage.Storage, specID, method, path string) string {
+func AddOp(t testing.TB, s *Store, specID, method, path string) string {
 	t.Helper()
 	op := &models.Operation{Method: strings.ToUpper(method), Path: path}
 	spec, err := s.GetSpec(specID)

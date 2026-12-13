@@ -27,15 +27,15 @@ func startFakeBackend(statusCode int, body string, headers map[string]string) *h
 	}))
 }
 
-func makeTestRecorder(t *testing.T) (*Recorder, storage.Storage) {
+func makeTestRecorder(t *testing.T) (*Recorder, *catalogtest.Store) {
 	t.Helper()
-	store := catalogtest.NewLegacyStore(t)
+	store := catalogtest.NewStore(t)
 	return NewRecorder(store.Catalog()), store
 }
 
 // recorderOp returns an operation the store knows, so recorded responses can
 // be saved for it. name becomes its path.
-func recorderOp(t *testing.T, s storage.Storage, name string) *models.Operation {
+func recorderOp(t *testing.T, s *catalogtest.Store, name string) *models.Operation {
 	t.Helper()
 	id := catalogtest.AddOp(t, s, "spec-rec", "POST", "/"+name)
 	op, err := s.GetOperation(id)
@@ -204,7 +204,7 @@ func TestProxyAndRecord_StripRequestHopByHopHeaders(t *testing.T) {
 
 // ---- recordResponse ----
 
-func waitForRecord(store storage.Storage, opID string, timeout time.Duration) []*models.ResponseConfig {
+func waitForRecord(store *catalogtest.Store, opID string, timeout time.Duration) []*models.ResponseConfig {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		cfgs, _ := store.GetResponseConfigsByOperation(opID)
@@ -342,7 +342,7 @@ func TestSaveResponse_SkipsMissingOperation(t *testing.T) {
 // A read-only (headless) catalog records nothing.
 func TestSaveResponse_SkipsReadOnlyCatalog(t *testing.T) {
 	backend := storage.NewMemoryBackend()
-	writable := catalogtest.OpenLegacyStore(t, backend)
+	writable := catalogtest.OpenStore(t, backend)
 	op := recorderOp(t, writable, "op-headless")
 
 	ro, err := catalog.Open(t.Context(), backend, catalog.Options{ReadOnly: true})
