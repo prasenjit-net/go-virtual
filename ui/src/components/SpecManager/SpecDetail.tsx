@@ -12,10 +12,14 @@ import {
     Fingerprint,
     Plus,
     Trash2,
+    Undo2,
+    Upload,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { specsApi, operationsApi, tagsApi, aiApi } from '../../services/api'
 import PipelinePanel from '../Pipeline/PipelinePanel'
+import ReimportSpecModal from './ReimportSpecModal'
+import OrphanedOperationsPanel from './OrphanedOperationsPanel'
 import ConditionEditor, { conditionsToTree, BASIC_SOURCES } from '../shared/ConditionEditor'
 import type {
     AIStatus,
@@ -63,6 +67,7 @@ export default function SpecDetail() {
     const [draftPolicy, setDraftPolicy] = useState<ModePolicy | null>(null)
     const [policyError, setPolicyError] = useState('')
     const [newSignatureHeader, setNewSignatureHeader] = useState('')
+    const [reimport, setReimport] = useState<null | 'update' | 'undo'>(null)
 
     const { data: spec, isLoading: specLoading } = useQuery<Spec>({
         queryKey: ['spec', specId],
@@ -215,8 +220,33 @@ export default function SpecDetail() {
                             </span>
                         </div>
                     </div>
+                    {spec.previousContent && spec.previousContentAt && (
+                        <button
+                            onClick={() => setReimport('undo')}
+                            className="ml-auto inline-flex items-center gap-2 px-4 py-2 text-sm border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-slate-200 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800"
+                            title={`Go back to the content replaced on ${new Date(spec.previousContentAt).toLocaleString()}. You review the change first.`}
+                        >
+                            <Undo2 className="w-4 h-4" />
+                            Undo last update
+                        </button>
+                    )}
+                    <button
+                        onClick={() => setReimport('update')}
+                        className={clsx(spec.previousContent && spec.previousContentAt ? 'ml-2' : 'ml-auto', 'inline-flex items-center gap-2 px-4 py-2 text-sm border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-slate-200 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800')}
+                        title="Replace the OpenAPI content and keep your configuration"
+                    >
+                        <Upload className="w-4 h-4" />
+                        Update spec…
+                    </button>
                 </div>
             </div>
+            {reimport && (
+                <ReimportSpecModal
+                    spec={spec}
+                    initialContent={reimport === 'undo' ? spec.previousContent : undefined}
+                    onClose={() => setReimport(null)}
+                />
+            )}
 
             <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">
                 <div className="p-6 border-b border-gray-200 dark:border-slate-800">
@@ -275,6 +305,8 @@ export default function SpecDetail() {
                     </div>
                 )}
             </div>
+
+            <OrphanedOperationsPanel spec={spec} operations={operations ?? []} />
 
             <PipelinePanel scope="spec" scopeId={spec.id} />
 

@@ -137,6 +137,26 @@ func TestSpecFormatChange(t *testing.T) {
 	}
 }
 
+// A spec's previous content gets its own side file, and goes away when
+// cleared.
+func TestSpecPreviousContentSideFile(t *testing.T) {
+	dir := t.TempDir()
+	b := openFile(t, dir, storage.FileOptions{})
+	mustCommit(t, b, storage.PutMutation(jsonRec(models.KindSpec, "s", 1, map[string]any{"content": "openapi: 3.0.1", "previousContent": `{"openapi":"3.0.0"}`}), 0))
+	if got := listDir(t, filepath.Join(dir, "spec")); strings.Join(got, ",") != "s.json,s.r1.openapi.yaml,s.r1.previous.openapi.json" {
+		t.Fatalf("spec folder: %v", got)
+	}
+	_ = b.Close()
+	b = openFile(t, dir, storage.FileOptions{})
+	if c, p := loadField(t, b, models.KindSpec, "s", "content"), loadField(t, b, models.KindSpec, "s", "previousContent"); c != "openapi: 3.0.1" || p != `{"openapi":"3.0.0"}` {
+		t.Fatalf("after reopen: content %q, previous %q", c, p)
+	}
+	mustCommit(t, b, storage.PutMutation(jsonRec(models.KindSpec, "s", 2, map[string]any{"content": "openapi: 3.0.1"}), 1))
+	if got := listDir(t, filepath.Join(dir, "spec")); strings.Join(got, ",") != "s.json,s.r2.openapi.yaml" {
+		t.Fatalf("spec folder after clearing: %v", got)
+	}
+}
+
 func TestDeleteRemovesSideFiles(t *testing.T) {
 	dir := t.TempDir()
 	b := openFile(t, dir, storage.FileOptions{})

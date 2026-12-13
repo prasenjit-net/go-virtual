@@ -388,6 +388,12 @@
         <li>The <strong>response count badge</strong> shows how many mock response configs are attached.</li>
       </ul>
 
+      <h3>Updating the spec</h3>
+      <p><strong>Update spec…</strong> in the page header replaces the OpenAPI content. Upload or paste the new document and choose <strong>Preview changes</strong>: the review lists every operation as unchanged, modified, renamed, restored, added or removed, with the configuration attached to each. You can turn off a wrong automatic match (<strong>Not a rename</strong>), pair a removed operation with an added one (<strong>Match to…</strong>), and choose whether removed operations keep their configuration as orphans or lose it. <strong>Apply changes</strong> saves it all in one change; if the spec changed in the meantime you are shown the updated plan instead. See <a href="specs-and-responses.html#reimport">Updating a Spec</a>.</p>
+
+      <h3>Orphaned operations</h3>
+      <p>When a re-import removes operations that had configuration, they are listed under <strong>Orphaned operations</strong>. They are not served. Expand a row to see its responses and other configuration, use <strong>Reattach to…</strong> to move it all to an operation of the spec, or delete it.</p>
+
       <h3>Mode &amp; Backend Configuration</h3>
       <p>Use the mode selector to choose <strong>Standard</strong>, <strong>AI</strong>, or <strong>Proxy</strong>. Saved responses are always evaluated first; the selected mode controls what happens when none match.</p>
       <div class="form-mock">

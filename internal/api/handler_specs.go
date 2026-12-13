@@ -12,6 +12,10 @@ import (
 )
 
 func specResponse(spec *models.Spec, operationCount int) map[string]any {
+	orphans := spec.OrphanedOperations
+	if orphans == nil {
+		orphans = []models.OrphanedOperation{}
+	}
 	return map[string]any{
 		"id":                 spec.ID,
 		"name":               spec.Name,
@@ -31,6 +35,9 @@ func specResponse(spec *models.Spec, operationCount int) map[string]any {
 		"createdAt":          spec.CreatedAt,
 		"updatedAt":          spec.UpdatedAt,
 		"operationCount":     operationCount,
+		"orphanedOperations": orphans,
+		"previousContent":    spec.PreviousContent,
+		"previousContentAt":  spec.PreviousContentAt,
 		"rev":                spec.Rev,
 	}
 }
@@ -45,6 +52,7 @@ func (h *Handler) ListSpecs(c *gin.Context) {
 	for i, spec := range specs {
 		result[i] = specResponse(spec, len(view.Operations(spec.ID)))
 		delete(result[i], "content")
+		delete(result[i], "previousContent")
 	}
 
 	c.JSON(http.StatusOK, result)

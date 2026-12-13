@@ -407,6 +407,8 @@ See the full [Clustering guide](docs/clustering.html) for architecture details, 
 - `PUT /_api/specs/:id/proxy-mode` (legacy compatibility)
 - `GET /_api/specs/:id/tags`
 - `PUT /_api/specs/:id/tags`
+- `POST /_api/specs/:id/reimport/preview`, `POST /_api/specs/:id/reimport` — replace content, keep configuration
+- `GET/DELETE /_api/specs/:id/orphans/:orphanId`, `POST /_api/specs/:id/orphans/:orphanId/reattach`
 
 ### Operations and responses
 
@@ -453,7 +455,7 @@ See the full [Clustering guide](docs/clustering.html) for architecture details, 
 
 ```text
 go-virtual/
-├── cmd/server/          # CLI entry point (serve, init, export, healthcheck)
+├── cmd/server/          # CLI entry point (serve, init, export, reimport, healthcheck)
 ├── internal/api/        # Admin API handlers and router
 ├── internal/proxy/      # Runtime request engine, recorder, signature logic
 ├── internal/scripting/  # Starlark engine and script bindings

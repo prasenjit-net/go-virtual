@@ -20,7 +20,7 @@ go-virtual is an OpenAPI 3 API virtualisation server. It lets developers load Op
 ## Package map
 
 ```
-cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, healthcheck
+cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, reimport, healthcheck
 internal/
   api/                — Admin REST API handlers + Gin router (all routes at /_api/*)
   archive/            — Archive ZIPs (backup/restore) built from the catalog snapshot
@@ -36,6 +36,7 @@ internal/
   parser/             — OpenAPI 3 parser (extracts operations, params, examples)
   proxy/              — Core proxy engine: request routing, response matching, recording
   scripting/          — Starlark script engine
+  specdiff/           — Spec re-import planner: matches old and new operations (pure, no storage)
   stats/              — In-memory request stats collector
   storage/            — storage.Backend + 3 backends (memory, file, mongo), the data-folder codec, storagetest/ suite
   store/              — Global key/value store + session management
@@ -56,6 +57,7 @@ ui/                   — React + Vite frontend (TypeScript, Tailwind, Zustand, 
 | `Spec` | `ID`, `Content` (raw YAML/JSON), `BasePath`, `Enabled`, `ModePolicy` | Owns Operations. `ModePolicy` replaces the old `Mode`/`ProxyMode` fields (kept for compat). |
 | `Operation` | `ID`, `SpecID`, `Method`, `Path`, `FullPath` | **Not stored**: derived from spec content by the catalog. Owns ResponseConfigs. |
 | `OperationSettings` | `ID` (= operation ID), `SpecID`, `SignatureConfig` | The stored, editable part of an operation. |
+| `OrphanedOperation` | `ID`, `Method`, `Path` | Listed on `Spec.OrphanedOperations`: an operation removed from the content whose configuration is kept. Configuration may point at it; it is never routed. Content changes that rename or remove operations go through `Tx.ReplaceSpec`. |
 | `ResponseConfig` | `ID`, `OperationID`, `Priority`, `Conditions`, `StatusCode`, `Body`, `Headers` | Lower `Priority` = matched first. Body/headers are Go templates. |
 | `Script` | `ID`, `Name`, `Source`, `Enabled` | The file backend keeps `Source` in a `.star` side file. |
 | `ScriptBinding` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `ScriptID`, `OutputKey`, `Order` | Exactly one of the three target IDs is set. |
@@ -78,7 +80,7 @@ Config (every kind in `models.AllKinds`) lives in two layers:
 | Backend | File | Layout |
 |---|---|---|
 | `memory` | `internal/storage/backend_memory.go` | Go map; nothing persists |
-| `file` | `internal/storage/backend_file.go` | `data/meta.json` + `data/<kind>/<id>.json`; spec content, response bodies and script source go in side files (`.openapi.yaml`, `.body`, `.star`). Commits are journaled; the folder is locked to one process. Codec in `filecodec.go`. |
+| `file` | `internal/storage/backend_file.go` | `data/meta.json` + `data/<kind>/<id>.json`; spec content and previous content, response bodies and script source go in side files (`.openapi.yaml`, `.previous.openapi.yaml`, `.body`, `.star`). Commits are journaled; the folder is locked to one process. Codec in `filecodec.go`. |
 | `mongo` | `internal/storage/backend_mongo.go` (`!unit`) | One collection `<prefix>config`, one document per record `{_id: "<kind>/<id>", kind, rev, data}`, plus a `meta` document. Transactions on a replica set; on a standalone server writes are rev-checked and applied in order. |
 
 All three backends refuse data in the pre-catalog layout (`storage.ErrOldLayout`); there is no migration.
@@ -153,6 +155,9 @@ Session stores: `memory` (default), `redis`.
 |---|---|---|
 | GET/POST | `/specs` | list / create spec |
 | GET/PUT/DELETE | `/specs/:id` | get / update / delete spec |
+| POST | `/specs/:id/reimport/preview`, `/specs/:id/reimport` | plan / apply a content change (configuration kept, renames moved, removed ops orphaned) |
+| GET/DELETE | `/specs/:id/orphans/:orphanId` | view / delete an orphaned operation and its configuration |
+| POST | `/specs/:id/orphans/:orphanId/reattach` | move an orphan's configuration to an operation |
 | GET | `/specs/:id/operations` | list operations for spec |
 | GET | `/operations/:id` | get operation |
 | GET | `/operations/:id/responses` | list response configs |

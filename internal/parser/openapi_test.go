@@ -1582,3 +1582,61 @@ paths:
 	}
 	_ = body
 }
+
+// ── DeclaredResponses ─────────────────────────────────────────────────────────
+
+func TestDeclaredResponses(t *testing.T) {
+	p := NewParser()
+	got, err := p.DeclaredResponses(fixtureSpec)
+	if err != nil {
+		t.Fatalf("DeclaredResponses: %v", err)
+	}
+	codes := func(key string) map[int]bool {
+		out := map[int]bool{}
+		for _, d := range got[key] {
+			out[d.StatusCode] = true
+		}
+		return out
+	}
+	if c := codes("GET /pets/{petId}"); len(c) != 3 || !c[200] || !c[404] || !c[500] {
+		t.Errorf("GET /pets/{petId} = %v", got["GET /pets/{petId}"])
+	}
+	if c := codes("POST /pets"); len(c) != 2 || !c[201] || !c[400] {
+		t.Errorf("POST /pets = %v", got["POST /pets"])
+	}
+
+	named := `
+openapi: "3.0.0"
+info: {title: Named, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              examples:
+                full: {value: {id: 1}}
+                short: {value: {}}
+        default:
+          description: error
+`
+	got, err = p.DeclaredResponses(named)
+	if err != nil {
+		t.Fatalf("DeclaredResponses: %v", err)
+	}
+	want := map[DeclaredResponse]bool{{200, "full"}: true, {200, "short"}: true, {0, ""}: true}
+	if len(got["GET /a"]) != len(want) {
+		t.Fatalf("GET /a = %v", got["GET /a"])
+	}
+	for _, d := range got["GET /a"] {
+		if !want[d] {
+			t.Errorf("unexpected %v", d)
+		}
+	}
+
+	if _, err := p.DeclaredResponses("not: [valid"); err == nil {
+		t.Error("invalid content should fail")
+	}
+}

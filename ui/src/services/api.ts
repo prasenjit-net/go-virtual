@@ -1,6 +1,6 @@
 const API_BASE = '/_api';
 
-import type { Operation, ResponseConfig, Spec, Tag } from '../types';
+import type { OrphanDetail, Operation, ReimportPreview, ReimportRequest, ReimportSummary, ResponseConfig, Spec, Tag } from '../types';
 
 /** An error answer from the admin API. */
 export class ApiError extends Error {
@@ -29,9 +29,25 @@ export function isConflictError(err: unknown): err is ConflictError {
     return err instanceof ConflictError;
 }
 
+/**
+ * A 409 from a spec re-import whose plan differs from the one previewed.
+ * Not a revision conflict: the caller shows `preview` for review again.
+ */
+export class PlanChangedError extends ApiError {
+    readonly preview: ReimportPreview;
+    constructor(message: string, preview: ReimportPreview) {
+        super(message, 409);
+        this.name = 'PlanChangedError';
+        this.preview = preview;
+    }
+}
+
 async function apiError(response: Response): Promise<ApiError> {
     const body = await response.json().catch(() => ({ error: response.statusText || 'Unknown error' }));
     const message: string = body.error || `HTTP ${response.status}`;
+    if (response.status === 409 && body.kind === 'plan' && body.preview) {
+        return new PlanChangedError(message, body.preview as ReimportPreview);
+    }
     if (response.status === 409 && 'kind' in body) {
         // A revision conflict: say it plainly; the server's text names revs.
         return new ConflictError(
@@ -164,6 +180,31 @@ export const specsApi = {
 
     delete: async (id: string, rev?: number) =>
         writeRecord<{ message: string }>(`${API_BASE}/specs/${id}`, { method: 'DELETE', record: ['spec', id], rev }),
+
+    /** Plans replacing the spec's content. Writes nothing. */
+    previewReimport: async (id: string, body: ReimportRequest) => {
+        const response = await fetch(`${API_BASE}/specs/${id}/reimport/preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        return handleResponse<ReimportPreview>(response);
+    },
+
+    /** Applies a previewed re-import. Throws PlanChangedError if the plan changed. */
+    reimport: async (id: string, body: ReimportRequest, rev?: number) =>
+        writeRecord<Spec & { summary: ReimportSummary; rewritten: number }>(`${API_BASE}/specs/${id}/reimport`, { method: 'POST', record: ['spec', id], rev, body }),
+
+    getOrphan: async (id: string, orphanId: string) => {
+        const response = await fetch(`${API_BASE}/specs/${id}/orphans/${orphanId}`);
+        return handleResponse<OrphanDetail>(response);
+    },
+
+    reattachOrphan: async (id: string, orphanId: string, operationId: string, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/orphans/${orphanId}/reattach`, { method: 'POST', record: ['spec', id], rev, body: { operationId } }),
+
+    deleteOrphan: async (id: string, orphanId: string, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/orphans/${orphanId}`, { method: 'DELETE', record: ['spec', id], rev }),
 
     enable: async (id: string, rev?: number) =>
         writeRecord<Spec>(`${API_BASE}/specs/${id}/enable`, { method: 'PUT', record: ['spec', id], rev }),

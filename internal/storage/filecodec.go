@@ -44,11 +44,11 @@ func CheckMetaFile(data []byte) error {
 	return nil
 }
 
-// encodeRecord splits rec into its record file and, for kinds with a large
-// text field, the side file holding that field.
-func encodeRecord(rec Record) (fileRecord, *FileEntry, error) {
+// encodeRecord splits rec into its record file and, for kinds with large
+// text fields, the side files holding those that are not empty.
+func encodeRecord(rec Record) (fileRecord, []FileEntry, error) {
 	fr := fileRecord{ID: rec.ID, Rev: rec.Rev, Data: rec.Data}
-	sf, ok := sideFields[rec.Kind]
+	sfs, ok := sideFields[rec.Kind]
 	if !ok {
 		return fr, nil, nil
 	}
@@ -56,20 +56,30 @@ func encodeRecord(rec Record) (fileRecord, *FileEntry, error) {
 	if json.Unmarshal(rec.Data, &fields) != nil {
 		return fr, nil, nil
 	}
-	var value string
-	raw, ok := fields[sf.field]
-	if !ok || json.Unmarshal(raw, &value) != nil || value == "" {
+	var sides []FileEntry
+	for _, sf := range sfs {
+		var value string
+		raw, ok := fields[sf.field]
+		if !ok || json.Unmarshal(raw, &value) != nil || value == "" {
+			continue
+		}
+		side := fileName(rec.ID) + ".r" + strconv.FormatInt(rec.Rev, 10) + sf.ext(value)
+		delete(fields, sf.field)
+		if fr.Files == nil {
+			fr.Files = map[string]string{}
+		}
+		fr.Files[sf.field] = side
+		sides = append(sides, FileEntry{Path: side, Data: []byte(value)})
+	}
+	if len(sides) == 0 {
 		return fr, nil, nil
 	}
-	side := fileName(rec.ID) + ".r" + strconv.FormatInt(rec.Rev, 10) + sf.ext(value)
-	delete(fields, sf.field)
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return fr, nil, err
 	}
 	fr.Data = data
-	fr.Files = map[string]string{sf.field: side}
-	return fr, &FileEntry{Path: side, Data: []byte(value)}, nil
+	return fr, sides, nil
 }
 
 // decodeRecord rebuilds the record stored in the record file name of kind,
@@ -115,14 +125,14 @@ func parseFileRecord(raw []byte) (*fileRecord, error) {
 }
 
 // EncodeRecordFiles returns the files the data folder layout stores rec as:
-// <kind>/<name>.json and, for spec content, response bodies and script
-// source, a side file next to it. A record without a revision is written at
+// <kind>/<name>.json and, for spec content and previous content, response
+// bodies and script source, side files next to it. A record without a revision is written at
 // revision 1, as the layout requires one.
 func EncodeRecordFiles(rec Record) ([]FileEntry, error) {
 	if rec.Rev < 1 {
 		rec.Rev = 1
 	}
-	fr, side, err := encodeRecord(rec)
+	fr, sides, err := encodeRecord(rec)
 	if err != nil {
 		return nil, fmt.Errorf("storage: encode %s: %w", rec.Ref(), err)
 	}
@@ -132,7 +142,7 @@ func EncodeRecordFiles(rec Record) ([]FileEntry, error) {
 	}
 	dir := string(rec.Kind)
 	out := []FileEntry{{Path: dir + "/" + fileName(rec.ID) + ".json", Data: data}}
-	if side != nil {
+	for _, side := range sides {
 		out = append(out, FileEntry{Path: dir + "/" + side.Path, Data: side.Data})
 	}
 	return out, nil

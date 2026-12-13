@@ -28,8 +28,157 @@ export interface Spec {
     createdAt: string;
     updatedAt: string;
     operationCount?: number;
+    /** Operations removed from the content whose configuration was kept. Never routed. */
+    orphanedOperations?: OrphanedOperation[];
+    /** The content the last re-import replaced (not in the spec list), and when. */
+    previousContent?: string;
+    previousContentAt?: string | null;
     /** Revision; send it back on update and delete so a stale write gets a 409. */
     rev?: number
+}
+
+export interface OrphanedOperation {
+    /** The operation ID the configuration still points at. */
+    id: string;
+    method: string;
+    path: string;
+    operationId?: string;
+    summary?: string;
+    orphanedAt: string;
+}
+
+// Spec re-import types
+
+export type ReimportKind = 'unchanged' | 'modified' | 'renamed' | 'restored' | 'added' | 'removed';
+export type ReimportHow = 'exact' | 'param-rename' | 'operation-id' | 'manual';
+
+export interface ReimportRef {
+    id: string;
+    method: string;
+    path: string;
+    operationId?: string;
+    summary?: string;
+    /** An orphaned operation of the spec, not one in the content. */
+    orphan?: boolean;
+}
+
+export interface ReimportAttached {
+    responses: number;
+    scriptBindings: number;
+    collectionMappings: number;
+    validationRules: number;
+    signatureConfig: boolean;
+    recordedResponses: number;
+}
+
+export interface ReimportEntry {
+    kind: ReimportKind;
+    how?: ReimportHow;
+    old?: ReimportRef;
+    new?: ReimportRef;
+    changes?: string[];
+    paramRenames?: Record<string, string>;
+    attached?: ReimportAttached;
+}
+
+export interface ReimportAmbiguity {
+    by: ReimportHow;
+    old: ReimportRef[];
+    new: ReimportRef[];
+}
+
+export interface ReimportSummary {
+    unchanged: number;
+    modified: number;
+    renamed: number;
+    restored: number;
+    added: number;
+    removed: number;
+    ambiguous: number;
+}
+
+export interface ReimportPreview {
+    specId: string;
+    rev: number;
+    planHash: string;
+    info: { oldTitle: string; newTitle: string; oldVersion: string; newVersion: string; titleChanged: boolean };
+    summary: ReimportSummary;
+    operations: ReimportEntry[];
+    ambiguous: ReimportAmbiguity[];
+    keptOrphans: ReimportRef[];
+    /** What removedPolicy "delete" would delete. */
+    lost: ReimportAttached;
+    /** What the change may break. They never block it. */
+    warnings: ReimportWarning[];
+}
+
+export type ReimportWarningKind =
+    | 'staleParamRef'
+    | 'removedInput'
+    | 'recordedPathChanged'
+    | 'statusCodeRemoved'
+    | 'serverUrlChanged';
+
+export interface ReimportConfigRef {
+    type:
+        | 'responseCondition'
+        | 'responseTemplate'
+        | 'collectionResponse'
+        | 'collectionMapping'
+        | 'validationRule'
+        | 'signatureConfig'
+        | 'modePolicy'
+        | 'recordedResponse';
+    id: string;
+    name?: string;
+    /** The response a response-level mapping belongs to. */
+    responseId?: string;
+    /** Spec-level configuration, shared by every operation; never rewritten. */
+    spec?: boolean;
+}
+
+export interface ReimportWarning {
+    /** "METHOD path" in the new content; absent for a spec-wide warning. */
+    operation?: string;
+    /** The ID of that operation. */
+    newId?: string;
+    kind: ReimportWarningKind;
+    message: string;
+    source?: 'path' | 'query' | 'header' | 'body';
+    param?: string;
+    renamedTo?: string;
+    refs?: ReimportConfigRef[];
+}
+
+export interface ReimportRename {
+    fromId: string;
+    toMethod: string;
+    toPath: string;
+}
+
+export interface ReimportOverrides {
+    renames?: ReimportRename[];
+    rejectRenames?: string[];
+}
+
+export interface ReimportRequest extends ReimportOverrides {
+    content: string;
+    planHash?: string;
+    removedPolicy?: 'orphan' | 'delete';
+    updateInfo?: boolean;
+    /** Rename path-param references on operations whose params were renamed. */
+    rewritePathParams?: boolean;
+}
+
+export interface OrphanDetail {
+    orphan: OrphanedOperation;
+    specId: string;
+    rev: number;
+    attached: ReimportAttached;
+    responses: ResponseConfig[];
+    scriptBindings: unknown[];
+    collectionMappings: unknown[];
+    validationRules: unknown[];
 }
 
 export interface SpecInput {

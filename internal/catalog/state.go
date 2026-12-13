@@ -25,7 +25,8 @@ type state struct {
 	opsDirty   bool
 	operations map[string]*models.Operation
 	opsBySpec  map[string][]*models.Operation
-	opKeys     map[string]struct{} // cache keys used by this state
+	orphans    map[string]orphanEntry // orphaned operation ID → its spec and description
+	opKeys     map[string]struct{}    // cache keys used by this state
 
 	// List indexes: everything else.
 	listsDirty         bool
@@ -70,7 +71,7 @@ func (s *state) clone() *state {
 	}
 	// Reuse the parent's indexes until the first write.
 	if !s.opsDirty {
-		c.operations, c.opsBySpec, c.opKeys, c.opsDirty = s.operations, s.opsBySpec, s.opKeys, false
+		c.operations, c.opsBySpec, c.orphans, c.opKeys, c.opsDirty = s.operations, s.opsBySpec, s.orphans, s.opKeys, false
 	}
 	if !s.listsDirty {
 		c.responsesByOp, c.bindingsByScope, c.mappingsByScope, c.validationsByScope = s.responsesByOp, s.bindingsByScope, s.mappingsByScope, s.validationsByScope
@@ -160,9 +161,14 @@ func (s *state) ensureOps() {
 	}
 	s.operations = map[string]*models.Operation{}
 	s.opsBySpec = map[string][]*models.Operation{}
+	s.orphans = map[string]orphanEntry{}
 	s.opKeys = map[string]struct{}{}
 	for _, e := range s.entities[models.KindSpec] {
 		spec := e.(*models.Spec)
+		for i := range spec.OrphanedOperations {
+			o := &spec.OrphanedOperations[i]
+			s.orphans[o.ID] = orphanEntry{specID: spec.ID, op: o}
+		}
 		key, ops, err := s.cache.ops(spec)
 		s.opKeys[key] = struct{}{}
 		if err != nil {
@@ -201,6 +207,46 @@ func (s *state) operation(id string) *models.Operation {
 func (s *state) operationsOf(specID string) []*models.Operation {
 	s.ensureOps()
 	return s.opsBySpec[specID]
+}
+
+// orphanEntry is an orphaned operation and the spec that lists it.
+type orphanEntry struct {
+	specID string
+	op     *models.OrphanedOperation
+}
+
+func (s *state) orphan(id string) (orphanEntry, bool) {
+	s.ensureOps()
+	o, ok := s.orphans[id]
+	return o, ok
+}
+
+// attachableSpec returns the spec an operation ID belongs to, if
+// configuration may point at it: an operation derived from the spec's
+// content, or one of its orphaned operations.
+func (s *state) attachableSpec(opID string) (string, bool) {
+	if op := s.operation(opID); op != nil {
+		return op.SpecID, true
+	}
+	if o, ok := s.orphan(opID); ok {
+		return o.specID, true
+	}
+	return "", false
+}
+
+// attachableIDs returns every operation ID of a spec that configuration may
+// point at.
+func (s *state) attachableIDs(specID string) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, op := range s.operationsOf(specID) {
+		out[op.ID] = struct{}{}
+	}
+	if spec := s.spec(specID); spec != nil {
+		for _, o := range spec.OrphanedOperations {
+			out[o.ID] = struct{}{}
+		}
+	}
+	return out
 }
 
 // ---- list indexes ----
