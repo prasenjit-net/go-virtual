@@ -1,8 +1,6 @@
 package catalog
 
 import (
-	"slices"
-
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -71,13 +69,15 @@ func one[T any](r reader, v *T) (*T, bool) {
 	return v, true
 }
 
+// many returns a new slice, never nil, so an empty list encodes as [] and
+// not null.
 func many[T any](r reader, list []*T) []*T {
-	if !r.copies {
-		return slices.Clone(list)
-	}
 	out := make([]*T, len(list))
 	for i, v := range list {
-		out[i] = clone(v)
+		if r.copies {
+			v = clone(v)
+		}
+		out[i] = v
 	}
 	return out
 }
