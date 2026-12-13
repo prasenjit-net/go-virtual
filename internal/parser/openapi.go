@@ -147,7 +147,7 @@ func (p *Parser) extractOperations(doc *openapi3.T, specID, basePath string) []*
 			operationID := op.OperationID
 			if operationID == "" {
 				// Generate operation ID if not provided
-				operationID = fmt.Sprintf("%s_%s", strings.ToLower(method), sanitizePath(pathPattern))
+				operationID = DefaultOperationID(method, pathPattern)
 			}
 
 			declaredInputs := extractOperationInputs(pathItem, op)
@@ -273,6 +273,12 @@ func normalizeBasePath(basePath string) string {
 	basePath = strings.TrimSuffix(basePath, "/")
 
 	return basePath
+}
+
+// DefaultOperationID is the OpenAPI operationId given to an operation whose
+// document declares none, such as "get_users_id" for GET /users/{id}.
+func DefaultOperationID(method, pathPattern string) string {
+	return fmt.Sprintf("%s_%s", strings.ToLower(method), sanitizePath(pathPattern))
 }
 
 // sanitizePath converts a path to a valid identifier

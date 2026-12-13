@@ -36,6 +36,7 @@ internal/
   parser/             — OpenAPI 3 parser (extracts operations, params, examples)
   proxy/              — Core proxy engine: request routing, response matching, recording
   scripting/          — Starlark script engine
+  specdiff/           — Spec re-import planner: matches old and new operations (pure, no storage)
   stats/              — In-memory request stats collector
   storage/            — storage.Backend + 3 backends (memory, file, mongo), the data-folder codec, storagetest/ suite
   store/              — Global key/value store + session management
