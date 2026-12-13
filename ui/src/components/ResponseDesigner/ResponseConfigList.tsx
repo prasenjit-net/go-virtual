@@ -367,14 +367,17 @@ export default function ResponseConfigList({
 
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
+    // The rev of a listed config, sent with writes so a stale one gets a 409.
+    const revOf = (id: string) => configs.find((c) => c.id === id)?.rev
+
     const deleteMutation = useMutation({
-        mutationFn: responsesApi.delete,
+        mutationFn: (id: string) => responsesApi.delete(id, revOf(id)),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['responses', operationId] }),
     })
 
     const toggleMutation = useMutation({
         mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-            responsesApi.update(id, { enabled: !enabled }),
+            responsesApi.update(id, { enabled: !enabled }, revOf(id)),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['responses', operationId] }),
     })
 
@@ -390,8 +393,8 @@ export default function ResponseConfigList({
     })
 
     const priorityMutation = useMutation({
-        mutationFn: ({ id, priority }: { id: string; priority: number }) =>
-            responsesApi.updatePriority(id, priority),
+        mutationFn: ({ id, priority, rev }: { id: string; priority: number; rev?: number }) =>
+            responsesApi.updatePriority(id, priority, rev),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['responses', operationId] }),
     })
 
@@ -413,7 +416,7 @@ export default function ResponseConfigList({
             return reordered.map((c, i) => {
                 const newPriority = i * 10
                 if (c.priority !== newPriority) {
-                    priorityMutation.mutate({ id: c.id, priority: newPriority })
+                    priorityMutation.mutate({ id: c.id, priority: newPriority, rev: c.rev })
                 }
                 return { ...c, priority: newPriority }
             })

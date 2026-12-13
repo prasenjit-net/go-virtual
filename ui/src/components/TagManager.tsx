@@ -31,8 +31,8 @@ export default function TagManager() {
     })
 
     const updateMutation = useMutation({
-        mutationFn: ({ oldName, data }: { oldName: string; data: { name: string; description?: string } }) =>
-            tagsApi.update(oldName, data),
+        mutationFn: ({ oldName, data, rev }: { oldName: string; data: { name: string; description?: string }; rev?: number }) =>
+            tagsApi.update(oldName, data, rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['tags'] })
             setEditing(null)
@@ -43,9 +43,11 @@ export default function TagManager() {
     })
 
     const deleteMutation = useMutation({
-        mutationFn: tagsApi.delete,
+        mutationFn: (tag: TagType) => tagsApi.delete(tag.name, tag.rev),
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['tags'] })
+            // Deleting a tag also moves its responses to the default tag and
+            // changes the specs that enabled it: refetch everything.
+            queryClient.invalidateQueries()
         },
     })
 
@@ -57,6 +59,7 @@ export default function TagManager() {
             updateMutation.mutate({
                 oldName: editing.name,
                 data: { name: editing.name, description: description.trim() || undefined },
+                rev: editing.rev,
             })
             return
         }
@@ -288,7 +291,7 @@ export default function TagManager() {
                             <button
                                 type="button"
                                 onClick={() => {
-                                    deleteMutation.mutate(pendingDelete.name)
+                                    deleteMutation.mutate(pendingDelete)
                                     closeDeleteModal()
                                 }}
                                 className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"

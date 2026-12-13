@@ -298,8 +298,8 @@ export default function ValidationRulesPanel(props: Props) {
     })
 
     const updateMutation = useMutation({
-        mutationFn: ({ ruleId, input }: { ruleId: string; input: ValidationInput }) =>
-            validationRulesApi.update(ruleId, input),
+        mutationFn: ({ ruleId, input, rev }: { ruleId: string; input: ValidationInput; rev?: number }) =>
+            validationRulesApi.update(ruleId, input, rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey })
             setModalOpen(false)
@@ -310,7 +310,7 @@ export default function ValidationRulesPanel(props: Props) {
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (ruleId: string) => validationRulesApi.delete(ruleId),
+        mutationFn: (rule: ValidationRule) => validationRulesApi.delete(rule.id, rule.rev),
         onSuccess: () => queryClient.invalidateQueries({ queryKey }),
     })
 
@@ -324,7 +324,7 @@ export default function ValidationRulesPanel(props: Props) {
                 conditionTree: rule.conditionTree,
                 onSuccess: rule.onSuccess,
                 onFailure: rule.onFailure,
-            }),
+            }, rule.rev),
         onSuccess: () => queryClient.invalidateQueries({ queryKey }),
     })
 
@@ -336,7 +336,7 @@ export default function ValidationRulesPanel(props: Props) {
 
     const handleSave = (input: ValidationInput) => {
         if (editingRule) {
-            updateMutation.mutate({ ruleId: editingRule.id, input })
+            updateMutation.mutate({ ruleId: editingRule.id, input, rev: editingRule.rev })
         } else {
             createMutation.mutate(input)
         }
@@ -451,7 +451,7 @@ export default function ValidationRulesPanel(props: Props) {
                                         {/* Delete */}
                                         <button
                                             type="button"
-                                            onClick={() => deleteMutation.mutate(rule.id)}
+                                            onClick={() => deleteMutation.mutate(rule)}
                                             className="p-1 text-gray-400 hover:text-red-500 rounded"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />

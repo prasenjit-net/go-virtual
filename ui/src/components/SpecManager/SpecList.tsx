@@ -27,31 +27,31 @@ export default function SpecList() {
     })
 
     const toggleEnabledMutation = useMutation({
-        mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-            enabled ? specsApi.disable(id) : specsApi.enable(id),
+        mutationFn: ({ id, enabled, rev }: { id: string; enabled: boolean; rev?: number }) =>
+            enabled ? specsApi.disable(id, rev) : specsApi.enable(id, rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['specs'] })
         },
     })
 
     const toggleTracingMutation = useMutation({
-        mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-            specsApi.toggleTracing(id, !enabled),
+        mutationFn: ({ id, enabled, rev }: { id: string; enabled: boolean; rev?: number }) =>
+            specsApi.toggleTracing(id, !enabled, rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['specs'] })
         },
     })
 
     const toggleExampleFallbackMutation = useMutation({
-        mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-            specsApi.toggleExampleFallback(id, !enabled),
+        mutationFn: ({ id, enabled, rev }: { id: string; enabled: boolean; rev?: number }) =>
+            specsApi.toggleExampleFallback(id, !enabled, rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['specs'] })
         },
     })
 
     const deleteMutation = useMutation({
-        mutationFn: specsApi.delete,
+        mutationFn: (spec: Spec) => specsApi.delete(spec.id, spec.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['specs'] })
         },
@@ -142,7 +142,7 @@ export default function SpecList() {
                                 <div className="flex flex-wrap items-center gap-2">
                                     {/* Example Fallback Toggle */}
                                     <button
-                                        onClick={() => toggleExampleFallbackMutation.mutate({ id: spec.id, enabled: spec.useExampleFallback })}
+                                        onClick={() => toggleExampleFallbackMutation.mutate({ id: spec.id, enabled: spec.useExampleFallback, rev: spec.rev })}
                                         className={clsx(
                                             'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
                                             spec.useExampleFallback
@@ -157,7 +157,7 @@ export default function SpecList() {
 
                                     {/* Tracing Toggle */}
                                     <button
-                                        onClick={() => toggleTracingMutation.mutate({ id: spec.id, enabled: spec.tracing })}
+                                        onClick={() => toggleTracingMutation.mutate({ id: spec.id, enabled: spec.tracing, rev: spec.rev })}
                                         className={clsx(
                                             'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
                                             spec.tracing
@@ -172,7 +172,7 @@ export default function SpecList() {
 
                                     {/* Enable/Disable Toggle */}
                                     <button
-                                        onClick={() => toggleEnabledMutation.mutate({ id: spec.id, enabled: spec.enabled })}
+                                        onClick={() => toggleEnabledMutation.mutate({ id: spec.id, enabled: spec.enabled, rev: spec.rev })}
                                         className={clsx(
                                             'flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
                                             spec.enabled
@@ -197,7 +197,7 @@ export default function SpecList() {
                                     <button
                                         onClick={() => {
                                             if (confirm('Are you sure you want to delete this spec?')) {
-                                                deleteMutation.mutate(spec.id)
+                                                deleteMutation.mutate(spec)
                                             }
                                         }}
                                         className="p-2 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"

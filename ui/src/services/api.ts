@@ -2,12 +2,140 @@ const API_BASE = '/_api';
 
 import type { Operation, ResponseConfig, Spec, Tag } from '../types';
 
+/** An error answer from the admin API. */
+export class ApiError extends Error {
+    readonly status: number;
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+    }
+}
+
+/**
+ * A 409: the record was changed (or deleted) by someone else since this page
+ * read it. `currentRev` is its revision now, when it still exists.
+ */
+export class ConflictError extends ApiError {
+    readonly currentRev?: number;
+    constructor(message: string, currentRev?: number) {
+        super(message, 409);
+        this.name = 'ConflictError';
+        this.currentRev = currentRev;
+    }
+}
+
+export function isConflictError(err: unknown): err is ConflictError {
+    return err instanceof ConflictError;
+}
+
+async function apiError(response: Response): Promise<ApiError> {
+    const body = await response.json().catch(() => ({ error: response.statusText || 'Unknown error' }));
+    const message: string = body.error || `HTTP ${response.status}`;
+    if (response.status === 409 && 'kind' in body) {
+        // A revision conflict: say it plainly; the server's text names revs.
+        return new ConflictError(
+            'This was changed by someone else since the page loaded it, so your change was not saved. Reload to see the latest version.',
+            typeof body.rev === 'number' ? body.rev : undefined,
+        );
+    }
+    if (response.status === 409) {
+        return new ConflictError(message);
+    }
+    return new ApiError(message, response.status);
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
     if (!response.ok) {
-        const error = await response.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(error.error || `HTTP ${response.status}`);
+        throw await apiError(response);
+    }
+    if (response.status === 204) {
+        return undefined as T;
     }
     return response.json();
+}
+
+// ── Revisions ────────────────────────────────────────────────────────────────
+//
+// Every record has a `rev`. Updates and deletes send the rev the page read
+// (as If-Match); the server answers 409 if the record has changed since.
+//
+// A page often keeps showing the record it loaded while its own save is
+// refetched, so it may send the rev from before that save. ownWrites
+// remembers, per record, which rev each of this page's writes produced, and
+// rev() moves a stale rev forward along that chain. A change made by anyone
+// else is not in the chain, so it still conflicts.
+
+const ownWrites = new Map<string, Map<number, number>>();
+
+function recKey(kind: string, id: string) {
+    return `${kind}:${id}`;
+}
+
+/**
+ * The rev to send for a record the page read at `rev`. 0 in the chain means
+ * a write of this page left the record without a rev (operation settings
+ * that were cleared); nothing is checked then.
+ */
+function currentRev(key: string, rev?: number): number | undefined {
+    if (!rev) return undefined;
+    const chain = ownWrites.get(key);
+    let r = rev;
+    for (let i = 0; chain && chain.has(r) && i < 1000; i++) {
+        r = chain.get(r)!;
+    }
+    return r || undefined;
+}
+
+function recordWrite(key: string, from: number | undefined, to: number | undefined) {
+    if (!from || to === undefined || from === to) return;
+    let chain = ownWrites.get(key);
+    if (!chain) {
+        chain = new Map();
+        ownWrites.set(key, chain);
+    }
+    chain.set(from, to);
+}
+
+type WriteOptions<T> = {
+    method: 'PUT' | 'DELETE' | 'POST';
+    /** The record written: its kind and id, for the rev chain. */
+    record: [kind: string, id: string];
+    /** The rev the page read; omit to write without a check. */
+    rev?: number;
+    body?: unknown;
+    /** Where the body carries the new rev when there is no ETag; defaults to `.rev`. */
+    revOf?: (result: T) => number | undefined;
+};
+
+/** Sends an update or delete of one record, checked against its rev. */
+async function writeRecord<T>(url: string, opts: WriteOptions<T>): Promise<T> {
+    const key = recKey(...opts.record);
+    // A body made by spreading a loaded record carries its rev too. Take it
+    // out, so the check always goes through the rev chain and If-Match.
+    let body = opts.body;
+    let readRev = opts.rev;
+    if (body && typeof body === 'object' && !Array.isArray(body) && 'rev' in body) {
+        const { rev: bodyRev, ...rest } = body as { rev?: number };
+        body = rest;
+        readRev = readRev ?? bodyRev;
+    }
+    const rev = currentRev(key, readRev);
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (rev) headers['If-Match'] = `"${rev}"`;
+    const response = await fetch(url, {
+        method: opts.method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = await handleResponse<T>(response);
+    if (opts.method !== 'DELETE') {
+        const etag = response.headers.get('ETag')?.replace(/^W\//, '').replace(/"/g, '');
+        const revOf = opts.revOf ?? ((r: T) => (r as { rev?: number } | undefined)?.rev);
+        recordWrite(key, rev, etag ? Number(etag) : revOf(result));
+    }
+    return result;
 }
 
 // Specs API
@@ -31,108 +159,48 @@ export const specsApi = {
         return handleResponse<Spec>(response);
     },
 
-    update: async (id: string, data: Partial<Spec>) => {
-        const response = await fetch(`${API_BASE}/specs/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<Spec>(response);
-    },
+    update: async (id: string, data: Partial<Spec>, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}`, { method: 'PUT', record: ['spec', id], rev, body: data }),
 
-    delete: async (id: string) => {
-        const response = await fetch(`${API_BASE}/specs/${id}`, {
-            method: 'DELETE',
-        });
-        return handleResponse<{ message: string }>(response);
-    },
+    delete: async (id: string, rev?: number) =>
+        writeRecord<{ message: string }>(`${API_BASE}/specs/${id}`, { method: 'DELETE', record: ['spec', id], rev }),
 
-    enable: async (id: string) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/enable`, {
-            method: 'PUT',
-        });
-        return handleResponse<Spec>(response);
-    },
+    enable: async (id: string, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/enable`, { method: 'PUT', record: ['spec', id], rev }),
 
-    disable: async (id: string) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/disable`, {
-            method: 'PUT',
-        });
-        return handleResponse<Spec>(response);
-    },
+    disable: async (id: string, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/disable`, { method: 'PUT', record: ['spec', id], rev }),
 
-    toggleTracing: async (id: string, enabled: boolean) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/tracing`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ enabled }),
-        });
-        return handleResponse<Spec>(response);
-    },
+    toggleTracing: async (id: string, enabled: boolean, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/tracing`, { method: 'PUT', record: ['spec', id], rev, body: { enabled } }),
 
-    toggleExampleFallback: async (id: string, enabled: boolean) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/example-fallback`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ enabled }),
-        });
-        return handleResponse<Spec>(response);
-    },
+    toggleExampleFallback: async (id: string, enabled: boolean, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/example-fallback`, { method: 'PUT', record: ['spec', id], rev, body: { enabled } }),
 
-    setBackendURI: async (id: string, backendUri: string) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/backend`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ backendUri }),
-        });
-        return handleResponse<Spec>(response);
-    },
+    setBackendURI: async (id: string, backendUri: string, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/backend`, { method: 'PUT', record: ['spec', id], rev, body: { backendUri } }),
 
-    setMode: async (id: string, mode: import('../types').SpecMode) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/mode`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode }),
-        });
-        return handleResponse<Spec>(response);
-    },
+    setMode: async (id: string, mode: import('../types').SpecMode, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/mode`, { method: 'PUT', record: ['spec', id], rev, body: { mode } }),
 
     getModePolicy: async (id: string) => {
         const response = await fetch(`${API_BASE}/specs/${id}/mode-policy`);
         return handleResponse<{ modePolicy: import('../types').ModePolicy }>(response);
     },
 
-    updateModePolicy: async (id: string, modePolicy: import('../types').ModePolicy) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/mode-policy`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ modePolicy }),
-        });
-        return handleResponse<{ modePolicy: import('../types').ModePolicy }>(response);
-    },
+    updateModePolicy: async (id: string, modePolicy: import('../types').ModePolicy, rev?: number) =>
+        writeRecord<{ modePolicy: import('../types').ModePolicy }>(`${API_BASE}/specs/${id}/mode-policy`, { method: 'PUT', record: ['spec', id], rev, body: { modePolicy } }),
 
-    toggleProxyMode: async (id: string, enabled: boolean) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/proxy-mode`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ enabled }),
-        });
-        return handleResponse<Spec>(response);
-    },
+    toggleProxyMode: async (id: string, enabled: boolean, rev?: number) =>
+        writeRecord<Spec>(`${API_BASE}/specs/${id}/proxy-mode`, { method: 'PUT', record: ['spec', id], rev, body: { enabled } }),
 
     getTags: async (id: string) => {
         const response = await fetch(`${API_BASE}/specs/${id}/tags`);
         return handleResponse<{ tags: string[] }>(response);
     },
 
-    updateTags: async (id: string, tags: string[]) => {
-        const response = await fetch(`${API_BASE}/specs/${id}/tags`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tags }),
-        });
-        return handleResponse<{ tags: string[] }>(response);
-    },
+    updateTags: async (id: string, tags: string[], rev?: number) =>
+        writeRecord<{ tags: string[] }>(`${API_BASE}/specs/${id}/tags`, { method: 'PUT', record: ['spec', id], rev, body: { tags } }),
 };
 
 export const aiScenariosApi = {
@@ -150,21 +218,11 @@ export const aiScenariosApi = {
         return handleResponse<{ scenario: import('../types').AIScenario }>(response);
     },
 
-    update: async (scenarioId: string, scenario: Partial<import('../types').AIScenario>) => {
-        const response = await fetch(`${API_BASE}/ai-scenarios/${scenarioId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scenario }),
-        });
-        return handleResponse<{ scenario: import('../types').AIScenario }>(response);
-    },
+    update: async (scenarioId: string, scenario: Partial<import('../types').AIScenario>, rev?: number) =>
+        writeRecord<{ scenario: import('../types').AIScenario }>(`${API_BASE}/ai-scenarios/${scenarioId}`, { method: 'PUT', record: ['aiScenario', scenarioId], rev: rev ?? scenario.rev, body: { scenario: { ...scenario, rev: undefined } }, revOf: (r) => r.scenario?.rev }),
 
-    delete: async (scenarioId: string) => {
-        const response = await fetch(`${API_BASE}/ai-scenarios/${scenarioId}`, {
-            method: 'DELETE',
-        });
-        return handleResponse<{ message: string }>(response);
-    },
+    delete: async (scenarioId: string, rev?: number) =>
+        writeRecord<{ message: string }>(`${API_BASE}/ai-scenarios/${scenarioId}`, { method: 'DELETE', record: ['aiScenario', scenarioId], rev }),
 };
 
 // Tags API
@@ -183,21 +241,11 @@ export const tagsApi = {
         return handleResponse<Tag>(response);
     },
 
-    update: async (name: string, data: { name: string; description?: string }) => {
-        const response = await fetch(`${API_BASE}/tags/${encodeURIComponent(name)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<Tag>(response);
-    },
+    update: async (name: string, data: { name: string; description?: string }, rev?: number) =>
+        writeRecord<Tag>(`${API_BASE}/tags/${encodeURIComponent(name)}`, { method: 'PUT', record: ['tag', name], rev, body: data }),
 
-    delete: async (name: string) => {
-        const response = await fetch(`${API_BASE}/tags/${encodeURIComponent(name)}`, {
-            method: 'DELETE',
-        });
-        return handleResponse<{ message: string }>(response);
-    },
+    delete: async (name: string, rev?: number) =>
+        writeRecord<{ message: string }>(`${API_BASE}/tags/${encodeURIComponent(name)}`, { method: 'DELETE', record: ['tag', name], rev }),
 };
 
 // Operations API
@@ -217,14 +265,8 @@ export const operationsApi = {
         return handleResponse<import('../types').SignatureConfigResponse>(response);
     },
 
-    updateSignatureConfig: async (id: string, signatureConfig: import('../types').SignatureConfig | null) => {
-        const response = await fetch(`${API_BASE}/operations/${id}/signature`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ signatureConfig }),
-        });
-        return handleResponse<{ signatureConfig: import('../types').SignatureConfig | null; effectiveSignatureConfig: import('../types').SignatureConfig }>(response);
-    },
+    updateSignatureConfig: async (id: string, signatureConfig: import('../types').SignatureConfig | null, rev?: number) =>
+        writeRecord<{ signatureConfig: import('../types').SignatureConfig | null; effectiveSignatureConfig: import('../types').SignatureConfig }>(`${API_BASE}/operations/${id}/signature`, { method: 'PUT', record: ['operation', id], rev, body: { signatureConfig } }),
 
     getSpecExamples: async (id: string) => {
         const response = await fetch(`${API_BASE}/operations/${id}/spec-examples`);
@@ -254,30 +296,14 @@ export const responsesApi = {
         return handleResponse<ResponseConfig>(response);
     },
 
-    update: async (id: string, data: Partial<import('../types').ResponseConfigInput>) => {
-        const response = await fetch(`${API_BASE}/responses/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<ResponseConfig>(response);
-    },
+    update: async (id: string, data: Partial<import('../types').ResponseConfigInput>, rev?: number) =>
+        writeRecord<ResponseConfig>(`${API_BASE}/responses/${id}`, { method: 'PUT', record: ['response', id], rev, body: data }),
 
-    delete: async (id: string) => {
-        const response = await fetch(`${API_BASE}/responses/${id}`, {
-            method: 'DELETE',
-        });
-        return handleResponse<{ message: string }>(response);
-    },
+    delete: async (id: string, rev?: number) =>
+        writeRecord<{ message: string }>(`${API_BASE}/responses/${id}`, { method: 'DELETE', record: ['response', id], rev }),
 
-    updatePriority: async (id: string, priority: number) => {
-        const response = await fetch(`${API_BASE}/responses/${id}/priority`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ priority }),
-        });
-        return handleResponse<ResponseConfig>(response);
-    },
+    updatePriority: async (id: string, priority: number, rev?: number) =>
+        writeRecord<ResponseConfig>(`${API_BASE}/responses/${id}/priority`, { method: 'PUT', record: ['response', id], rev, body: { priority } }),
 
     clone: async (id: string, name: string) => {
         const response = await fetch(`${API_BASE}/responses/${id}/clone`, {
@@ -433,22 +459,11 @@ export const scriptsApi = {
         return handleResponse<import('../types').Script>(response);
     },
 
-    update: async (id: string, data: import('../types').ScriptInput) => {
-        const response = await fetch(`${API_BASE}/scripts/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').Script>(response);
-    },
+    update: async (id: string, data: import('../types').ScriptInput, rev?: number) =>
+        writeRecord<import('../types').Script>(`${API_BASE}/scripts/${id}`, { method: 'PUT', record: ['script', id], rev, body: data }),
 
-    delete: async (id: string) => {
-        const response = await fetch(`${API_BASE}/scripts/${id}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (id: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/scripts/${id}`, { method: 'DELETE', record: ['script', id], rev }),
 
     validate: async (source: string) => {
         const response = await fetch(`${API_BASE}/scripts/validate`, {
@@ -504,22 +519,11 @@ export const scriptBindingsApi = {
         return handleResponse<import('../types').ScriptBinding>(response);
     },
 
-    update: async (operationId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>) => {
-        const response = await fetch(`${API_BASE}/operations/${operationId}/scripts/${bindingId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').ScriptBinding>(response);
-    },
+    update: async (operationId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>, rev?: number) =>
+        writeRecord<import('../types').ScriptBinding>(`${API_BASE}/operations/${operationId}/scripts/${bindingId}`, { method: 'PUT', record: ['binding', bindingId], rev, body: data }),
 
-    delete: async (operationId: string, bindingId: string) => {
-        const response = await fetch(`${API_BASE}/operations/${operationId}/scripts/${bindingId}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (operationId: string, bindingId: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/operations/${operationId}/scripts/${bindingId}`, { method: 'DELETE', record: ['binding', bindingId], rev }),
 
     reorder: async (operationId: string, items: { id: string; order: number }[]) => {
         const response = await fetch(`${API_BASE}/operations/${operationId}/scripts/reorder`, {
@@ -546,22 +550,11 @@ export const specScriptBindingsApi = {
         return handleResponse<import('../types').ScriptBinding>(response);
     },
 
-    update: async (specId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>) => {
-        const response = await fetch(`${API_BASE}/specs/${specId}/scripts/${bindingId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').ScriptBinding>(response);
-    },
+    update: async (specId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>, rev?: number) =>
+        writeRecord<import('../types').ScriptBinding>(`${API_BASE}/specs/${specId}/scripts/${bindingId}`, { method: 'PUT', record: ['binding', bindingId], rev, body: data }),
 
-    delete: async (specId: string, bindingId: string) => {
-        const response = await fetch(`${API_BASE}/specs/${specId}/scripts/${bindingId}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (specId: string, bindingId: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/specs/${specId}/scripts/${bindingId}`, { method: 'DELETE', record: ['binding', bindingId], rev }),
 
     reorder: async (specId: string, items: { id: string; order: number }[]) => {
         const response = await fetch(`${API_BASE}/specs/${specId}/scripts/reorder`, {
@@ -588,22 +581,11 @@ export const responseScriptBindingsApi = {
         return handleResponse<import('../types').ScriptBinding>(response);
     },
 
-    update: async (operationId: string, responseConfigId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>) => {
-        const response = await fetch(`${API_BASE}/operations/${operationId}/responses/${responseConfigId}/scripts/${bindingId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').ScriptBinding>(response);
-    },
+    update: async (operationId: string, responseConfigId: string, bindingId: string, data: Partial<import('../types').ScriptBindingInput>, rev?: number) =>
+        writeRecord<import('../types').ScriptBinding>(`${API_BASE}/operations/${operationId}/responses/${responseConfigId}/scripts/${bindingId}`, { method: 'PUT', record: ['binding', bindingId], rev, body: data }),
 
-    delete: async (operationId: string, responseConfigId: string, bindingId: string) => {
-        const response = await fetch(`${API_BASE}/operations/${operationId}/responses/${responseConfigId}/scripts/${bindingId}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (operationId: string, responseConfigId: string, bindingId: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/operations/${operationId}/responses/${responseConfigId}/scripts/${bindingId}`, { method: 'DELETE', record: ['binding', bindingId], rev }),
 
     reorder: async (operationId: string, responseConfigId: string, items: { id: string; order: number }[]) => {
         const response = await fetch(`${API_BASE}/operations/${operationId}/responses/${responseConfigId}/scripts/reorder`, {
@@ -659,22 +641,11 @@ export const collectionMappingsApi = {
         return handleResponse<import('../types').CollectionMapping>(response);
     },
 
-    update: async (mappingId: string, data: import('../types').CollectionMappingInput) => {
-        const response = await fetch(`${API_BASE}/mappings/${mappingId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').CollectionMapping>(response);
-    },
+    update: async (mappingId: string, data: import('../types').CollectionMappingInput, rev?: number) =>
+        writeRecord<import('../types').CollectionMapping>(`${API_BASE}/mappings/${mappingId}`, { method: 'PUT', record: ['mapping', mappingId], rev, body: data }),
 
-    delete: async (mappingId: string) => {
-        const response = await fetch(`${API_BASE}/mappings/${mappingId}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (mappingId: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/mappings/${mappingId}`, { method: 'DELETE', record: ['mapping', mappingId], rev }),
 };
 
 // Validation Rules API
@@ -712,22 +683,11 @@ export const validationRulesApi = {
         return handleResponse<import('../types').ValidationRule>(response);
     },
 
-    update: async (id: string, data: import('../types').ValidationInput) => {
-        const response = await fetch(`${API_BASE}/validations/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        return handleResponse<import('../types').ValidationRule>(response);
-    },
+    update: async (id: string, data: import('../types').ValidationInput, rev?: number) =>
+        writeRecord<import('../types').ValidationRule>(`${API_BASE}/validations/${id}`, { method: 'PUT', record: ['validation', id], rev, body: data }),
 
-    delete: async (id: string) => {
-        const response = await fetch(`${API_BASE}/validations/${id}`, { method: 'DELETE' });
-        if (!response.ok && response.status !== 204) {
-            const text = await response.text();
-            throw new Error(text || `HTTP ${response.status}`);
-        }
-    },
+    delete: async (id: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/validations/${id}`, { method: 'DELETE', record: ['validation', id], rev }),
 };
 
 // Global Store API

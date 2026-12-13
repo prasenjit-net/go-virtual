@@ -24,14 +24,14 @@ export default function ScriptList() {
                 source: script.source ?? '',
                 timeout: script.timeout,
                 enabled: !script.enabled,
-            }),
+            }, script.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['scripts'] })
         },
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (id: string) => scriptsApi.delete(id),
+        mutationFn: (s: Script) => scriptsApi.delete(s.id, s.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['scripts'] })
             setPendingDelete(null)
@@ -208,7 +208,7 @@ export default function ScriptList() {
                                 Cancel
                             </button>
                             <button
-                                onClick={() => deleteMutation.mutate(pendingDelete.id)}
+                                onClick={() => deleteMutation.mutate(pendingDelete)}
                                 disabled={deleteMutation.isPending}
                                 className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors"
                             >

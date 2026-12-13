@@ -32,7 +32,7 @@ export default function ScriptViewer() {
                 source: s.source ?? '',
                 timeout: s.timeout,
                 enabled: !s.enabled,
-            }),
+            }, s.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['scripts'] })
             queryClient.invalidateQueries({ queryKey: ['script', scriptId] })
@@ -40,7 +40,7 @@ export default function ScriptViewer() {
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (id: string) => scriptsApi.delete(id),
+        mutationFn: (s: Script) => scriptsApi.delete(s.id, s.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['scripts'] })
             navigate('/scripts')
@@ -242,7 +242,7 @@ export default function ScriptViewer() {
                                 Cancel
                             </button>
                             <button
-                                onClick={() => deleteMutation.mutate(script.id)}
+                                onClick={() => deleteMutation.mutate(script)}
                                 disabled={deleteMutation.isPending}
                                 className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors"
                             >

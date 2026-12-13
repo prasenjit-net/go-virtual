@@ -122,7 +122,7 @@ export default function OperationDetail() {
 
     const updateSignatureMutation = useMutation({
         mutationFn: (cfg: SignatureConfig | null) =>
-            operationsApi.updateSignatureConfig(operationId!, cfg),
+            operationsApi.updateSignatureConfig(operationId!, cfg, signatureQuery.data?.rev ?? operation?.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['signature', operationId] })
             queryClient.invalidateQueries({ queryKey: ['operation', operationId] })

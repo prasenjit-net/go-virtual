@@ -416,6 +416,14 @@ Move `internal/api` from `LegacyStore` to `catalog.Catalog`, one handler file pe
 - On 409, show "Changed by someone else. Reload?" and refetch through React Query.
 - Script viewers read `source` from the normal payload.
 
+**How the UI does it (PR 10):**
+- `services/api.ts`: every update and delete takes the rev the page read and sends it as `If-Match` (`writeRecord`). A `rev` in a request body is moved into that check. Errors are typed: `ApiError` (with `status`) and `ConflictError` (409, with the current rev).
+- Pages often still hold the record from before their own save while it refetches. The client remembers which rev each of its own writes produced (from `ETag`, or the body) and moves a stale rev forward along that chain, so a page never conflicts with itself; a change by anyone else is not in the chain and still conflicts.
+- Edit forms send the rev from when the form was filled: editors that refill from every new `config` use its current rev; editors that fill once (script editor, collection response editor) keep the rev from then.
+- A `MutationCache` handler shows one banner for a 409 ("Changed by someone else. Reload?") or a read-only 403. Reload refetches every query and remounts the page (the outlet is keyed), so forms are filled again from the current records.
+- Deleting a tag refetches everything, since it also changes responses and specs.
+- Script viewers already read `source` from the normal payload; nothing to change.
+
 When this phase is done, nothing in `internal/api` or `cmd/server` uses `LegacyStore` except the archive manager. `LegacyStore` and `internal/storage/interface.go` are deleted in Phase 7, once archives are built from `Snapshot` (see there).
 
 **Tests:**
