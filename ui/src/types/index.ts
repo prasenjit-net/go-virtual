@@ -30,6 +30,9 @@ export interface Spec {
     operationCount?: number;
     /** Operations removed from the content whose configuration was kept. Never routed. */
     orphanedOperations?: OrphanedOperation[];
+    /** The content the last re-import replaced (not in the spec list), and when. */
+    previousContent?: string;
+    previousContentAt?: string | null;
     /** Revision; send it back on update and delete so a stale write gets a 409. */
     rev?: number
 }

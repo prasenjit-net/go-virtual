@@ -354,3 +354,47 @@ func TestReimportServerWarning(t *testing.T) {
 		t.Fatalf("backend URI = %v", got["backendUri"])
 	}
 }
+
+// TestReimportUndo re-imports the previous content to undo an update: the
+// renamed operation's configuration moves back, and the orphan is restored.
+func TestReimportUndo(t *testing.T) {
+	cat := catalogtest.NewCatalog(t)
+	a := newAPIClient(t, cat)
+	specID := reimportSetup(t, a)
+	if spec := a.expect(a.do("GET", "/specs/"+specID, "", ""), http.StatusOK); spec["previousContent"] != "" || spec["previousContentAt"] != nil {
+		t.Fatalf("new spec has previous content: %v", spec)
+	}
+
+	got := a.expect(a.do("POST", "/specs/"+specID+"/reimport", reimportBody(t, map[string]any{"content": petsV2}), ""), http.StatusOK)
+	if got["previousContent"] != petsV1 || got["previousContentAt"] == nil {
+		t.Fatalf("after update: previousContent %v, at %v", got["previousContent"], got["previousContentAt"])
+	}
+	if list := a.do("GET", "/specs", "", ""); list.Code != http.StatusOK || strings.Contains(list.Body.String(), `"previousContent":`) {
+		t.Fatalf("spec list: %d, includes previous content: %v", list.Code, strings.Contains(list.Body.String(), `"previousContent":`))
+	}
+
+	// Undo: re-import the previous content.
+	p := a.expect(a.do("POST", "/specs/"+specID+"/reimport/preview", reimportBody(t, map[string]any{"content": got["previousContent"]}), ""), http.StatusOK)
+	if s := summaryOf(t, p); s["renamed"] != float64(1) || s["restored"] != float64(1) || s["removed"] != float64(1) {
+		t.Fatalf("undo summary = %v", s)
+	}
+	undone := a.expect(a.do("POST", "/specs/"+specID+"/reimport", reimportBody(t, map[string]any{"content": petsV1, "planHash": p["planHash"]}), ""), http.StatusOK)
+	if undone["content"] != petsV1 || undone["previousContent"] != petsV2 || undone["version"] != "1" {
+		t.Fatalf("after undo: %v", undone)
+	}
+	if orphans := undone["orphanedOperations"].([]any); len(orphans) != 0 {
+		t.Fatalf("orphans after undo = %v", orphans)
+	}
+	for path, name := range map[string]string{"GET /pets/{id}": "moved", "DELETE /pets/{id}": "gone"} {
+		method, p, _ := strings.Cut(path, " ")
+		if list := cat.View().Responses(catalogtest.OpID(specID, method, p)); len(list) != 1 || list[0].Name != name {
+			t.Errorf("%s responses after undo = %v", path, list)
+		}
+	}
+
+	// Re-importing the same content keeps the previous content.
+	same := a.expect(a.do("POST", "/specs/"+specID+"/reimport", reimportBody(t, map[string]any{"content": petsV1}), ""), http.StatusOK)
+	if same["previousContent"] != petsV2 {
+		t.Fatalf("same content replaced previous content: %v", same["previousContent"])
+	}
+}

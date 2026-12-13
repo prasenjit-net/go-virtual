@@ -407,6 +407,11 @@ All tests run with `-tags unit` unless noted.
 - The operation-tag row was dropped: `EnabledTags` filters response tags, not operation tags, so nothing depends on operation tags.
 - The plan hash covers the warnings.
 
+**R6.**
+- `Spec.PreviousContent` and `PreviousContentAt` are set by a re-import that changes the content, and by nothing else. Undo is a re-import of `previousContent` (the UI opens the review straight away), so undoing twice redoes. Undo turns `rewritePathParams` on by default (pre-ticked in the UI; on in the CLI unless the flag is given), because references left pointing at the newer names are certainly broken once the older path is back. The file backend keeps previous content in its own side file, `<id>.r<rev>.previous.openapi.yaml` (or `.json`); the codec now allows several side fields per kind. `GET /specs` leaves it out.
+- `go-virtual reimport` talks to the admin API: `--spec` takes an ID or exact name, `--file` (or `-` for stdin) or `--undo`. It prints the plan and warnings; on a terminal it asks, otherwise it needs `--yes`. Removals and ambiguity need `--allow-removals`. A `409` fails the command with nothing applied. There is no `--url` source and no preview-by-URL endpoint: fetching specs is left to the caller (`curl … | go-virtual reimport --file - --yes`).
+- Fix to R3: a removed operation became an orphan even with nothing attached, which undo made visible (undoing an added operation left an empty orphan). Apply now keeps an orphan only while something is attached to it: counted configuration or an operation settings record.
+
 ## Pull request breakdown
 
 Stacked, each on the one before, like the storage work.

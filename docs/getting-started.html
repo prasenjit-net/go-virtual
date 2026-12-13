@@ -333,6 +333,30 @@ curl http://localhost:8080/pets/0
           </tbody>
         </table>
       </div>
+
+      <h3>go-virtual reimport</h3>
+      <p>Updates a spec on a running server from new OpenAPI content, through the admin API, as described in <a href="specs-and-responses.html#reimport">Updating a Spec</a>. It prints the plan and its warnings first. On a terminal it asks before applying; elsewhere, such as in CI, it applies only with <code>--yes</code>. A plan that removes operations, or that has ambiguous matches, is refused unless you pass <code>--allow-removals</code>, so a wrong file cannot quietly orphan or delete configuration. If the spec changes between the preview and the apply, nothing is applied and the command fails.</p>
+      <pre><code>go-virtual reimport --spec Pets --file openapi.yaml --dry-run
+go-virtual reimport --spec Pets --file openapi.yaml --yes --allow-removals
+go-virtual reimport --spec Pets --undo --yes</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Flag</th><th>Short</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>--spec</td><td></td><td></td><td>Spec ID, or its exact name. Required</td></tr>
+            <tr><td>--file</td><td>-f</td><td></td><td>New content, YAML or JSON; <code>-</code> reads standard input (needs <code>--yes</code> or <code>--dry-run</code>)</td></tr>
+            <tr><td>--undo</td><td></td><td>false</td><td>Re-import the content the last update replaced, instead of <code>--file</code></td></tr>
+            <tr><td>--server</td><td></td><td>http://127.0.0.1:&lt;server.port&gt;</td><td>Server to update; https when <code>server.tls.enabled</code></td></tr>
+            <tr><td>--yes</td><td>-y</td><td>false</td><td>Apply without asking</td></tr>
+            <tr><td>--dry-run</td><td></td><td>false</td><td>Show the plan and change nothing</td></tr>
+            <tr><td>--allow-removals</td><td></td><td>false</td><td>Apply a plan that removes operations or has ambiguous matches</td></tr>
+            <tr><td>--removed-policy</td><td></td><td>orphan</td><td><code>orphan</code> keeps removed operations' configuration; <code>delete</code> deletes it</td></tr>
+            <tr><td>--rewrite-path-params</td><td></td><td>false (true with <code>--undo</code>)</td><td>Rename references to renamed path parameters</td></tr>
+            <tr><td>--keep-info</td><td></td><td>false</td><td>Keep the spec's name, description and version</td></tr>
+            <tr><td>--insecure</td><td></td><td>false</td><td>Skip TLS certificate verification</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <!-- Directory structure -->
@@ -343,7 +367,8 @@ curl http://localhost:8080/pets/0
 ├── meta.json                         <span class="cm"># Storage layout version</span>
 ├── spec/
 │   ├── &lt;spec-id&gt;.json                <span class="cm"># Spec record (name, base path, mode, rev, …)</span>
-│   └── &lt;spec-id&gt;.openapi.yaml        <span class="cm"># Spec content (.openapi.json for JSON specs)</span>
+│   ├── &lt;spec-id&gt;.openapi.yaml        <span class="cm"># Spec content (.openapi.json for JSON specs)</span>
+│   └── &lt;spec-id&gt;.previous.openapi.yaml  <span class="cm"># Content the last re-import replaced, for undo</span>
 ├── response/
 │   ├── &lt;response-id&gt;.json            <span class="cm"># Response configuration</span>
 │   └── &lt;response-id&gt;.body            <span class="cm"># Response body template</span>

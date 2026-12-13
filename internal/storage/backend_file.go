@@ -39,8 +39,9 @@ type FileOptions struct {
 //	<dir>/<kind>/<name>.r<rev><ext>         large text field, see below
 //
 // Large text fields are kept in readable side files: spec content
-// (.openapi.yaml or .openapi.json), response bodies (.body) and script source
-// (.star). Side file names include the revision, so a crash between writing
+// (.openapi.yaml or .openapi.json), the spec's previous content
+// (.previous.openapi.yaml or .json), response bodies (.body) and script
+// source (.star). Side file names include the revision, so a crash between writing
 // a side file and its record never pairs an old record with new content.
 //
 // Every file is written atomically. A commit touching several records is
@@ -72,21 +73,29 @@ type fileRecord struct {
 	Data  json.RawMessage   `json:"data"`
 }
 
-// sideField describes the field of a kind kept in a side file.
+// sideField describes a field of a kind kept in a side file.
 type sideField struct {
 	field string
 	ext   func(value string) string
 }
 
-var sideFields = map[models.Kind]sideField{
-	models.KindSpec: {field: "content", ext: func(v string) string {
+// openAPIExt names a side file of OpenAPI content after its format.
+func openAPIExt(prefix string) func(string) string {
+	return func(v string) string {
 		if strings.HasPrefix(strings.TrimSpace(v), "{") {
-			return ".openapi.json"
+			return prefix + ".openapi.json"
 		}
-		return ".openapi.yaml"
-	}},
-	models.KindResponse: {field: "body", ext: func(string) string { return ".body" }},
-	models.KindScript:   {field: "source", ext: func(string) string { return ".star" }},
+		return prefix + ".openapi.yaml"
+	}
+}
+
+var sideFields = map[models.Kind][]sideField{
+	models.KindSpec: {
+		{field: "content", ext: openAPIExt("")},
+		{field: "previousContent", ext: openAPIExt(".previous")},
+	},
+	models.KindResponse: {{field: "body", ext: func(string) string { return ".body" }}},
+	models.KindScript:   {{field: "source", ext: func(string) string { return ".star" }}},
 }
 
 // oldLayoutMarkers are entries that only the pre-version-1 layout created.
@@ -376,11 +385,11 @@ func (b *FileBackend) applyPut(rec Record) error {
 	path := b.recordPath(rec.Ref())
 	old, _ := readFileRecord(path)
 
-	fr, side, err := encodeRecord(rec)
+	fr, sides, err := encodeRecord(rec)
 	if err != nil {
 		return err
 	}
-	if side != nil {
+	for _, side := range sides {
 		if err := fsutil.WriteFileAtomic(filepath.Join(dir, side.Path), side.Data, 0o644); err != nil {
 			return err
 		}

@@ -295,7 +295,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/specs/:id/reimport</div>
-          <div class="desc">Apply the plan in one change. Returns the updated spec with an applied <code>summary</code> and <code>rewritten</code>, the number of records <code>rewritePathParams</code> changed. <code>409</code> with the current spec <code>rev</code> if the spec changed, or <code>409</code> with <code>"kind": "plan"</code> and a fresh <code>preview</code> if the plan differs from <code>planHash</code>.</div>
+          <div class="desc">Apply the plan in one change. Returns the updated spec with an applied <code>summary</code> and <code>rewritten</code>, the number of records <code>rewritePathParams</code> changed. The replaced content is kept in the spec's <code>previousContent</code> (with <code>previousContentAt</code>; the spec list leaves the content out); re-import it to undo. Removed operations with nothing attached are dropped rather than orphaned. <code>409</code> with the current spec <code>rev</code> if the spec changed, or <code>409</code> with <code>"kind": "plan"</code> and a fresh <code>preview</code> if the plan differs from <code>planHash</code>.</div>
         </div>
       </div>
 

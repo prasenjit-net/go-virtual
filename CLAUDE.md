@@ -20,7 +20,7 @@ go-virtual is an OpenAPI 3 API virtualisation server. It lets developers load Op
 ## Package map
 
 ```
-cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, healthcheck
+cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, reimport, healthcheck
 internal/
   api/                — Admin REST API handlers + Gin router (all routes at /_api/*)
   archive/            — Archive ZIPs (backup/restore) built from the catalog snapshot
@@ -80,7 +80,7 @@ Config (every kind in `models.AllKinds`) lives in two layers:
 | Backend | File | Layout |
 |---|---|---|
 | `memory` | `internal/storage/backend_memory.go` | Go map; nothing persists |
-| `file` | `internal/storage/backend_file.go` | `data/meta.json` + `data/<kind>/<id>.json`; spec content, response bodies and script source go in side files (`.openapi.yaml`, `.body`, `.star`). Commits are journaled; the folder is locked to one process. Codec in `filecodec.go`. |
+| `file` | `internal/storage/backend_file.go` | `data/meta.json` + `data/<kind>/<id>.json`; spec content and previous content, response bodies and script source go in side files (`.openapi.yaml`, `.previous.openapi.yaml`, `.body`, `.star`). Commits are journaled; the folder is locked to one process. Codec in `filecodec.go`. |
 | `mongo` | `internal/storage/backend_mongo.go` (`!unit`) | One collection `<prefix>config`, one document per record `{_id: "<kind>/<id>", kind, rev, data}`, plus a `meta` document. Transactions on a replica set; on a standalone server writes are rev-checked and applied in order. |
 
 All three backends refuse data in the pre-catalog layout (`storage.ErrOldLayout`); there is no migration.

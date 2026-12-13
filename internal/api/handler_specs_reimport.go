@@ -232,6 +232,16 @@ func countAttached(r catalog.Reader, opID string) attached {
 	return a
 }
 
+// hasConfig reports whether any record is attached to an operation: what
+// countAttached counts, or an operation settings record of any content.
+func hasConfig(r catalog.Reader, opID string) bool {
+	if !countAttached(r, opID).empty() {
+		return true
+	}
+	_, ok := r.OperationSettings(opID)
+	return ok
+}
+
 func addAttached(a, b attached) attached {
 	a.Responses += b.Responses
 	a.ScriptBindings += b.ScriptBindings
@@ -324,8 +334,13 @@ func (h *Handler) Reimport(c *gin.Context) {
 		if updateInfo {
 			applyInfo(spec, p.oldParsed, p.newSpec)
 		}
+		if spec.Content != in.Content {
+			spec.PreviousContent, spec.PreviousContentAt = spec.Content, &now
+		}
 		spec.Content = in.Content
-		spec.OrphanedOperations = p.plan.Orphans(in.RemovedPolicy == removedOrphan, now)
+		// An orphan is only worth keeping while something is attached to it.
+		spec.OrphanedOperations = slices.DeleteFunc(p.plan.Orphans(in.RemovedPolicy == removedOrphan, now),
+			func(o models.OrphanedOperation) bool { return !hasConfig(tx, o.ID) })
 		spec.UpdatedAt = now
 		spec.Rev = rev
 		if err := tx.ReplaceSpec(spec, p.plan.Moves()); err != nil {

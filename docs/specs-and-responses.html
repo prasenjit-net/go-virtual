@@ -168,7 +168,10 @@ curl -X PUT http://localhost:8080/_api/specs/spec_abc123/enable
       <p>Automatic renames only pair operations that are unique on both sides. When two old operations could map to one new one (or the other way round), the plan lists them as <strong>ambiguous</strong> and leaves the choice to you. You can also reject an automatic rename.</p>
 
       <h3>Orphaned operations</h3>
-      <p>By default a removed operation does not lose its configuration: it becomes an <strong>orphan</strong>, listed on the spec. Orphans are never routed. From an orphan you can view its configuration, <strong>reattach</strong> it to another operation (its responses, scripts, mappings and rules move there), or <strong>delete</strong> it with its configuration. If a later re-import brings the same method and path back, the orphan is restored with everything it had.</p>
+      <p>By default a removed operation does not lose its configuration: it becomes an <strong>orphan</strong>, listed on the spec. Orphans are never routed. From an orphan you can view its configuration, <strong>reattach</strong> it to another operation (its responses, scripts, mappings and rules move there), or <strong>delete</strong> it with its configuration. If a later re-import brings the same method and path back, the orphan is restored with everything it had. A removed operation with nothing attached is simply dropped.</p>
+
+      <h3>Undo</h3>
+      <p>A re-import keeps the content it replaced. <strong>Undo last update</strong> on the spec page re-imports that content through the same preview, so you see what moves back before it does: renamed operations are matched again and orphans come back with their configuration. Path parameter references are rewritten back by default (untick it, or pass <code>--rewrite-path-params=false</code>, to keep them). Undoing is itself a re-import, so undoing twice redoes the update. Only the last replaced content is kept. From a script, run <code>go-virtual reimport --spec … --undo</code>.</p>
 
       <h3>What re-import changes</h3>
       <ul>
@@ -188,7 +191,7 @@ curl -X POST http://localhost:8080/_api/specs/spec_abc123/reimport \
   -H <span class="str">"Content-Type: application/json"</span> \
   -d <span class="str">'{"content": "openapi: 3.0.0 ...", "rev": 7, "planHash": "sha256:…", "removedPolicy": "orphan"}'</span>
 </code></pre>
-      <p>If the spec or its configuration changed since the preview, apply returns <code>409</code> and nothing changes. See the <a href="admin-api.html#reimport-api">Admin API</a> for the full request and response.</p>
+      <p>If the spec or its configuration changed since the preview, apply returns <code>409</code> and nothing changes. See the <a href="admin-api.html#reimport-api">Admin API</a> for the full request and response. In CI, the <a href="getting-started.html#cli"><code>go-virtual reimport</code></a> command does both steps and refuses plans that remove operations unless told otherwise.</p>
 
       <h3>Warnings</h3>
       <p>The preview also lists what the change may break. Warnings never block it.</p>

@@ -32,9 +32,13 @@ type Spec struct {
 	// pointing at the orphan's ID until it is reattached or deleted.
 	// Orphans are never routed.
 	OrphanedOperations []OrphanedOperation `json:"orphanedOperations,omitempty"`
-	CreatedAt          time.Time           `json:"createdAt"`
-	UpdatedAt          time.Time           `json:"updatedAt"`
-	Rev                int64               `json:"rev"`
+	// PreviousContent is the content the last re-import replaced, kept so
+	// it can be undone by re-importing it; PreviousContentAt is when.
+	PreviousContent   string     `json:"previousContent,omitempty"`
+	PreviousContentAt *time.Time `json:"previousContentAt,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	UpdatedAt         time.Time  `json:"updatedAt"`
+	Rev               int64      `json:"rev"`
 }
 
 // OrphanedOperation describes an operation that is no longer in its spec's

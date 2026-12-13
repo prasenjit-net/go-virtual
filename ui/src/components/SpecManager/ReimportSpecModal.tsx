@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, FileText, RefreshCw, Upload, X } from 'lucide-react'
 import clsx from 'clsx'
@@ -18,6 +18,8 @@ import type {
 
 interface ReimportSpecModalProps {
     spec: Spec
+    /** Content to preview straight away: the previous content, to undo the last update. */
+    initialContent?: string
     onClose: () => void
 }
 
@@ -85,10 +87,11 @@ function hasChanges(s: ReimportSummary, p: ReimportPreview) {
     return s.modified + s.renamed + s.restored + s.added + s.removed > 0 || p.info.oldVersion !== p.info.newVersion
 }
 
-export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalProps) {
+export default function ReimportSpecModal({ spec, initialContent, onClose }: ReimportSpecModalProps) {
+    const undo = initialContent !== undefined
     const queryClient = useQueryClient()
     const fileInputRef = useRef<HTMLInputElement>(null)
-    const [content, setContent] = useState('')
+    const [content, setContent] = useState(initialContent ?? '')
     const [fileName, setFileName] = useState('')
     const [error, setError] = useState('')
     const [notice, setNotice] = useState('')
@@ -98,7 +101,8 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
     const [updateInfo, setUpdateInfo] = useState(true)
     const [acceptAmbiguous, setAcceptAmbiguous] = useState(false)
     const [showUnchanged, setShowUnchanged] = useState(false)
-    const [rewritePathParams, setRewritePathParams] = useState(false)
+    // Undo puts references back with the path params too.
+    const [rewritePathParams, setRewritePathParams] = useState(undo)
     const [result, setResult] = useState<ReimportSummary | null>(null)
     const [rewritten, setRewritten] = useState(0)
 
@@ -145,6 +149,11 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
         setNotice('')
         previewMutation.mutate(next)
     }
+
+    // Undo previews the previous content as soon as the modal opens.
+    useEffect(() => {
+        if (undo) previewMutation.mutate({})
+    }, [])
 
     const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0]
@@ -269,9 +278,16 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
     const staleParams = warnings.filter((w) => w.kind === 'staleParamRef')
 
     return (
-        <Shell title={`Review changes to ${spec.name}`} onClose={close} wide>
+        <Shell title={undo ? `Undo the last update to ${spec.name}` : `Review changes to ${spec.name}`} onClose={close} wide>
             <div className="p-6 space-y-5">
                 {error && <ErrorBox message={error} />}
+                {undo && (
+                    <p className="text-sm text-gray-600 dark:text-slate-400">
+                        This puts back the content the last update replaced
+                        {spec.previousContentAt ? ` on ${new Date(spec.previousContentAt).toLocaleString()}` : ''}. Operations are
+                        matched again, so configuration moves back with them.
+                    </p>
+                )}
                 {notice && (
                     <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg p-3 text-sm text-amber-800 dark:text-amber-300">
                         {notice}
