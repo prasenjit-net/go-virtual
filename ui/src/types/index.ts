@@ -28,8 +28,112 @@ export interface Spec {
     createdAt: string;
     updatedAt: string;
     operationCount?: number;
+    /** Operations removed from the content whose configuration was kept. Never routed. */
+    orphanedOperations?: OrphanedOperation[];
     /** Revision; send it back on update and delete so a stale write gets a 409. */
     rev?: number
+}
+
+export interface OrphanedOperation {
+    /** The operation ID the configuration still points at. */
+    id: string;
+    method: string;
+    path: string;
+    operationId?: string;
+    summary?: string;
+    orphanedAt: string;
+}
+
+// Spec re-import types
+
+export type ReimportKind = 'unchanged' | 'modified' | 'renamed' | 'restored' | 'added' | 'removed';
+export type ReimportHow = 'exact' | 'param-rename' | 'operation-id' | 'manual';
+
+export interface ReimportRef {
+    id: string;
+    method: string;
+    path: string;
+    operationId?: string;
+    summary?: string;
+    /** An orphaned operation of the spec, not one in the content. */
+    orphan?: boolean;
+}
+
+export interface ReimportAttached {
+    responses: number;
+    scriptBindings: number;
+    collectionMappings: number;
+    validationRules: number;
+    signatureConfig: boolean;
+    recordedResponses: number;
+}
+
+export interface ReimportEntry {
+    kind: ReimportKind;
+    how?: ReimportHow;
+    old?: ReimportRef;
+    new?: ReimportRef;
+    changes?: string[];
+    paramRenames?: Record<string, string>;
+    attached?: ReimportAttached;
+}
+
+export interface ReimportAmbiguity {
+    by: ReimportHow;
+    old: ReimportRef[];
+    new: ReimportRef[];
+}
+
+export interface ReimportSummary {
+    unchanged: number;
+    modified: number;
+    renamed: number;
+    restored: number;
+    added: number;
+    removed: number;
+    ambiguous: number;
+}
+
+export interface ReimportPreview {
+    specId: string;
+    rev: number;
+    planHash: string;
+    info: { oldTitle: string; newTitle: string; oldVersion: string; newVersion: string; titleChanged: boolean };
+    summary: ReimportSummary;
+    operations: ReimportEntry[];
+    ambiguous: ReimportAmbiguity[];
+    keptOrphans: ReimportRef[];
+    /** What removedPolicy "delete" would delete. */
+    lost: ReimportAttached;
+}
+
+export interface ReimportRename {
+    fromId: string;
+    toMethod: string;
+    toPath: string;
+}
+
+export interface ReimportOverrides {
+    renames?: ReimportRename[];
+    rejectRenames?: string[];
+}
+
+export interface ReimportRequest extends ReimportOverrides {
+    content: string;
+    planHash?: string;
+    removedPolicy?: 'orphan' | 'delete';
+    updateInfo?: boolean;
+}
+
+export interface OrphanDetail {
+    orphan: OrphanedOperation;
+    specId: string;
+    rev: number;
+    attached: ReimportAttached;
+    responses: ResponseConfig[];
+    scriptBindings: unknown[];
+    collectionMappings: unknown[];
+    validationRules: unknown[];
 }
 
 export interface SpecInput {
