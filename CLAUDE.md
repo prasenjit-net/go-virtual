@@ -20,14 +20,16 @@ go-virtual is an OpenAPI 3 API virtualisation server. It lets developers load Op
 ## Package map
 
 ```
-cmd/server/           — CLI entry point (Cobra). Commands: serve, init, healthcheck
+cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, healthcheck
 internal/
   api/                — Admin REST API handlers + Gin router (all routes at /_api/*)
-  archive/            — Snapshot export/import (backup/restore)
+  archive/            — Archive ZIPs (backup/restore) built from the catalog snapshot
+  catalog/            — In-memory config store: validation, cascades, revisions, reads; catalogtest/ holds test helpers
   ai/                 — AI provider abstraction (OpenAI, Claude, Copilot)
   collection/         — Collection Mapping executor (RunForSpec, RunForOperation, Run, RunMappings)
   condition/          — Condition evaluator (eq, contains, regex, exists, gt, lt, AND/OR/NOT)
   config/             — Config struct + loader (YAML + env vars via Viper)
+  fsutil/             — Atomic file writes and the data-folder lock
   logging/            — Structured logger setup (slog)
   metrics/            — Prometheus metrics
   models/             — All data models (Spec, Operation, ResponseConfig, Script, CollectionMapping, ValidationRule, …)
@@ -35,9 +37,9 @@ internal/
   proxy/              — Core proxy engine: request routing, response matching, recording
   scripting/          — Starlark script engine
   stats/              — In-memory request stats collector
-  storage/            — Storage interface + 3 backends (file, memory, mongo)
+  storage/            — storage.Backend + 3 backends (memory, file, mongo), the data-folder codec, storagetest/ suite
   store/              — Global key/value store + session management
-  sync/               — Multi-instance sync (MongoDB change stream or polling)
+  sync/               — Watchers that keep the Mongo global store in step across instances
   template/           — Go-template engine for response bodies/headers
   tlsutil/            — TLS cert generation helpers
   tracing/            — Trace capture + WebSocket streaming
@@ -52,55 +54,52 @@ ui/                   — React + Vite frontend (TypeScript, Tailwind, Zustand, 
 | Model | Key fields | Notes |
 |---|---|---|
 | `Spec` | `ID`, `Content` (raw YAML/JSON), `BasePath`, `Enabled`, `ModePolicy` | Owns Operations. `ModePolicy` replaces the old `Mode`/`ProxyMode` fields (kept for compat). |
-| `Operation` | `ID`, `SpecID`, `Method`, `Path`, `FullPath` | Parsed from spec. Owns ResponseConfigs. |
+| `Operation` | `ID`, `SpecID`, `Method`, `Path`, `FullPath` | **Not stored**: derived from spec content by the catalog. Owns ResponseConfigs. |
+| `OperationSettings` | `ID` (= operation ID), `SpecID`, `SignatureConfig` | The stored, editable part of an operation. |
 | `ResponseConfig` | `ID`, `OperationID`, `Priority`, `Conditions`, `StatusCode`, `Body`, `Headers` | Lower `Priority` = matched first. Body/headers are Go templates. |
-| `Script` | `ID`, `Name`, `Source`, `Enabled` | `Source` is excluded from JSON (`json:"-"`) — see storage note below. |
+| `Script` | `ID`, `Name`, `Source`, `Enabled` | The file backend keeps `Source` in a `.star` side file. |
 | `ScriptBinding` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `ScriptID`, `OutputKey`, `Order` | Exactly one of the three target IDs is set. |
 | `CollectionMapping` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `CollectionName`, `Operation`, `FilterRules`, `DataRules`, `OutputKey`, `Order` | Exactly one scope ID is set. `Scope()` returns `"spec"/"operation"/"response"`. Result always has `_status`. |
 | `ValidationRule` | `ID`, `SpecID`/`OperationID`, `Name`, `ConditionTree`, `OnSuccess`, `OnFailure`, `Order` | Exactly one scope ID. `ConditionTree` is `ConditionNode` (AND/OR/NOT). Result always has `_status: "pass"/"fail"`. |
 | `AIScenario` | `ID`, `Name`, `Instructions`, `StatusCode`, `Enabled` | Global (not per-spec). Selected via `X-Virtual-AI-Scenario` request header. |
 | `Tag` | `Name` | Simple label applied to ResponseConfigs for filtering. |
 
-Model files live in `internal/models/`. The `Storage` interface in `internal/storage/interface.go` is the single source of truth for what operations each backend must support.
+Model files live in `internal/models/`. Every stored model implements `models.Entity` (`EntityKind`, `EntityID`, `Revision`, `SetRevision`) and has a `Rev int64` field. `models.AllKinds` lists the stored kinds in dependency order.
 
 ---
 
-## Storage backends
+## Storage: catalog and backends
 
-There are **three backends** that implement `storage.Storage` and must all behave identically:
+Config (every kind in `models.AllKinds`) lives in two layers:
 
-| Backend | File | Query strategy |
+- **`internal/catalog`** holds all config in memory as an immutable snapshot behind an atomic pointer. All reads (`cat.View()`, the `catalog.Reader` used by the proxy, scripting, collection and validation code) come from that snapshot and never touch the backend. All writes go through `cat.Update(ctx, func(tx *catalog.Tx) error)`, which validates them (`rules.go`), applies cascades (deleting a spec removes its responses, bindings, mappings, rules and settings; deleting a tag retags responses), checks revisions, commits to the backend as one unit, and only then publishes the new snapshot. `Snapshot()`/`Restore()` serve archives. `OnChange` listeners rebuild routes when something changes.
+- **`internal/storage`** backends implement the small `storage.Backend` interface (`backend.go`): `Load`, `Commit`, `Watch`, `Capabilities`, `Close`. A backend stores opaque JSON records keyed by `(kind, id)` with an `int64` rev. It does no querying and knows no rules.
+
+| Backend | File | Layout |
 |---|---|---|
-| `memory` | `internal/storage/memory.go` | Go maps + loops over struct fields |
-| `file` | `internal/storage/file.go` | Loads everything into the memory backend; persists to JSON files on disk |
-| `mongo` | `internal/storage/mongo.go` | Server-side BSON queries; uses `!unit` build tag |
+| `memory` | `internal/storage/backend_memory.go` | Go map; nothing persists |
+| `file` | `internal/storage/backend_file.go` | `data/meta.json` + `data/<kind>/<id>.json`; spec content, response bodies and script source go in side files (`.openapi.yaml`, `.body`, `.star`). Commits are journaled; the folder is locked to one process. Codec in `filecodec.go`. |
+| `mongo` | `internal/storage/backend_mongo.go` (`!unit`) | One collection `<prefix>config`, one document per record `{_id: "<kind>/<id>", kind, rev, data}`, plus a `meta` document. Transactions on a replica set; on a standalone server writes are rev-checked and applied in order. |
 
-**Whenever you add or change a storage feature, verify all three backends work.**
+All three backends refuse data in the pre-catalog layout (`storage.ErrOldLayout`); there is no migration.
 
-File and memory storage never surface field-promotion bugs because they query Go struct fields directly. MongoDB queries filter against top-level BSON fields and cannot reach inside the JSON blob stored in `genericDoc.Data`.
+**When you add a stored kind or field:**
+1. Add the model to `internal/models` (implement `models.Entity`, add a `Rev` field, add it to `models.AllKinds` in the right order).
+2. Add it to the catalog: `newEntity` in `codec.go`, validation and references in `rules.go`, cascades in `cascadeTargets`, plus any index in `state.go`.
+3. If it has a large text field, add a side file to `sideFields` in `backend_file.go`.
+4. Run the backend contract suite (`internal/storage/storagetest`) and the catalog tests. The suite runs against every backend, including MongoDB when `MONGO_URI` is set (untagged build).
 
-### The MongoDB field-promotion rule
+Never add queries to a backend: query the catalog snapshot instead.
 
-Every entity is wrapped in `genericDoc` with the entity JSON in `data` (opaque to MongoDB). Any field used in a `bson.M{...}` filter **must be explicitly promoted** to a named top-level BSON field on `genericDoc` and populated on every write.
+The only MongoDB index is `kind` on the config collection, created by `go-virtual init` or `serve --setup` (`EnsureIndexes`), **not** at normal server startup — the runtime user in prod may lack the `createIndex` privilege. Everything works without it.
 
-Checklist when writing a new Mongo query:
-1. Is the filter field declared with a `bson:"..."` tag in `genericDoc`?
-2. Is it set in the `marshalDoc` call or explicitly after it for the relevant entity type?
-3. Is there an index for it in `(*MongoStorage).EnsureIndexes`?
+Writes in the admin API take an optional revision (`If-Match` header, a `rev` field in the body, or `?rev=` on DELETE). A stale one returns `409` with `{error, kind, id, rev}`; a read-only catalog returns `403`. Responses carry an `ETag`. `GET /_api/system/integrity` lists records skipped at load (`storage.allowInvalidOnLoad`).
 
-Current promoted fields in `genericDoc`:
+The global key/value store and collection documents are separate from the catalog (`internal/store`), stored in `data/store.json` and `data/collections/`, or in MongoDB.
 
-| BSON field | Populated from | Used by |
-|---|---|---|
-| `spec_id` | `op.SpecID` / `binding.SpecID` / `cm.SpecID` / `vr.SpecID` | operations, bindings, collection mappings, validation rules |
-| `operation_id` | `cfg.OperationID` / `binding.OperationID` / `cm.OperationID` / `vr.OperationID` | responses, bindings, collection mappings, validation rules |
-| `script_id` | `binding.ScriptID` | bindings |
-| `response_config_id` | `binding.ResponseConfigID` / `cm.ResponseConfigID` | bindings, collection mappings |
-| `source` | `script.Source` | scripts (`json:"-"` excludes it from the data blob) |
+### Archives and `export`
 
-### Index management
-
-Indexes live in `(*MongoStorage).EnsureIndexes` (`internal/storage/mongo.go`) and are created by `go-virtual init`, **not** at server startup — the runtime user in prod may lack `createIndex` privilege. Add a new index entry whenever you promote a new query field.
+`internal/archive` builds an archive ZIP from the catalog snapshot. Its config records use the same layout as the data folder, so an unzipped archive is a valid data folder. It also holds `store.json`, `collections/` and `manifest.json` (version `"2"`, with checksums). Restoring makes one `cat.Restore` call (all or nothing) and then restores the store and collections. `go-virtual export --out file.zip` writes the same archive straight from the configured storage, without a running server (for baking a headless image).
 
 ---
 
@@ -180,6 +179,7 @@ Session stores: `memory` (default), `redis`.
 | GET | `/sessions`, `/sessions/:id` | active sessions |
 | GET/POST | `/archives` | snapshot archives |
 | GET | `/health`, `/version`, `/branding` | system |
+| GET | `/system/integrity` | records skipped at load, read-only flag |
 
 Proxy/mock traffic is served on all other paths (non-`/_api/`, non-`/_ui/`).
 
@@ -199,17 +199,17 @@ Template variables: `.Script.<outputKey>.*`, `.Collection.<outputKey>.*` (always
 
 Scripts are written in Starlark (a deterministic Python subset). A `ScriptBinding` attaches a script to a spec, operation, or response config with an `outputKey`. The script result is available in templates as `{{.Script.<outputKey>.*}}`.
 
-`Script.Source` has `json:"-"` — intentional for the file backend which stores source in a companion `.star` file. The MongoDB backend stores it in a top-level `source` BSON field instead.
+`Script.Source` is a normal JSON field. The file backend writes it to a companion `.star` side file.
 
 ---
 
 ## Multi-instance sync
 
-When storage is `mongo`, multiple server instances stay in sync via `internal/sync/`:
-- `MongoWatcher` — uses MongoDB change streams (requires replica set)
-- `PollingWatcher` — falls back to periodic collection scans
+When storage is `mongo`, several instances can share one database:
+- **Config** is synchronised by the catalog: `MongoBackend.Watch` uses a change stream (replica set) or polls, and the catalog applies remote changes to its snapshot. Revision checks mean concurrent writers get `409` rather than overwriting each other.
+- **Global store** is synchronised by the watchers in `internal/sync/` (`cmd/server/serve_sync.go`).
 
-Configured via `storage.mongo.sync.mode` (`changestream` or `poll`) and `storage.mongo.sync.pollIntervalSeconds`.
+Configured via `storage.mongo.sync.mode` (`auto`, `change_stream`, `polling` or `off`) and `storage.mongo.sync.pollIntervalSeconds`.
 
 ---
 

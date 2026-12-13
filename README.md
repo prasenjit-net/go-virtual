@@ -273,9 +273,15 @@ Go-Virtual supports three storage backends configured via `storage.type`:
 
 | Type | Description |
 |------|-------------|
-| `file` | (default) Persists specs, responses, scripts, and the global store to the local filesystem under `storage.path`. |
+| `file` | (default) Persists everything to the local filesystem under `storage.path`, one JSON file per record. |
 | `memory` | Keeps all data in RAM. Data is lost on restart. Useful for testing or ephemeral environments. |
 | `mongo` | Uses MongoDB for all persistent data and the global store. Suitable for multi-instance deployments. |
+
+Every instance keeps all configuration in memory and serves requests from there; the backend is only read at startup and written on changes. Each record has a revision (`rev`). Admin writes that send the revision they read (`If-Match` or a `rev` field) get `409 Conflict` instead of overwriting someone else's change; see the [Admin API docs](docs/admin-api.html#revisions).
+
+At startup every stored record is validated. By default an invalid record stops the server and the error lists every problem. With `storage.allowInvalidOnLoad: true` the server starts without those records and lists them at `GET /_api/system/integrity`.
+
+**No migration from older versions.** This version uses a new storage layout. A data folder or MongoDB database written by an older version is refused at startup with a message naming what it found; delete it or point the server at an empty location. Old archives cannot be restored.
 
 ### File storage (default)
 
@@ -284,6 +290,22 @@ storage:
   type: file
   path: ./data
 ```
+
+```
+data/
+  meta.json                    # layout version
+  spec/<id>.json               # record (with rev)
+  spec/<id>.openapi.yaml       # spec content
+  response/<id>.json
+  response/<id>.body           # response body
+  script/<id>.json
+  script/<id>.star             # script source
+  script_binding/ collection_mapping/ validation_rule/ tag/ ai_scenario/ operation_settings/
+  store.json                   # global store
+  collections/                 # collection mapping documents
+```
+
+Files are written atomically, and multi-record changes are journaled, so a crash never leaves a half-applied change. The folder is locked to one writing process. `go-virtual init` creates an empty data folder.
 
 ### Memory storage
 
@@ -307,7 +329,9 @@ storage:
       pollIntervalSeconds: 10       # used by polling and auto-fallback
 ```
 
-When `storage.type` is `mongo`, both the entity storage (specs, operations, responses, scripts, bindings, tags, AI scenarios) and the global key-value store are backed by MongoDB. Each entity type has its own prefixed collection (e.g., `gv_specs`, `gv_responses`, `gv_global_store`).
+When `storage.type` is `mongo`, all configuration lives in one collection, `gv_config`, with one document per record (`{_id: "<kind>/<id>", kind, rev, data}`). The global key-value store uses `gv_global_store`. On a replica set, multi-record changes run in a transaction; on a standalone server they are revision-checked and applied in order (see the [Clustering guide](docs/clustering.html#concurrency)).
+
+The server does not create indexes at startup. Run `go-virtual init` with MongoDB storage, or start once with `go-virtual serve --setup`, as a user with the `createIndex` privilege, to create the index on `kind`. It is optional.
 
 The `sync` subsection controls cross-instance synchronisation. See [Horizontal Scaling](#horizontal-scaling) below for details.
 
@@ -339,13 +363,13 @@ session:
     addr: redis:6379
 ```
 
-Workflow: author locally → export `data/` → bake into container image → roll out N headless replicas.
+Workflow: author locally → `go-virtual export --out mocks.zip` (or download an archive from the UI) → `unzip mocks.zip -d data/` → bake into the container image → roll out N headless replicas. An archive unzips into a ready data folder, and headless servers open it read-only.
 
 ### Pattern 2: MongoDB Live Sync
 
 When specs and responses need to be updated at runtime across all instances without a redeploy, use MongoDB storage with the sync subsystem enabled.
 
-- **Route table** (`proxy.Engine.routes`) — built from specs/operations at startup. Without sync, uploading a spec to Instance A leaves Instance B serving 404 for the new routes.
+- **Configuration** — held in memory by each instance's catalog; routes are rebuilt from it when a spec changes. Without sync, uploading a spec to Instance A leaves Instance B serving 404 for the new routes.
 - **Global store cache** (`MongoGlobalStore.cache`) — write-through in-memory map. Without sync, values written by scripts on Instance A are invisible on Instance B.
 
 The `storage.mongo.sync` subsystem solves both by watching MongoDB for changes:
@@ -353,9 +377,11 @@ The `storage.mongo.sync` subsystem solves both by watching MongoDB for changes:
 | Sync mode | Mechanism | Latency | MongoDB requirement |
 |-----------|-----------|---------|---------------------|
 | `change_stream` | MongoDB change stream cursors | Sub-second | Replica set or Atlas |
-| `polling` | SHA-256 fingerprint scan | Up to `pollIntervalSeconds` | Any deployment |
+| `polling` | Revision scan (config), fingerprint scan (global store) | Up to `pollIntervalSeconds` | Any deployment |
 | `auto` | Change streams, fallback to polling | Sub-second (or poll interval) | Any deployment |
 | `off` | No sync | — | Single-instance only |
+
+**Concurrent edits** are safe across instances: revision checks happen in MongoDB, so a stale write gets `409`. Because another instance may lag behind a write for a moment, put the admin UI (`/_ui/`, `/_api/`) behind **sticky sessions**, or a single admin instance, so users do not see spurious conflicts.
 
 **Session state** is not synced through MongoDB. Use `session.storeType: redis` for shared sessions across instances.
 
@@ -421,19 +447,22 @@ See the full [Clustering guide](docs/clustering.html) for architecture details, 
 - `DELETE /_api/traces`
 - `WS /_api/traces/stream`
 - `GET /_prometheus`
+- `GET /_api/system/integrity` — stored records skipped at load, read-only flag
 
 ## Project Structure
 
 ```text
 go-virtual/
-├── cmd/server/          # CLI entry point
+├── cmd/server/          # CLI entry point (serve, init, export, healthcheck)
 ├── internal/api/        # Admin API handlers and router
 ├── internal/proxy/      # Runtime request engine, recorder, signature logic
 ├── internal/scripting/  # Starlark engine and script bindings
 ├── internal/store/      # Global store and session management
 ├── internal/template/   # Response template engine
 ├── internal/tracing/    # Trace capture and WebSocket streaming
-├── internal/storage/    # Memory/file persistence
+├── internal/catalog/    # In-memory config: validation, cascades, revisions
+├── internal/storage/    # Storage backends: memory, file, MongoDB
+├── internal/archive/    # Archive ZIP build and restore
 ├── ui/                  # React/Vite admin UI
 ├── test/                # Sample specs and test data
 ├── config.yaml          # Default configuration

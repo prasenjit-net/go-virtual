@@ -172,6 +172,7 @@
       <pre><code><span class="key">storage</span><span class="op">:</span>
   <span class="key">type</span><span class="op">:</span> <span class="str">"file"</span>         <span class="cm"># "file", "memory", or "mongo"</span>
   <span class="key">path</span><span class="op">:</span> <span class="str">"./data"</span>      <span class="cm"># Base directory (only used with type: file)</span>
+  <span class="key">allowInvalidOnLoad</span><span class="op">:</span> <span class="kw">false</span> <span class="cm"># Start even if some stored records fail validation</span>
 </code></pre>
 
       <div class="table-wrap">
@@ -180,12 +181,17 @@
           <tbody>
             <tr><td>storage.type</td><td>string</td><td>"file"</td><td><code>"file"</code> for persistent JSON storage, <code>"memory"</code> for ephemeral in-memory storage, <code>"mongo"</code> for MongoDB-backed storage.</td></tr>
             <tr><td>storage.path</td><td>string</td><td>"./data"</td><td>Root directory for file storage. Created automatically if it doesn't exist. Unused when type is <code>mongo</code> or <code>memory</code>.</td></tr>
+            <tr><td>storage.allowInvalidOnLoad</td><td>boolean</td><td>false</td><td>At startup every stored record is validated (references, scopes, names). By default one invalid record stops the server and the error lists every problem. Set this to <code>true</code> to start anyway without the invalid records; they are listed at <code>GET /_api/system/integrity</code> and stay in storage untouched until you fix or delete them. Env: <code>GOVIRTUAL_STORAGE_ALLOW_INVALID_ON_LOAD</code>.</td></tr>
           </tbody>
         </table>
       </div>
 
       <h3>File storage</h3>
-      <p>All data is stored as atomic JSON files in subdirectories of <code>storage.path</code>. Writes use a two-file pattern (write to <code>.tmp</code>, then rename) for crash safety.</p>
+      <p>Each record is one JSON file at <code>&lt;storage.path&gt;/&lt;kind&gt;/&lt;id&gt;.json</code> (for example <code>spec/</code>, <code>response/</code>, <code>script/</code>). Large text lives next to it in a side file you can read and diff: spec content in <code>.openapi.yaml</code> or <code>.openapi.json</code>, response bodies in <code>.body</code>, script source in <code>.star</code>. <code>meta.json</code> marks the folder's layout version. The global store is <code>store.json</code> and collection documents are in <code>collections/</code>.</p>
+      <p>Every file is written atomically (write to a temporary file, then rename). A change that touches several records, such as deleting a spec with its responses, is first written to <code>journal.json</code> and replayed at the next start if the process stopped midway. The folder is locked, so only one go-virtual process can open it for writing; a <a href="clustering.html#read-only">headless</a> server opens it read-only and takes no lock.</p>
+
+      <h3>Data from older versions</h3>
+      <p>This version stores data in a new layout and does not migrate older data. If <code>storage.path</code> contains <code>specs/</code>, <code>responses/</code>, <code>operations/</code>, <code>scripts/</code>, <code>tags.json</code>, <code>validations.json</code> or <code>ai-scenarios.json</code> without a <code>meta.json</code>, the server refuses to start and names the entries it found. Delete them, or point <code>storage.path</code> at a new folder. A MongoDB database that still has the old per-entity collections (<code>gv_specs</code>, <code>gv_responses</code>, …) is refused in the same way. Archives made by older versions cannot be restored.</p>
 
       <h3>In-memory storage</h3>
       <p>Nothing is persisted to disk. All specs, responses, scripts, traces, and session data are lost on restart. Useful for:</p>
@@ -199,7 +205,7 @@
 </code></pre>
 
       <h3>MongoDB storage</h3>
-      <p>MongoDB backs all entity storage (specs, operations, responses, scripts, AI scenarios, bindings, tags) and the global key-value store. Required for horizontally-scaled deployments. See the <a href="clustering.html">Clustering guide</a> for full details.</p>
+      <p>MongoDB holds all configuration (specs, responses, scripts, bindings, mappings, validation rules, tags, AI scenarios) in a single collection, plus the global key-value store and collection documents. Required for horizontally-scaled deployments with a writable admin UI. See the <a href="clustering.html">Clustering guide</a> for full details.</p>
       <pre><code><span class="key">storage</span><span class="op">:</span>
   <span class="key">type</span><span class="op">:</span> <span class="str">"mongo"</span>
   <span class="key">mongo</span><span class="op">:</span>
@@ -230,9 +236,9 @@
       <div class="callout info">
         <span class="callout-icon">💡</span>
         <div class="callout-body">
-          <strong>Collections created automatically</strong>
-          go-virtual creates all required collections and indexes on startup. You do not need to pre-create them.
-          Collections: <code>gv_specs</code>, <code>gv_operations</code>, <code>gv_responses</code>, <code>gv_scripts</code>, <code>gv_script_bindings</code>, <code>gv_ai_scenarios</code>, <code>gv_tags</code>, <code>gv_global_store</code>.
+          <strong>Collections and indexes</strong>
+          Configuration lives in one collection, <code>gv_config</code>: one document per record (<code>{_id: "&lt;kind&gt;/&lt;id&gt;", kind, rev, data}</code>) and a <code>meta</code> document that marks the layout version. The global store uses <code>gv_global_store</code>. Collections are created on first write; you do not need to pre-create them.
+          The server does not create indexes at normal startup, because the runtime user may lack the <code>createIndex</code> privilege. Run <code>go-virtual init</code> with MongoDB storage, or start once with <code>go-virtual serve --setup</code>, as a user that has it, to create the index on <code>kind</code>. Everything works without it.
         </div>
       </div>
     </div>
@@ -240,7 +246,7 @@
     <!-- storage.mongo.sync -->
     <div class="section" id="storage-mongo-sync">
       <h2>storage.mongo.sync</h2>
-      <p>Controls how go-virtual instances synchronise their in-memory caches when multiple instances share the same MongoDB database. Without synchronisation, a spec uploaded to Instance A would not be visible on Instance B until a restart.</p>
+      <p>Every instance keeps all configuration in memory and serves requests from there. This setting controls how instances sharing one MongoDB database learn about each other's changes. Without synchronisation, a spec uploaded to Instance A would not be visible on Instance B until a restart. Synchronisation only affects what other instances see: a write never silently overwrites another instance's change, because every write is checked against the record's revision.</p>
       <p>See the <a href="clustering.html">Clustering guide</a> for a full architectural explanation.</p>
 
       <pre><code><span class="key">storage</span><span class="op">:</span>
@@ -258,7 +264,7 @@
               Synchronisation strategy:
               <ul>
                 <li><code>"auto"</code> — tries MongoDB change streams first; falls back to polling if the deployment does not support them (standalone mongod without <code>--replSet</code>).</li>
-                <li><code>"change_stream"</code> — forces change stream mode. Returns an error on standalone deployments.</li>
+                <li><code>"change_stream"</code> — forces change stream mode, with no fallback. On a standalone deployment nothing is synchronised.</li>
                 <li><code>"polling"</code> — periodic full-scan polling regardless of deployment type.</li>
                 <li><code>"off"</code> — disables synchronisation entirely. Only suitable for single-instance deployments.</li>
               </ul>
@@ -273,8 +279,8 @@
         <table>
           <thead><tr><th>Mode</th><th>Mechanism</th><th>Latency</th><th>Requirement</th></tr></thead>
           <tbody>
-            <tr><td><code>change_stream</code></td><td>MongoDB change stream cursor on specs, operations, and global_store collections</td><td>Sub-second</td><td>Replica set or sharded cluster (Atlas always works)</td></tr>
-            <tr><td><code>polling</code></td><td>Periodic SHA-256 fingerprint scan of all watched documents</td><td>Up to <code>pollIntervalSeconds</code></td><td>Any MongoDB deployment including standalone</td></tr>
+            <tr><td><code>change_stream</code></td><td>MongoDB change stream cursor on the <code>config</code> and <code>global_store</code> collections</td><td>Sub-second</td><td>Replica set or sharded cluster (Atlas always works)</td></tr>
+            <tr><td><code>polling</code></td><td>Periodic scan: config compares each record's revision and reads only the changed ones; the global store compares document fingerprints</td><td>Up to <code>pollIntervalSeconds</code></td><td>Any MongoDB deployment including standalone</td></tr>
             <tr><td><code>auto</code></td><td>Tries change streams; falls back to polling on error</td><td>Sub-second (or up to poll interval on fallback)</td><td>Works with any deployment</td></tr>
             <tr><td><code>off</code></td><td>No synchronisation</td><td>Never</td><td>Single-instance only</td></tr>
           </tbody>
@@ -540,6 +546,7 @@
             <tr><td>GOVIRTUAL_SERVER_TLS_KEYFILE</td><td>server.tls.keyFile</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_TYPE</td><td>storage.type</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_PATH</td><td>storage.path</td></tr>
+            <tr><td>GOVIRTUAL_STORAGE_ALLOW_INVALID_ON_LOAD</td><td>storage.allowInvalidOnLoad</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_URI</td><td>storage.mongo.uri</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_DATABASE</td><td>storage.mongo.database</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_COLLECTIONPREFIX</td><td>storage.mongo.collectionPrefix</td></tr>

@@ -500,6 +500,12 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 - **Config:** remove keys that only existed for old indexes or migrations, if there are any.
 - **`go-virtual init`:** creates `meta` and the `kind` index for MongoDB, and `meta.json` for file storage.
 
+### As built (PR 12)
+
+- `go-virtual init` used to create `data/specs` and `data/responses`, which are old-layout markers, so `serve` refused the folder `init` had just made. It now creates `data/` and `data/collections/` and opens the folder as a file backend, which writes `meta.json` (and refuses a folder that already holds old data). For MongoDB it still opens the backend, which writes the `meta` document, and runs `EnsureIndexes`. `serve --setup` does the same for MongoDB.
+- No config keys existed only for the old indexes or migrations, so none were removed.
+- Docs also updated beyond the list above: `docs/getting-started.html` (init output, data folder layout, `export` and `--setup` flags) and `docs/collection-mappings.html` (mappings are now in archives).
+
 ---
 
 ## Pull request breakdown

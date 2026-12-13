@@ -142,14 +142,10 @@ go-virtual init --force
       <pre><code>.
 ├── config.yaml          <span class="cm"># Main configuration file</span>
 └── data/
-    ├── specs/           <span class="cm"># Uploaded OpenAPI specifications</span>
-    ├── responses/       <span class="cm"># Response configurations</span>
-    ├── operations/      <span class="cm"># Operation bindings</span>
-    ├── scripts/         <span class="cm"># Starlark scripts</span>
-    ├── traces/          <span class="cm"># Trace history</span>
-    ├── stats/           <span class="cm"># Statistics</span>
-    └── store.json       <span class="cm"># Global key-value store</span>
+    ├── meta.json        <span class="cm"># Marks the folder's storage layout version</span>
+    └── collections/     <span class="cm"># Collection mapping documents</span>
 </code></pre>
+      <p>Everything else is created as you add specs, responses and scripts; see <a href="#directory">Directory Structure</a>. With MongoDB storage selected, <code>init</code> also creates the database index.</p>
     </div>
 
     <!-- Serve -->
@@ -309,6 +305,7 @@ curl http://localhost:8080/pets/0
             <tr><td>--tls</td><td></td><td>false</td><td>Enable TLS/HTTPS</td></tr>
             <tr><td>--headless</td><td></td><td>false</td><td>Disable admin API and UI (proxy only)</td></tr>
             <tr><td>--dev</td><td></td><td>false</td><td>Serve UI from filesystem (for UI development)</td></tr>
+            <tr><td>--setup</td><td></td><td>false</td><td>Run one-time setup before starting (creates the MongoDB index)</td></tr>
           </tbody>
         </table>
       </div>
@@ -320,6 +317,19 @@ curl http://localhost:8080/pets/0
           <tbody>
             <tr><td>--path</td><td>-p</td><td>.</td><td>Directory to initialize</td></tr>
             <tr><td>--force</td><td>-f</td><td>false</td><td>Overwrite existing config.yaml</td></tr>
+            <tr><td>--no-interactive</td><td>-y</td><td>false</td><td>Skip prompts and use defaults</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>go-virtual export</h3>
+      <p>Writes an archive of everything in the configured storage (file or MongoDB) without starting a server. The archive is the same as one downloaded from the Archives page, and it unzips into a data folder that a headless server can serve directly.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Flag</th><th>Short</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>--out</td><td>-o</td><td>go-virtual-export.zip</td><td>Archive file to write</td></tr>
+            <tr><td>--label</td><td></td><td>export-&lt;time&gt;</td><td>Label stored in the archive's manifest</td></tr>
           </tbody>
         </table>
       </div>
@@ -328,28 +338,38 @@ curl http://localhost:8080/pets/0
     <!-- Directory structure -->
     <div class="section" id="directory">
       <h2>Directory Structure</h2>
+      <p>With file storage, each record is one JSON file in a folder named after its kind. Large text sits next to it in a side file you can read and diff.</p>
       <pre><code>data/
-├── specs/
-│   └── &lt;spec-id&gt;.json        <span class="cm"># Spec metadata + raw content</span>
-├── responses/
-│   └── &lt;response-id&gt;.json    <span class="cm"># Response configurations</span>
-├── operations/
-│   └── &lt;op-id&gt;.json          <span class="cm"># Operation state + script bindings</span>
-├── scripts/
-│   ├── &lt;script-id&gt;.json      <span class="cm"># Script metadata</span>
-│   └── &lt;script-id&gt;.star      <span class="cm"># Starlark source</span>
-├── certs/
-│   ├── server.crt             <span class="cm"># Auto-generated TLS cert</span>
-│   └── server.key             <span class="cm"># Auto-generated TLS key</span>
-├── traces/                    <span class="cm"># Trace history (JSON)</span>
-├── stats/                     <span class="cm"># Statistics snapshots</span>
-└── store.json                 <span class="cm"># Global key-value store</span>
+├── meta.json                         <span class="cm"># Storage layout version</span>
+├── spec/
+│   ├── &lt;spec-id&gt;.json                <span class="cm"># Spec record (name, base path, mode, rev, …)</span>
+│   └── &lt;spec-id&gt;.openapi.yaml        <span class="cm"># Spec content (.openapi.json for JSON specs)</span>
+├── response/
+│   ├── &lt;response-id&gt;.json            <span class="cm"># Response configuration</span>
+│   └── &lt;response-id&gt;.body            <span class="cm"># Response body template</span>
+├── script/
+│   ├── &lt;script-id&gt;.json              <span class="cm"># Script metadata</span>
+│   └── &lt;script-id&gt;.star              <span class="cm"># Starlark source</span>
+├── operation_settings/               <span class="cm"># Per-operation settings (signature config)</span>
+├── script_binding/  collection_mapping/  validation_rule/
+├── tag/  ai_scenario/
+├── collections/                      <span class="cm"># Collection mapping documents</span>
+├── certs/                            <span class="cm"># Auto-generated TLS cert and key</span>
+└── store.json                        <span class="cm"># Global key-value store</span>
 </code></pre>
+      <p>Operations are not stored: they are derived from the spec content. Traces and statistics are kept in memory only.</p>
       <div class="callout warning">
         <span class="callout-icon">⚠️</span>
         <div class="callout-body">
-          <strong>Atomic writes</strong>
-          go-virtual uses a two-file write pattern (write to <code>.tmp</code>, then rename) to prevent data corruption on crashes or restarts.
+          <strong>Safe writes</strong>
+          Every file is written atomically (to a temporary file, then renamed). A change that touches several records is journaled first, so a crash never leaves it half applied. Only one go-virtual process can open the folder for writing at a time.
+        </div>
+      </div>
+      <div class="callout info">
+        <span class="callout-icon">💡</span>
+        <div class="callout-body">
+          <strong>Data from older versions</strong>
+          The storage layout changed and older data is not migrated. A folder with the old <code>specs/</code>, <code>responses/</code> or <code>operations/</code> folders is refused at startup; start from an empty folder.
         </div>
       </div>
     </div>
