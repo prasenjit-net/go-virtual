@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -254,32 +253,14 @@ func (b *FileBackend) load() ([]Record, error) {
 }
 
 func (b *FileBackend) readRecord(kind models.Kind, name string) (Record, error) {
-	fr, err := readFileRecord(filepath.Join(b.kindDir(kind), name))
+	dir := b.kindDir(kind)
+	raw, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		return Record{}, err
 	}
-	if fileName(fr.ID)+".json" != name {
-		return Record{}, fmt.Errorf("file name does not match record id %q", fr.ID)
-	}
-	data := fr.Data
-	if len(fr.Files) > 0 {
-		fields := map[string]json.RawMessage{}
-		if err := json.Unmarshal(data, &fields); err != nil {
-			return Record{}, fmt.Errorf("data: %w", err)
-		}
-		for field, side := range fr.Files {
-			content, err := os.ReadFile(filepath.Join(b.kindDir(kind), side))
-			if err != nil {
-				return Record{}, fmt.Errorf("side file for %q: %w", field, err)
-			}
-			raw, _ := json.Marshal(string(content))
-			fields[field] = raw
-		}
-		if data, err = json.Marshal(fields); err != nil {
-			return Record{}, err
-		}
-	}
-	return Record{Kind: kind, ID: fr.ID, Rev: fr.Rev, Data: data}, nil
+	return decodeRecord(kind, name, raw, func(side string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(dir, side))
+	})
 }
 
 func readFileRecord(path string) (*fileRecord, error) {
@@ -287,14 +268,7 @@ func readFileRecord(path string) (*fileRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var fr fileRecord
-	if err := json.Unmarshal(raw, &fr); err != nil {
-		return nil, err
-	}
-	if fr.ID == "" || fr.Rev < 1 || !json.Valid(fr.Data) {
-		return nil, errors.New("not a valid record file")
-	}
-	return &fr, nil
+	return parseFileRecord(raw)
 }
 
 func (b *FileBackend) Commit(ctx context.Context, muts []Mutation) error {
@@ -402,24 +376,13 @@ func (b *FileBackend) applyPut(rec Record) error {
 	path := b.recordPath(rec.Ref())
 	old, _ := readFileRecord(path)
 
-	fr := fileRecord{ID: rec.ID, Rev: rec.Rev, Data: rec.Data}
-	if sf, ok := sideFields[rec.Kind]; ok {
-		fields := map[string]json.RawMessage{}
-		if json.Unmarshal(rec.Data, &fields) == nil {
-			var value string
-			if raw, ok := fields[sf.field]; ok && json.Unmarshal(raw, &value) == nil && value != "" {
-				side := fileName(rec.ID) + ".r" + strconv.FormatInt(rec.Rev, 10) + sf.ext(value)
-				if err := fsutil.WriteFileAtomic(filepath.Join(dir, side), []byte(value), 0o644); err != nil {
-					return err
-				}
-				delete(fields, sf.field)
-				data, err := json.Marshal(fields)
-				if err != nil {
-					return err
-				}
-				fr.Data = data
-				fr.Files = map[string]string{sf.field: side}
-			}
+	fr, side, err := encodeRecord(rec)
+	if err != nil {
+		return err
+	}
+	if side != nil {
+		if err := fsutil.WriteFileAtomic(filepath.Join(dir, side.Path), side.Data, 0o644); err != nil {
+			return err
 		}
 	}
 	data, err := json.MarshalIndent(fr, "", "  ")
