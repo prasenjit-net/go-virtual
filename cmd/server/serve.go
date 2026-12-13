@@ -178,12 +178,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 			serverLog.Warn("Closing config storage failed", "event", "storage_close_failed", "error", err)
 		}
 	}()
-	// store adapts the catalog to the interface the admin API and archives
-	// still use.
+	// store adapts the catalog to the interface archives still use, until
+	// they are built from Catalog.Snapshot.
 	store := catalog.NewLegacyStore(cat)
 
 	if setupFlag && !headless {
-		seedDefaultAIScenarios(store, serverLog)
+		seedDefaultAIScenarios(context.Background(), cat, serverLog)
 	}
 
 	// Initialize collection backend (persistent base data for named collections)

@@ -15,7 +15,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/scripting"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/template"
 	"github.com/prasenjit/go-virtual/internal/tracing"
@@ -39,9 +38,6 @@ type HandlerConfig struct {
 // Handler handles API requests
 type Handler struct {
 	cat *catalog.Catalog
-	// store is the old storage interface over cat, for the handlers that
-	// have not moved to the catalog yet.
-	store             storage.Storage
 	statsCollector    *stats.Collector
 	tracingService    *tracing.Service
 	proxyEngine       *proxy.Engine
@@ -72,7 +68,6 @@ func NewHandler(cfg HandlerConfig) *Handler {
 	}
 	h := &Handler{
 		cat:               cfg.Catalog,
-		store:             catalog.NewLegacyStore(cfg.Catalog),
 		statsCollector:    cfg.StatsCollector,
 		tracingService:    cfg.TracingService,
 		proxyEngine:       cfg.ProxyEngine,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
+	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
@@ -118,4 +119,51 @@ func setETag(c *gin.Context, rev int64) {
 	if rev > 0 {
 		c.Header("ETag", strconv.Quote(strconv.FormatInt(rev, 10)))
 	}
+}
+
+// scopeTarget is the spec, operation or response config that a script
+// binding, collection mapping, validation rule or pipeline endpoint works on.
+type scopeTarget struct {
+	scope   models.Scope
+	missing string // the 404 message when the target does not exist
+}
+
+func specTarget(id string) scopeTarget {
+	return scopeTarget{models.SpecScope(id), "spec not found"}
+}
+
+func operationTarget(id string) scopeTarget {
+	return scopeTarget{models.OperationScope(id), "operation not found"}
+}
+
+func responseTarget(id string) scopeTarget {
+	return scopeTarget{models.ResponseScope(id), "response config not found"}
+}
+
+// check returns a handler error unless the target exists. When adding is
+// not empty, it names what is being attached ("script bindings"), and the
+// target must accept it: a collection response takes no attachments.
+func (t scopeTarget) check(r catalog.Reader, adding string) error {
+	id := t.scope.TargetID()
+	switch t.scope.Kind() {
+	case models.ScopeSpec:
+		if _, ok := r.Spec(id); !ok {
+			return notFoundErr(t.missing)
+		}
+	case models.ScopeOperation:
+		if _, ok := r.Operation(id); !ok {
+			return notFoundErr(t.missing)
+		}
+	case models.ScopeResponse:
+		cfg, ok := r.Response(id)
+		if !ok {
+			return notFoundErr(t.missing)
+		}
+		if adding != "" && cfg.IsCollectionResponse() {
+			return badRequestErr("response-level " + adding + " are not supported for a collection response")
+		}
+	default:
+		return notFoundErr(t.missing)
+	}
+	return nil
 }

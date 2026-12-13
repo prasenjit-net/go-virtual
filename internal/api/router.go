@@ -221,6 +221,7 @@ func (r *Router) setupRoutes() {
 		// Health
 		api.GET("/health", r.handler.HealthCheck)
 		api.GET("/version", r.handler.Version)
+		api.GET("/system/integrity", r.handler.GetIntegrity)
 		api.GET("/branding", r.handler.GetBranding)
 
 		// Condition helpers

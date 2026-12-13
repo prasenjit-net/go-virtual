@@ -12,40 +12,12 @@ import (
 // A pipeline is the scripts, validation rules and collection mappings of one
 // scope, run in Order. Response scopes have no validation rules.
 
-// pipelineTarget is the scope a pipeline endpoint works on.
-type pipelineTarget struct {
-	scope       models.Scope
-	validations bool   // whether the scope has validation rules
-	missing     string // the 404 message when the target does not exist
-}
+func specPipeline(c *gin.Context) scopeTarget      { return specTarget(c.Param("id")) }
+func operationPipeline(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
+func responsePipeline(c *gin.Context) scopeTarget  { return responseTarget(c.Param("id")) }
 
-func (t pipelineTarget) exists(r catalog.Reader) bool {
-	id := t.scope.TargetID()
-	switch t.scope.Kind() {
-	case models.ScopeSpec:
-		_, ok := r.Spec(id)
-		return ok
-	case models.ScopeOperation:
-		_, ok := r.Operation(id)
-		return ok
-	case models.ScopeResponse:
-		_, ok := r.Response(id)
-		return ok
-	}
-	return false
-}
-
-func specPipeline(c *gin.Context) pipelineTarget {
-	return pipelineTarget{models.SpecScope(c.Param("id")), true, "spec not found"}
-}
-
-func operationPipeline(c *gin.Context) pipelineTarget {
-	return pipelineTarget{models.OperationScope(c.Param("id")), true, "operation not found"}
-}
-
-func responsePipeline(c *gin.Context) pipelineTarget {
-	return pipelineTarget{models.ResponseScope(c.Param("id")), false, "response config not found"}
-}
+// hasValidations reports whether the target's scope has validation rules.
+func hasValidations(t scopeTarget) bool { return t.scope.Kind() != models.ScopeResponse }
 
 // ListSpecPipeline returns all pipeline steps for a spec scope, sorted by Order.
 func (h *Handler) ListSpecPipeline(c *gin.Context) { h.listPipeline(c, specPipeline(c)) }
@@ -67,10 +39,10 @@ func (h *Handler) ListResponsePipeline(c *gin.Context) { h.listPipeline(c, respo
 // ReorderResponsePipeline reassigns Order values across step types for a response scope.
 func (h *Handler) ReorderResponsePipeline(c *gin.Context) { h.reorderPipeline(c, responsePipeline(c)) }
 
-func (h *Handler) listPipeline(c *gin.Context, t pipelineTarget) {
+func (h *Handler) listPipeline(c *gin.Context, t scopeTarget) {
 	view := h.cat.View()
-	if !t.exists(view) {
-		c.JSON(http.StatusNotFound, gin.H{"error": t.missing})
+	if err := t.check(view, ""); err != nil {
+		writeStoreError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"steps": buildPipelineSteps(view, t)})
@@ -79,12 +51,12 @@ func (h *Handler) listPipeline(c *gin.Context, t pipelineTarget) {
 // buildPipelineSteps merges the scope's bindings, rules and mappings in the
 // order the proxy runs them: by Order, then scripts, validations,
 // collections, then by ID.
-func buildPipelineSteps(r catalog.Reader, t pipelineTarget) []models.PipelineStep {
+func buildPipelineSteps(r catalog.Reader, t scopeTarget) []models.PipelineStep {
 	steps := []models.PipelineStep{}
 	for _, b := range r.Bindings(t.scope) {
 		steps = append(steps, models.PipelineStep{Type: models.PipelineStepScript, Order: b.Order, Script: b})
 	}
-	if t.validations {
+	if hasValidations(t) {
 		for _, v := range r.Validations(t.scope) {
 			steps = append(steps, models.PipelineStep{Type: models.PipelineStepValidation, Order: v.Order, Validation: v})
 		}
@@ -130,7 +102,7 @@ func pipelineTypeRank(t models.PipelineStepType) int {
 // reorderPipeline reads a []PipelineReorderItem from the request body and
 // assigns Order = index * 10 to each referenced step, all in one
 // transaction: if any item is unknown, nothing changes.
-func (h *Handler) reorderPipeline(c *gin.Context, t pipelineTarget) {
+func (h *Handler) reorderPipeline(c *gin.Context, t scopeTarget) {
 	var items []models.PipelineReorderItem
 	if err := c.ShouldBindJSON(&items); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -138,8 +110,8 @@ func (h *Handler) reorderPipeline(c *gin.Context, t pipelineTarget) {
 	}
 
 	if !h.update(c, func(tx *catalog.Tx) error {
-		if !t.exists(tx) {
-			return notFoundErr(t.missing)
+		if err := t.check(tx, ""); err != nil {
+			return err
 		}
 		for i, item := range items {
 			order := i * 10
@@ -155,7 +127,7 @@ func (h *Handler) reorderPipeline(c *gin.Context, t pipelineTarget) {
 				}
 			case models.PipelineStepValidation:
 				v, ok := tx.Validation(item.ID)
-				if !t.validations || !ok || v.Scope() != t.scope {
+				if !hasValidations(t) || !ok || v.Scope() != t.scope {
 					return notFoundErr("validation rule not found: " + item.ID)
 				}
 				v.Order = order

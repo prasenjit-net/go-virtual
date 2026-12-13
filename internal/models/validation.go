@@ -34,6 +34,8 @@ type ValidationInput struct {
 	ConditionTree *ConditionNode    `json:"conditionTree"`
 	OnSuccess     map[string]string `json:"onSuccess,omitempty"`
 	OnFailure     map[string]string `json:"onFailure,omitempty"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ConditionNode is a node in the AND/OR/NOT condition tree.

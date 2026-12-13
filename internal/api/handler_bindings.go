@@ -10,64 +10,26 @@ import (
 
 // Script bindings attach a script to a spec, an operation or a response
 // config. The three sets of endpoints differ only in that target, so they
-// share one implementation over a bindingTarget.
+// share one implementation over a scopeTarget.
 
-// bindingTarget is what a binding endpoint works on.
-type bindingTarget struct {
-	scope   models.Scope
-	missing string // the 404 message when the target does not exist
-}
+const bindingsNoun = "script bindings"
 
-func specBindings(c *gin.Context) bindingTarget {
-	return bindingTarget{models.SpecScope(c.Param("id")), "spec not found"}
-}
-
-func operationBindings(c *gin.Context) bindingTarget {
-	return bindingTarget{models.OperationScope(c.Param("id")), "operation not found"}
-}
-
-func responseBindings(c *gin.Context) bindingTarget {
-	return bindingTarget{models.ResponseScope(c.Param("respId")), "response config not found"}
-}
-
-// check returns a handler error unless the target exists. Adding a binding
-// (forAdd) also requires a target that accepts bindings: a collection
-// response does not.
-func (t bindingTarget) check(r catalog.Reader, forAdd bool) error {
-	id := t.scope.TargetID()
-	switch t.scope.Kind() {
-	case models.ScopeSpec:
-		if _, ok := r.Spec(id); !ok {
-			return notFoundErr(t.missing)
-		}
-	case models.ScopeOperation:
-		if _, ok := r.Operation(id); !ok {
-			return notFoundErr(t.missing)
-		}
-	case models.ScopeResponse:
-		cfg, ok := r.Response(id)
-		if !ok {
-			return notFoundErr(t.missing)
-		}
-		if forAdd && cfg.IsCollectionResponse() {
-			return badRequestErr("response-level script bindings are not supported for a collection response")
-		}
-	}
-	return nil
-}
+func specBindings(c *gin.Context) scopeTarget      { return specTarget(c.Param("id")) }
+func operationBindings(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
+func responseBindings(c *gin.Context) scopeTarget  { return responseTarget(c.Param("respId")) }
 
 // listBindings returns the target's bindings in order.
-func (h *Handler) listBindings(c *gin.Context, t bindingTarget) {
+func (h *Handler) listBindings(c *gin.Context, t scopeTarget) {
 	view := h.cat.View()
-	if err := t.check(view, false); err != nil {
+	if err := t.check(view, ""); err != nil {
 		writeStoreError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, view.Bindings(t.scope))
 }
 
-func (h *Handler) createBinding(c *gin.Context, t bindingTarget) {
-	if err := t.check(h.cat.View(), true); err != nil {
+func (h *Handler) createBinding(c *gin.Context, t scopeTarget) {
+	if err := t.check(h.cat.View(), bindingsNoun); err != nil {
 		writeStoreError(c, err)
 		return
 	}
@@ -97,7 +59,7 @@ func (h *Handler) createBinding(c *gin.Context, t bindingTarget) {
 		Enabled:          input.Enabled,
 	}
 	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, true); err != nil {
+		if err := t.check(tx, bindingsNoun); err != nil {
 			return err
 		}
 		script, ok := tx.Script(input.ScriptID)
@@ -124,7 +86,7 @@ func inScope(r catalog.Reader, scope models.Scope, id string) (*models.ScriptBin
 }
 
 // updateBinding updates binding metadata (outputKey, order, enabled).
-func (h *Handler) updateBinding(c *gin.Context, t bindingTarget) {
+func (h *Handler) updateBinding(c *gin.Context, t scopeTarget) {
 	var input models.ScriptBindingInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -160,7 +122,7 @@ func (h *Handler) updateBinding(c *gin.Context, t bindingTarget) {
 	c.JSON(http.StatusOK, stored)
 }
 
-func (h *Handler) deleteBinding(c *gin.Context, t bindingTarget) {
+func (h *Handler) deleteBinding(c *gin.Context, t scopeTarget) {
 	id := c.Param("bindingId")
 	rev, ok := deleteRev(c)
 	if !ok {
@@ -183,7 +145,7 @@ func (h *Handler) deleteBinding(c *gin.Context, t bindingTarget) {
 
 // reorderBindings sets the Order of the listed bindings in one transaction.
 // IDs that are not bindings of the target are ignored.
-func (h *Handler) reorderBindings(c *gin.Context, t bindingTarget) {
+func (h *Handler) reorderBindings(c *gin.Context, t scopeTarget) {
 	var input []struct {
 		ID    string `json:"id"`
 		Order int    `json:"order"`
@@ -194,7 +156,7 @@ func (h *Handler) reorderBindings(c *gin.Context, t bindingTarget) {
 	}
 
 	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, false); err != nil {
+		if err := t.check(tx, ""); err != nil {
 			return err
 		}
 		for _, item := range input {

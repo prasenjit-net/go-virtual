@@ -416,7 +416,7 @@ Move `internal/api` from `LegacyStore` to `catalog.Catalog`, one handler file pe
 - On 409, show "Changed by someone else. Reload?" and refetch through React Query.
 - Script viewers read `source` from the normal payload.
 
-When this phase is done, delete `LegacyStore` and `internal/storage/interface.go`.
+When this phase is done, nothing in `internal/api` or `cmd/server` uses `LegacyStore` except the archive manager. `LegacyStore` and `internal/storage/interface.go` are deleted in Phase 7, once archives are built from `Snapshot` (see there).
 
 **Tests:**
 - The existing handler tests, moved to `catalogtest`.
@@ -432,6 +432,16 @@ When this phase is done, delete `LegacyStore` and `internal/storage/interface.go
 - Spec and response binding handlers share one implementation (`handler_bindings.go`); the per-scope files are gone.
 - Response clone copies the response's script bindings and collection mappings in the same transaction.
 - Pipeline reorder: an unknown step is a 404 and nothing changes.
+- Every `Reader` list is a non-nil slice, so empty lists are `[]` in JSON, as before.
+
+**Mappings, validations, tags and AI scenarios (PR 9):**
+- The same pattern: reads from `View()`, one `Update` per write, `rev`/`If-Match`/`ETag`, and the shared error mapper. `Handler` no longer holds a `LegacyStore`.
+- Bindings, mappings, validations and the pipeline share one `scopeTarget` (spec, operation or response config, with its 404 message).
+- Tag delete is `tx.Delete(KindTag)`, which moves responses to the default tag and removes the tag from specs' enabled tags in the same transaction. The handwritten `replaceTagWithDefault` and `renameTagUsage` are gone. Renaming stays unsupported in the API; `Tx.RenameTag` is there when the UI wants it.
+- Creating a tag that exists is a 400, as before.
+- AI scenario names are unique ignoring case, checked by the catalog; create and update no longer rebuild the whole list.
+- `--setup` seeds the missing default AI scenarios through the catalog, in one transaction.
+- `GET /_api/system/integrity` returns `{ok, readOnly, problems: [{kind, id, error}]}` from `LoadProblems`.
 
 ---
 
@@ -456,6 +466,7 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 - **Headless bake:** `go-virtual export --out data.zip` and the documented "unzip into `/app/data`" step use the same format. The README's "export `data/`" workflow is unchanged, and `data/` is now a valid archive layout too.
 - Delete the old `internal/archive/reader.go` / `writer.go` path logic, and keep `ArchiveManager` (list, create, delete, download, upload).
 - **Tests:** snapshot → zip → restore round trip on all three backends, with every kind present. An archive with a broken reference is rejected with no changes made.
+- **Then delete `LegacyStore` and `internal/storage/interface.go`.** The archive manager is their last production user. Tests that seed through `catalogtest.NewLegacyStore` (proxy, scripting, collection, collectionresponse, api, archive) move to catalog transactions or small `catalogtest` helpers, and `catalogtest.AddSpec`/`AddOp` take a `*catalog.Catalog`.
 
 ---
 
@@ -488,12 +499,12 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 | 6 | Phase 4 wiring, `LegacyStore`, tests on `catalogtest`, old backends deleted | 3, 4, 5 |
 | 6b | Phase 4 read-path switch (proxy, scripting, collection, collectionresponse, validation on `catalog.Reader`; fixes #10) | 6 |
 | 7–8 | Phase 5 API for specs, operations, responses, scripts and bindings (one PR) | 6b |
-| 9 | Phase 5 API for mappings, validations, tags and AI scenarios; `GET /_api/system/integrity`; removes `LegacyStore` | 7–8 |
+| 9 | Phase 5 API for mappings, validations, tags and AI scenarios; `GET /_api/system/integrity`; `internal/api` off `LegacyStore` | 7–8 |
 | 10 | Phase 5 UI `rev` and 409 handling | 7 |
-| 11 | Phase 7 archives | 6 |
+| 11 | Phase 7 archives; deletes `LegacyStore` and `internal/storage/interface.go` (test helpers move to the catalog) | 9 |
 | 12 | Phase 8 docs and CLAUDE.md | all |
 
-PRs 4 and 5 can be done in parallel after PR 2. PR 11 can run in parallel with 7–10.
+PRs 4 and 5 can be done in parallel after PR 2. PR 11 needs PR 9 (it removes `LegacyStore`) and can run in parallel with PR 10.
 
 ---
 

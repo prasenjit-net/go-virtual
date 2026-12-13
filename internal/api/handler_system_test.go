@@ -486,27 +486,6 @@ func TestTagLifecycleAndSpecTags(t *testing.T) {
 	}
 }
 
-func TestRenameTagUsage(t *testing.T) {
-	op1ID := catalogtest.OpID("spec-1", "GET", "/op-1")
-	handler, store, _ := setupTestHandler(t)
-
-	store.CreateTag(&models.Tag{Name: "old"})
-	store.CreateTag(&models.Tag{Name: "new"}) // references may only name existing tags
-	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "Spec", EnabledTags: []string{"old"}}, &models.Operation{Method: "GET", Path: "/op-1"})
-	store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Tag: "old", StatusCode: 200})
-
-	handler.renameTagUsage("old", "new")
-
-	updatedSpec, _ := store.GetSpec("spec-1")
-	if len(updatedSpec.EnabledTags) != 1 || updatedSpec.EnabledTags[0] != "new" {
-		t.Fatalf("expected enabled tag to be renamed")
-	}
-	updatedCfg, _ := store.GetResponseConfig("resp-1")
-	if updatedCfg.Tag != "new" {
-		t.Fatalf("expected response tag to be renamed")
-	}
-}
-
 func TestCreateTag_InvalidJSON(t *testing.T) {
 	handler, _, r := setupTestHandler(t)
 	r.POST("/tags", handler.CreateTag)

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -495,53 +494,4 @@ func (h *Handler) validateTagList(tags []string) ([]string, error) {
 
 	sort.Strings(result)
 	return result, nil
-}
-
-func validateAIScenarios(scenarios []models.AIScenario) error {
-	seenNames := make(map[string]struct{}, len(scenarios))
-	for i := range scenarios {
-		scenario := scenarios[i]
-		name := strings.TrimSpace(scenario.Name)
-		if name == "" {
-			return fmt.Errorf("scenario %d name is required", i)
-		}
-		key := strings.ToLower(name)
-		if _, exists := seenNames[key]; exists {
-			return fmt.Errorf("scenario name %q already exists", name)
-		}
-		seenNames[key] = struct{}{}
-
-		if scenario.StatusCode < 0 || scenario.StatusCode > 999 {
-			return fmt.Errorf("scenario %q has invalid status code %d", name, scenario.StatusCode)
-		}
-		if scenario.Count < 0 {
-			return fmt.Errorf("scenario %q count must be zero or greater", name)
-		}
-	}
-	return nil
-}
-
-func (h *Handler) replaceTagWithDefault(tag string) {
-	ops, _ := h.store.GetAllOperations()
-	for _, op := range ops {
-		cfgs, _ := h.store.GetResponseConfigsByOperation(op.ID)
-		for _, cfg := range cfgs {
-			if normalizeTag(cfg.Tag) == tag {
-				cfg.Tag = models.DefaultTagName
-				h.store.UpdateResponseConfig(cfg)
-			}
-		}
-	}
-
-	specs, _ := h.store.GetAllSpecs()
-	for _, spec := range specs {
-		updated := make([]string, 0, len(spec.EnabledTags))
-		for _, enabled := range spec.EnabledTags {
-			if normalizeTag(enabled) != tag {
-				updated = append(updated, normalizeTag(enabled))
-			}
-		}
-		spec.EnabledTags = updated
-		h.store.UpdateSpec(spec)
-	}
 }
