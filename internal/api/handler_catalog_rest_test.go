@@ -103,7 +103,10 @@ func TestTagLifecycleThroughCatalog(t *testing.T) {
 	a.expect(a.do("PUT", "/tags/slow", `{"description":"d3"}`, quoted(rev)), http.StatusConflict)
 
 	resp := a.expect(a.do("POST", "/operations/"+opID+"/responses", `{"name":"r","statusCode":200,"tag":"slow"}`, ""), http.StatusCreated)
-	a.expect(a.do("PUT", "/specs/"+specID+"/tags", `{"enabledTags":["slow"]}`, ""), http.StatusOK)
+	a.expect(a.do("PUT", "/specs/"+specID+"/tags", `{"tags":["slow"]}`, ""), http.StatusOK)
+	if s, _ := cat.View().Spec(specID); len(s.EnabledTags) != 1 || s.EnabledTags[0] != "slow" {
+		t.Fatalf("spec enables %v, want [slow]", s.EnabledTags)
+	}
 
 	a.expect(a.do("DELETE", "/tags/slow", "", quoted(rev)), http.StatusConflict)
 	a.expect(a.do("DELETE", "/tags/slow", "", ""), http.StatusOK)
