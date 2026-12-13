@@ -27,9 +27,25 @@ type Spec struct {
 	BackendURI         string     `json:"backendUri"` // Upstream backend URI for proxy recording mode
 	ProxyMode          bool       `json:"proxyMode"`  // Forward requests to backend and record responses
 	ModePolicy         ModePolicy `json:"modePolicy"`
-	CreatedAt          time.Time  `json:"createdAt"`
-	UpdatedAt          time.Time  `json:"updatedAt"`
-	Rev                int64      `json:"rev"`
+	// OrphanedOperations are operations that a re-import removed from the
+	// content while they still had configuration. The configuration keeps
+	// pointing at the orphan's ID until it is reattached or deleted.
+	// Orphans are never routed.
+	OrphanedOperations []OrphanedOperation `json:"orphanedOperations,omitempty"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	UpdatedAt          time.Time           `json:"updatedAt"`
+	Rev                int64               `json:"rev"`
+}
+
+// OrphanedOperation describes an operation that is no longer in its spec's
+// content but still has configuration attached to its ID.
+type OrphanedOperation struct {
+	ID          string    `json:"id"` // the operation ID the configuration still references
+	Method      string    `json:"method"`
+	Path        string    `json:"path"`
+	OperationID string    `json:"operationId,omitempty"` // OpenAPI operationId, for display
+	Summary     string    `json:"summary,omitempty"`
+	OrphanedAt  time.Time `json:"orphanedAt"`
 }
 
 // SpecInput represents input for creating/updating a spec

@@ -56,6 +56,7 @@ ui/                   — React + Vite frontend (TypeScript, Tailwind, Zustand, 
 | `Spec` | `ID`, `Content` (raw YAML/JSON), `BasePath`, `Enabled`, `ModePolicy` | Owns Operations. `ModePolicy` replaces the old `Mode`/`ProxyMode` fields (kept for compat). |
 | `Operation` | `ID`, `SpecID`, `Method`, `Path`, `FullPath` | **Not stored**: derived from spec content by the catalog. Owns ResponseConfigs. |
 | `OperationSettings` | `ID` (= operation ID), `SpecID`, `SignatureConfig` | The stored, editable part of an operation. |
+| `OrphanedOperation` | `ID`, `Method`, `Path` | Listed on `Spec.OrphanedOperations`: an operation removed from the content whose configuration is kept. Configuration may point at it; it is never routed. Content changes that rename or remove operations go through `Tx.ReplaceSpec`. |
 | `ResponseConfig` | `ID`, `OperationID`, `Priority`, `Conditions`, `StatusCode`, `Body`, `Headers` | Lower `Priority` = matched first. Body/headers are Go templates. |
 | `Script` | `ID`, `Name`, `Source`, `Enabled` | The file backend keeps `Source` in a `.star` side file. |
 | `ScriptBinding` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `ScriptID`, `OutputKey`, `Order` | Exactly one of the three target IDs is set. |

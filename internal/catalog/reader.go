@@ -28,6 +28,11 @@ type Reader interface {
 	Operations(specID string) []*models.Operation
 	OperationSettings(id string) (*models.OperationSettings, bool)
 
+	// Orphan returns an orphaned operation (see models.Spec.OrphanedOperations)
+	// and the ID of the spec that lists it. Orphans are not operations: the
+	// methods above never return them.
+	Orphan(id string) (op models.OrphanedOperation, specID string, ok bool)
+
 	Response(id string) (*models.ResponseConfig, bool)
 	Responses(operationID string) []*models.ResponseConfig
 
@@ -101,6 +106,14 @@ func (r reader) Operation(id string) (*models.Operation, bool) { return one(r, r
 
 func (r reader) Operations(specID string) []*models.Operation {
 	return many(r, r.s.operationsOf(specID))
+}
+
+func (r reader) Orphan(id string) (models.OrphanedOperation, string, bool) {
+	o, ok := r.s.orphan(id)
+	if !ok {
+		return models.OrphanedOperation{}, "", false
+	}
+	return *o.op, o.specID, true
 }
 
 func (r reader) OperationSettings(id string) (*models.OperationSettings, bool) {

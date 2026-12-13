@@ -146,6 +146,186 @@ func (tx *Tx) deleteTree(kind models.Kind, id string) {
 	tx.touched[ref{kind, id}] = struct{}{}
 }
 
+// ReplaceSpec stores spec and moves the configuration of each operation ID
+// in moves (key) onto another operation ID of the same spec (value). It is
+// how a spec's content changes when operations are renamed, removed or
+// reattached, which Put refuses while configuration would be left behind.
+//
+// Moved are responses, operation settings, and the script bindings,
+// collection mappings and validation rules scoped to the operation.
+// Response-scoped bindings and mappings follow their response, whose ID does
+// not change. If the target already has operation settings, they are kept
+// and the source's are dropped.
+//
+// Every source must be an operation ID of the spec before the change (a
+// derived operation or an orphan) that it no longer has after it, and every
+// target must be one it has after it. Once the moves are done, no
+// configuration may be left on an operation ID the spec no longer has.
+//
+// spec's revision is checked as in Put. On failure the transaction must be
+// abandoned: return the error from the Update function.
+func (tx *Tx) ReplaceSpec(spec *models.Spec, moves map[string]string) error {
+	tx.checkOpen()
+	if spec == nil {
+		return invalidf("nil spec")
+	}
+	r := ref{models.KindSpec, spec.ID}
+	current := tx.s.spec(spec.ID)
+	if current == nil {
+		return notFound(storage.RecordRef{Kind: models.KindSpec, ID: spec.ID})
+	}
+	if rev := spec.Rev; rev != 0 {
+		if err := tx.checkClientRev(r, current, rev); err != nil {
+			return err
+		}
+	}
+	stored := cloneEntity(spec).(*models.Spec)
+	if err := prepareSpecFields(tx.s, stored); err != nil {
+		return err
+	}
+
+	before := tx.s.attachableIDs(spec.ID)
+	names := make(map[string]string, len(before))
+	for id := range before {
+		names[id] = tx.s.describeOperation(id)
+	}
+	describe := func(id string) string {
+		if n, ok := names[id]; ok {
+			return n
+		}
+		return tx.s.describeOperation(id)
+	}
+
+	stored.SetRevision(tx.baseRev(r) + 1)
+	tx.s.set(stored)
+	tx.touched[r] = struct{}{}
+	after := tx.s.attachableIDs(spec.ID)
+
+	froms := make([]string, 0, len(moves))
+	for from := range moves {
+		froms = append(froms, from)
+	}
+	sort.Strings(froms)
+	for _, from := range froms {
+		to := moves[from]
+		if from == to {
+			continue
+		}
+		if _, ok := before[from]; !ok {
+			return invalidf("spec %s: cannot move configuration from %s: not an operation of the spec", spec.ID, from)
+		}
+		if _, ok := after[from]; ok {
+			return invalidf("spec %s: cannot move configuration from %s: the operation is still in the spec", spec.ID, describe(from))
+		}
+		if _, ok := after[to]; !ok {
+			return invalidf("spec %s: cannot move configuration from %s to %s: not an operation of the spec", spec.ID, describe(from), to)
+		}
+		if err := tx.moveOperationConfig(from, to); err != nil {
+			return err
+		}
+	}
+
+	if err := checkStranded(tx.s, spec.ID, before, after, describe); err != nil {
+		return err
+	}
+	copyInto(spec, stored)
+	return nil
+}
+
+// moveOperationConfig points everything attached to operation from at
+// operation to.
+func (tx *Tx) moveOperationConfig(from, to string) error {
+	for _, id := range sortedIDs(tx.s.entities[models.KindResponse]) {
+		if tx.s.response(id).OperationID != from {
+			continue
+		}
+		moved := clone(tx.s.response(id))
+		moved.OperationID = to
+		moved.Rev = 0
+		if err := tx.Put(moved); err != nil {
+			return err
+		}
+	}
+	for _, id := range sortedIDs(tx.s.entities[models.KindScriptBinding]) {
+		b := tx.s.get(models.KindScriptBinding, id).(*models.ScriptBinding)
+		if b.OperationID != from {
+			continue
+		}
+		moved := clone(b)
+		moved.OperationID = to
+		moved.Rev = 0
+		if err := tx.Put(moved); err != nil {
+			return err
+		}
+	}
+	for _, id := range sortedIDs(tx.s.entities[models.KindCollectionMapping]) {
+		m := tx.s.get(models.KindCollectionMapping, id).(*models.CollectionMapping)
+		if m.OperationID != from {
+			continue
+		}
+		moved := clone(m)
+		moved.OperationID = to
+		moved.Rev = 0
+		if err := tx.Put(moved); err != nil {
+			return err
+		}
+	}
+	for _, id := range sortedIDs(tx.s.entities[models.KindValidationRule]) {
+		v := tx.s.get(models.KindValidationRule, id).(*models.ValidationRule)
+		if v.OperationID != from {
+			continue
+		}
+		moved := clone(v)
+		moved.OperationID = to
+		moved.Rev = 0
+		if err := tx.Put(moved); err != nil {
+			return err
+		}
+	}
+	if set := tx.s.settings(from); set != nil {
+		if tx.s.settings(to) == nil {
+			moved := clone(set)
+			moved.ID = to
+			moved.Rev = 0
+			if err := tx.Insert(moved); err != nil {
+				return err
+			}
+		}
+		tx.s.remove(models.KindOperationSettings, from)
+		tx.touched[ref{models.KindOperationSettings, from}] = struct{}{}
+	}
+	return nil
+}
+
+// DeleteOperationConfig deletes everything attached to an operation ID:
+// its responses (with their script bindings and collection mappings), its
+// operation settings, and the script bindings, collection mappings and
+// validation rules scoped to it. The operation itself is derived from spec
+// content, or listed as an orphan on the spec, and is not changed. It fails
+// with ErrNotFound unless the ID is an operation or an orphan.
+func (tx *Tx) DeleteOperationConfig(opID string) error {
+	tx.checkOpen()
+	if _, ok := tx.s.attachableSpec(opID); !ok {
+		return notFound(storage.RecordRef{Kind: models.KindOperationSettings, ID: opID})
+	}
+	for _, id := range sortedIDs(tx.s.entities[models.KindResponse]) {
+		if r := tx.s.response(id); r != nil && r.OperationID == opID {
+			tx.deleteTree(models.KindResponse, id)
+		}
+	}
+	for _, kind := range []models.Kind{models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule} {
+		for _, id := range sortedIDs(tx.s.entities[kind]) {
+			if e := tx.s.get(kind, id); e != nil && scopeOf(e).OperationID == opID {
+				tx.deleteTree(kind, id)
+			}
+		}
+	}
+	if tx.s.settings(opID) != nil {
+		tx.deleteTree(models.KindOperationSettings, opID)
+	}
+	return nil
+}
+
 // RenameTag renames a tag and updates every response and spec that refers to
 // it, in the same transaction.
 func (tx *Tx) RenameTag(oldName, newName string) error {
