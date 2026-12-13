@@ -319,3 +319,32 @@ func TestReadOnlyCatalogRejectsWrites(t *testing.T) {
 	a.expect(a.do("POST", "/scripts", `{"name":"s","enabled":true}`, ""), http.StatusForbidden)
 	a.expect(a.do("GET", "/scripts", "", ""), http.StatusOK)
 }
+
+// Empty lists are [] in JSON, never null: the UI maps over them.
+func TestEmptyListsAreArrays(t *testing.T) {
+	a := newAPIClient(t, catalogtest.NewCatalog(t))
+	specID, _ := createRevSpec(t, a)
+	opID := catalogtest.OpID(specID, "GET", "/items")
+	resp := a.expect(a.do("POST", "/operations/"+opID+"/responses", `{"name":"r","statusCode":200}`, ""), http.StatusCreated)
+	respID := resp["id"].(string)
+	a.expect(a.do("DELETE", "/responses/"+respID, "", ""), http.StatusOK)
+	resp = a.expect(a.do("POST", "/operations/"+opID+"/responses", `{"name":"r","statusCode":200}`, ""), http.StatusCreated)
+	respID = resp["id"].(string)
+
+	for _, path := range []string{
+		"/specs/" + specID + "/scripts",
+		"/specs/" + specID + "/mappings",
+		"/specs/" + specID + "/validations",
+		"/operations/" + opID + "/scripts",
+		"/operations/" + opID + "/mappings",
+		"/operations/" + opID + "/validations",
+		"/operations/" + opID + "/responses/" + respID + "/scripts",
+		"/operations/" + opID + "/responses/" + respID + "/mappings",
+		"/scripts",
+	} {
+		w := a.do("GET", path, "", "")
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+			t.Errorf("GET %s = %d %s, want 200 []", path, w.Code, w.Body.String())
+		}
+	}
+}
