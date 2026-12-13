@@ -155,6 +155,9 @@ Session stores: `memory` (default), `redis`.
 |---|---|---|
 | GET/POST | `/specs` | list / create spec |
 | GET/PUT/DELETE | `/specs/:id` | get / update / delete spec |
+| POST | `/specs/:id/reimport/preview`, `/specs/:id/reimport` | plan / apply a content change (configuration kept, renames moved, removed ops orphaned) |
+| GET/DELETE | `/specs/:id/orphans/:orphanId` | view / delete an orphaned operation and its configuration |
+| POST | `/specs/:id/orphans/:orphanId/reattach` | move an orphan's configuration to an operation |
 | GET | `/specs/:id/operations` | list operations for spec |
 | GET | `/operations/:id` | get operation |
 | GET | `/operations/:id/responses` | list response configs |

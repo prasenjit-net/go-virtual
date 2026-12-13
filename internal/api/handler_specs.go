@@ -12,6 +12,10 @@ import (
 )
 
 func specResponse(spec *models.Spec, operationCount int) map[string]any {
+	orphans := spec.OrphanedOperations
+	if orphans == nil {
+		orphans = []models.OrphanedOperation{}
+	}
 	return map[string]any{
 		"id":                 spec.ID,
 		"name":               spec.Name,
@@ -31,6 +35,7 @@ func specResponse(spec *models.Spec, operationCount int) map[string]any {
 		"createdAt":          spec.CreatedAt,
 		"updatedAt":          spec.UpdatedAt,
 		"operationCount":     operationCount,
+		"orphanedOperations": orphans,
 		"rev":                spec.Rev,
 	}
 }

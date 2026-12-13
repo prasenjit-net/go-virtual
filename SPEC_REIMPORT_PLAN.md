@@ -384,6 +384,19 @@ All tests run with `-tags unit` unless noted.
 
 ---
 
+## As built
+
+**R1 (#79).** As designed. `Tx.ReplaceSpec` refuses a move whose source the spec still has, so configuration cannot be merged from one live operation into another. That isn't needed for re-import.
+
+**R2 (#80).** `KindRestored` was added for an orphan matched by pass 1. Manual renames run right after pass 1, so they win over the automatic passes. An ambiguity group that a later pass partly resolves is still reported if at least one old and one new member are left.
+
+**R3.**
+- Apply does not refuse a plan with ambiguity: ambiguous operations are applied as removed plus added, and the plan hash ensures that is what the user reviewed. The UI (R4) asks the user to resolve or confirm.
+- `planHash` is optional on apply, for scripted use. When it is given, the server recomputes the plan inside the transaction and answers `409` with `kind: "plan"` and a fresh `preview` if it differs. The hash covers the plan, the attached counts and the title/version info.
+- `GET /specs/:id/orphans/:orphanId` returns an orphan with its configuration, for "View configs". Configuration on an orphan is otherwise read-only: operation-scoped endpoints answer 404 for orphan IDs, while `GET/PUT /responses/:id` still work.
+- Reattach and orphan delete take the spec's `rev`.
+- `updateInfo` compares the stored name and description with the old document's, as planned; the version always follows the document.
+
 ## Pull request breakdown
 
 Stacked, each on the one before, like the storage work.
