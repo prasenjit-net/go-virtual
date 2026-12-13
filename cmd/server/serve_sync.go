@@ -12,31 +12,24 @@ import (
 
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/logging"
-	"github.com/prasenjit/go-virtual/internal/proxy"
 	gvsync "github.com/prasenjit/go-virtual/internal/sync"
 	gvstore "github.com/prasenjit/go-virtual/internal/store"
 )
-
-// routeCollections are the logical collection names (without prefix) whose
-// mutations require a route-table reload.
-var routeCollections = []string{"specs", "operations"}
 
 // storeCollections are the logical collection names whose mutations must be
 // propagated to the MongoGlobalStore in-memory cache.
 var storeCollections = []string{"global_store"}
 
-// startMongoSync starts the cross-instance synchronisation subsystem for
-// MongoDB deployments.  It selects the appropriate watcher strategy (change
-// streams or polling) based on cfg.Sync.Mode, wires it to the proxy engine's
-// route-reload channel and to the MongoGlobalStore cache, then launches
-// everything in background goroutines that stop when ctx is cancelled.
+// startMongoSync keeps the MongoGlobalStore cache in step with other
+// instances. It selects the watcher strategy (change streams or polling)
+// from cfg.Sync.Mode and runs it in the background until ctx is cancelled.
+// Config (specs, responses and so on) is synchronised by the catalog itself.
 //
-// A nil globalStore (or a globalStore that is not a *gvstore.MongoGlobalStore)
-// disables store-entry synchronisation; route synchronisation still proceeds.
+// A nil globalStore (or one that is not a *gvstore.MongoGlobalStore) leaves
+// nothing to synchronise.
 func startMongoSync(
 	ctx context.Context,
 	mongoCfg config.MongoConfig,
-	engine *proxy.Engine,
 	globalStore gvstore.GlobalStoreBackend,
 ) {
 	logger := logging.Logger("sync")
@@ -51,6 +44,11 @@ func startMongoSync(
 		return
 	}
 
+	mongoGS, _ := globalStore.(*gvstore.MongoGlobalStore)
+	if mongoGS == nil {
+		return
+	}
+
 	// Open a dedicated MongoDB connection for the watcher (change streams
 	// use a long-lived cursor that should not share the storage connection).
 	db, err := openWatcherDB(mongoCfg)
@@ -62,16 +60,8 @@ func startMongoSync(
 		return
 	}
 
-	// Route-change notification channel. Buffered so the watcher goroutine
-	// never blocks on a slow reload.
-	routeNotifyCh := make(chan struct{}, 16)
-	engine.StartRouteSync(ctx, routeNotifyCh)
-
-	// Build the handler that converts ChangeEvents into local actions.
-	mongoGS, _ := globalStore.(*gvstore.MongoGlobalStore)
-	handler := buildChangeHandler(routeNotifyCh, mongoGS)
-
-	allCollections := append(routeCollections, storeCollections...)
+	handler := buildChangeHandler(mongoGS)
+	allCollections := storeCollections
 
 	switch mode {
 	case config.MongoSyncModeChangeStream:
@@ -118,26 +108,12 @@ func startMongoSync(
 	)
 }
 
-// buildChangeHandler returns a gvsync.Handler that routes events to the
-// appropriate local subsystem.
-func buildChangeHandler(
-	routeNotifyCh chan<- struct{},
-	mongoGS *gvstore.MongoGlobalStore,
-) gvsync.Handler {
+// buildChangeHandler returns a gvsync.Handler that applies global-store
+// events to the local cache.
+func buildChangeHandler(mongoGS *gvstore.MongoGlobalStore) gvsync.Handler {
 	return func(evt gvsync.ChangeEvent) {
-		switch evt.Collection {
-		case "specs", "operations":
-			// Non-blocking send; the debounce loop in the engine will batch
-			// rapid bursts into a single reload.
-			select {
-			case routeNotifyCh <- struct{}{}:
-			default:
-			}
-
-		case "global_store":
-			if mongoGS != nil {
-				mongoGS.ApplyChangeEvent(string(evt.Operation), evt.DocumentID)
-			}
+		if evt.Collection == "global_store" && mongoGS != nil {
+			mongoGS.ApplyChangeEvent(string(evt.Operation), evt.DocumentID)
 		}
 	}
 }

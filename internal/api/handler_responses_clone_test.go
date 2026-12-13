@@ -7,16 +7,21 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
 func TestCloneResponseConfig_Success(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	r.POST("/responses/:id/clone", handler.CloneResponseConfig)
 
+	if err := store.CreateTag(&models.Tag{Name: "blue"}); err != nil {
+		t.Fatalf("CreateTag: %v", err)
+	}
 	source := &models.ResponseConfig{
 		ID:          "resp-1",
-		OperationID: "op-1",
+		OperationID: op1ID,
 		Name:        "Recorded response",
 		Description: "captured from proxy",
 		Tag:         "blue",
@@ -69,7 +74,7 @@ func TestCloneResponseConfig_Success(t *testing.T) {
 		t.Fatalf("expected headers/body to be copied, got %#v", clone)
 	}
 
-	configs, err := store.GetResponseConfigsByOperation("op-1")
+	configs, err := store.GetResponseConfigsByOperation(op1ID)
 	if err != nil {
 		t.Fatalf("GetResponseConfigsByOperation: %v", err)
 	}
@@ -94,9 +99,10 @@ func TestCloneResponseConfig_NotFound(t *testing.T) {
 
 func TestCloneResponseConfig_MissingName(t *testing.T) {
 	handler, store, r := setupTestHandler(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 	r.POST("/responses/:id/clone", handler.CloneResponseConfig)
 
-	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Name: "Source", StatusCode: 200}); err != nil {
+	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Name: "Source", StatusCode: 200}); err != nil {
 		t.Fatalf("CreateResponseConfig: %v", err)
 	}
 

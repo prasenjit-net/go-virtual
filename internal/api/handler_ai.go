@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/ai"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/parser"
@@ -25,8 +26,8 @@ func (h *Handler) GetAIStatus(c *gin.Context) {
 func (h *Handler) GenerateAIResponse(c *gin.Context) {
 	opID := c.Param("id")
 
-	op, err := h.store.GetOperation(opID)
-	if err != nil {
+	op, ok := h.cat.View().Operation(opID)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
 		return
 	}
@@ -85,10 +86,6 @@ func (h *Handler) GenerateAIResponse(c *gin.Context) {
 	if cfg.Tag == "" {
 		cfg.Tag = models.DefaultTagName
 	}
-	if err := h.ensureTagExists(cfg.Tag); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
 	if cfg.StatusCode == 0 {
 		cfg.StatusCode = 200
 	}
@@ -99,11 +96,12 @@ func (h *Handler) GenerateAIResponse(c *gin.Context) {
 		cfg.Conditions = make([]models.Condition, 0)
 	}
 
-	if err := h.store.CreateResponseConfig(cfg); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	// The catalog checks that the operation and the tag exist.
+	if !h.update(c, func(tx *catalog.Tx) error { return tx.Insert(cfg) }) {
 		return
 	}
 
+	setETag(c, cfg.Rev)
 	c.JSON(http.StatusCreated, cfg)
 }
 
@@ -133,7 +131,7 @@ func (h *Handler) GenerateAIScript(c *gin.Context) {
 
 	// Enrich context if an operation is specified.
 	if req.OperationID != "" {
-		if op, err := h.store.GetOperation(req.OperationID); err == nil {
+		if op, ok := h.cat.View().Operation(req.OperationID); ok {
 			sctx.OperationMethod = op.Method
 			sctx.OperationPath = op.Path
 			sctx.OperationSummary = op.Summary
@@ -167,8 +165,8 @@ func (h *Handler) aiModeConfigurationError() error {
 
 // operation's path+method. Returns nil (non-fatal) on any error.
 func extractSpecResponses(h *Handler, op *models.Operation) []ai.SpecResponseDef {
-	spec, err := h.store.GetSpec(op.SpecID)
-	if err != nil || spec.Content == "" {
+	spec, ok := h.cat.View().Spec(op.SpecID)
+	if !ok || spec.Content == "" {
 		return nil
 	}
 
@@ -200,8 +198,8 @@ func extractSpecResponses(h *Handler, op *models.Operation) []ai.SpecResponseDef
 // extractOperationInputs retrieves path params, query params, and request body
 // field definitions from the spec. Returns nil (non-fatal) on any error.
 func extractOperationInputs(h *Handler, op *models.Operation) *ai.OperationInputs {
-	spec, err := h.store.GetSpec(op.SpecID)
-	if err != nil || spec.Content == "" {
+	spec, ok := h.cat.View().Spec(op.SpecID)
+	if !ok || spec.Content == "" {
 		return nil
 	}
 

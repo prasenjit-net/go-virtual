@@ -53,6 +53,8 @@ type SpecUpdate struct {
 	BackendURI         *string     `json:"backendUri,omitempty"`
 	ProxyMode          *bool       `json:"proxyMode,omitempty"`
 	ModePolicy         *ModePolicy `json:"modePolicy,omitempty"`
+	// Rev is the revision the update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 func NormalizeSpecMode(mode string) string {

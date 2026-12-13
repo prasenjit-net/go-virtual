@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/condition"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/version"
@@ -26,6 +27,21 @@ func (h *Handler) HealthCheck(c *gin.Context) {
 func (h *Handler) Version(c *gin.Context) {
 	info := version.Get()
 	c.JSON(http.StatusOK, info)
+}
+
+// GetIntegrity reports the stored records that could not be loaded when the
+// server started (with storage.allowInvalidOnLoad), and whether the
+// configuration is read-only. Records listed here are not served.
+func (h *Handler) GetIntegrity(c *gin.Context) {
+	problems := []gin.H{}
+	for _, p := range h.cat.LoadProblems() {
+		problems = append(problems, gin.H{"kind": p.Ref.Kind, "id": p.Ref.ID, "error": p.Error})
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ok":       len(problems) == 0,
+		"problems": problems,
+		"readOnly": h.cat.ReadOnly(),
+	})
 }
 
 // GetBranding returns the UI branding configuration (app title, subtitle).
@@ -111,8 +127,8 @@ func (h *Handler) StreamGlobalStats(c *gin.Context) {
 func (h *Handler) GetSpecStats(c *gin.Context) {
 	id := c.Param("id")
 
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
+	spec, ok := h.cat.View().Spec(id)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
@@ -141,9 +157,15 @@ func (h *Handler) ResetStats(c *gin.Context) {
 }
 
 func (h *Handler) globalStatsSnapshot() *models.GlobalStats {
-	specs, _ := h.store.GetEnabledSpecs()
-	ops, _ := h.store.GetAllOperations()
-	return h.statsCollector.GetGlobalStats(len(specs), len(ops))
+	view := h.cat.View()
+	enabled, ops := 0, 0
+	for _, spec := range view.Specs() {
+		if spec.Enabled {
+			enabled++
+		}
+		ops += len(view.Operations(spec.ID))
+	}
+	return h.statsCollector.GetGlobalStats(enabled, ops)
 }
 
 // ── Tracing ───────────────────────────────────────────────────────────────────
@@ -197,13 +219,7 @@ func (h *Handler) ClearTraces(c *gin.Context) {
 
 // ListTags returns all tags
 func (h *Handler) ListTags(c *gin.Context) {
-	tags, err := h.store.ListTags()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, tags)
+	c.JSON(http.StatusOK, h.cat.View().Tags())
 }
 
 // CreateTag creates a new tag
@@ -224,27 +240,31 @@ func (h *Handler) CreateTag(c *gin.Context) {
 		return
 	}
 
-	input.CreatedAt = time.Now()
-	input.UpdatedAt = time.Now()
-
-	if err := h.store.CreateTag(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	now := time.Now()
+	input.CreatedAt = now
+	input.UpdatedAt = now
+	input.Rev = 0
+	if !h.update(c, func(tx *catalog.Tx) error {
+		if _, exists := tx.Tag(input.Name); exists {
+			return badRequestErr("tag " + input.Name + " already exists")
+		}
+		return tx.Insert(&input)
+	}) {
 		return
 	}
 
+	setETag(c, input.Rev)
 	c.JSON(http.StatusCreated, input)
 }
 
 // UpdateTag updates a tag (description only; name changes are not supported)
 func (h *Handler) UpdateTag(c *gin.Context) {
-	oldName := normalizeTag(c.Param("name"))
-	if oldName == "" {
+	name := normalizeTag(c.Param("name"))
+	if name == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "tag name is required"})
 		return
 	}
-
-	existing, err := h.store.GetTag(oldName)
-	if err != nil {
+	if _, ok := h.cat.View().Tag(name); !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "tag not found"})
 		return
 	}
@@ -254,29 +274,39 @@ func (h *Handler) UpdateTag(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	newName := normalizeTag(input.Name)
-	if newName != "" && newName != oldName {
+	if newName := normalizeTag(input.Name); newName != "" && newName != name {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "tag name cannot be changed"})
 		return
 	}
-
-	updated := &models.Tag{
-		Name:        oldName,
-		Description: input.Description,
-		CreatedAt:   existing.CreatedAt,
-		UpdatedAt:   time.Now(),
-	}
-
-	if err := h.store.UpdateTag(oldName, updated); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	rev, ok := clientRev(c, input.Rev)
+	if !ok {
 		return
 	}
 
-	c.JSON(http.StatusOK, updated)
+	var stored *models.Tag
+	if !h.update(c, func(tx *catalog.Tx) error {
+		tag, found := tx.Tag(name)
+		if !found {
+			return notFoundErr("tag not found")
+		}
+		tag.Description = input.Description
+		tag.UpdatedAt = time.Now()
+		tag.Rev = rev
+		if err := tx.Put(tag); err != nil {
+			return err
+		}
+		stored = tag
+		return nil
+	}) {
+		return
+	}
+
+	setETag(c, stored.Rev)
+	c.JSON(http.StatusOK, stored)
 }
 
-// DeleteTag deletes a tag and reassigns responses to default
+// DeleteTag deletes a tag. In the same transaction, responses using it move
+// to the default tag and it is removed from every spec's enabled tags.
 func (h *Handler) DeleteTag(c *gin.Context) {
 	name := normalizeTag(c.Param("name"))
 	if name == "" {
@@ -287,43 +317,24 @@ func (h *Handler) DeleteTag(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "default tag cannot be deleted"})
 		return
 	}
-
-	if err := h.store.DeleteTag(name); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "tag not found"})
+	rev, ok := deleteRev(c)
+	if !ok {
 		return
 	}
 
-	h.replaceTagWithDefault(name)
+	if !h.update(c, func(tx *catalog.Tx) error {
+		if _, found := tx.Tag(name); !found {
+			return notFoundErr("tag not found")
+		}
+		if err := tx.CheckRev(models.KindTag, name, rev); err != nil {
+			return err
+		}
+		return tx.Delete(models.KindTag, name)
+	}) {
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "tag deleted"})
-}
-
-// renameTagUsage renames all references to oldName with newName across specs
-// and response configs. It is a helper available for internal use and tests.
-func (h *Handler) renameTagUsage(oldName, newName string) {
-	specs, _ := h.store.GetAllSpecs()
-	for _, spec := range specs {
-		changed := false
-		for i, t := range spec.EnabledTags {
-			if t == oldName {
-				spec.EnabledTags[i] = newName
-				changed = true
-			}
-		}
-		if changed {
-			_ = h.store.UpdateSpec(spec)
-		}
-	}
-	ops, _ := h.store.GetAllOperations()
-	for _, op := range ops {
-		cfgs, _ := h.store.GetResponseConfigsByOperation(op.ID)
-		for _, cfg := range cfgs {
-			if cfg.Tag == oldName {
-				cfg.Tag = newName
-				_ = h.store.UpdateResponseConfig(cfg)
-			}
-		}
-	}
 }
 
 // ListRegexPatterns returns the named regex pattern catalogue for use with the regex condition operator.

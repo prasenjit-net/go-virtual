@@ -302,6 +302,9 @@ export default function ScriptEditor() {
         }
     }
 
+    // The rev of the script when the form was filled; the save is based on it.
+    const [baseRev, setBaseRev] = useState<number | undefined>(undefined)
+
     // Load existing script for edit mode
     const { isLoading: isLoadingScript } = useQuery<Script>({
         queryKey: ['script', scriptId],
@@ -315,6 +318,7 @@ export default function ScriptEditor() {
                 setTimeout(data.timeout)
                 timeoutRef.current = data.timeout
                 setEnabled(data.enabled)
+                setBaseRev(data.rev)
                 if (data.source !== undefined) {
                     setSource(data.source || '')
                     sourceRef.current = data.source || ''
@@ -330,7 +334,7 @@ export default function ScriptEditor() {
         mutationFn: (payload: { name: string; description: string; source: string; timeout: number; enabled: boolean }) =>
             isNew
                 ? scriptsApi.create(payload)
-                : scriptsApi.update(scriptId!, payload),
+                : scriptsApi.update(scriptId!, payload, baseRev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['scripts'] })
             if (!isNew) {

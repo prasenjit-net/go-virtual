@@ -464,9 +464,9 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                     order: b.order,
                     enabled: !b.enabled,
                 }
-                if (scope === 'spec') await specScriptBindingsApi.update(scopeId, b.id, payload)
-                else if (scope === 'operation') await scriptBindingsApi.update(scopeId, b.id, payload)
-                else await responseScriptBindingsApi.update(operationId!, scopeId, b.id, payload)
+                if (scope === 'spec') await specScriptBindingsApi.update(scopeId, b.id, payload, b.rev)
+                else if (scope === 'operation') await scriptBindingsApi.update(scopeId, b.id, payload, b.rev)
+                else await responseScriptBindingsApi.update(operationId!, scopeId, b.id, payload, b.rev)
             } else if (step.type === 'validation' && step.validation) {
                 const r = step.validation
                 await validationRulesApi.update(r.id, {
@@ -476,7 +476,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                     conditionTree: r.conditionTree,
                     onSuccess: r.onSuccess,
                     onFailure: r.onFailure,
-                })
+                }, r.rev)
             } else if (step.type === 'collection' && step.collection) {
                 const m = step.collection
                 await collectionMappingsApi.update(m.id, {
@@ -488,7 +488,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                     outputKey: m.outputKey,
                     order: m.order,
                     enabled: !m.enabled,
-                })
+                }, m.rev)
             }
         },
         onSuccess: invalidate,
@@ -499,12 +499,12 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         mutationFn: (step: PipelineStep) => {
             if (step.type === 'script' && step.script) {
                 const b = step.script
-                if (scope === 'spec') return specScriptBindingsApi.delete(scopeId, b.id)
-                if (scope === 'operation') return scriptBindingsApi.delete(scopeId, b.id)
-                return responseScriptBindingsApi.delete(operationId!, scopeId, b.id)
+                if (scope === 'spec') return specScriptBindingsApi.delete(scopeId, b.id, b.rev)
+                if (scope === 'operation') return scriptBindingsApi.delete(scopeId, b.id, b.rev)
+                return responseScriptBindingsApi.delete(operationId!, scopeId, b.id, b.rev)
             }
-            if (step.type === 'validation' && step.validation) return validationRulesApi.delete(step.validation.id)
-            if (step.type === 'collection' && step.collection) return collectionMappingsApi.delete(step.collection.id)
+            if (step.type === 'validation' && step.validation) return validationRulesApi.delete(step.validation.id, step.validation.rev)
+            if (step.type === 'collection' && step.collection) return collectionMappingsApi.delete(step.collection.id, step.collection.rev)
             return Promise.resolve()
         },
         onSuccess: invalidate,
@@ -560,7 +560,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                 conditionTree: valForm.conditionTree,
                 onSuccess: valForm.onSuccess,
                 onFailure: valForm.onFailure,
-            })
+            }, editingStep.validation.rev)
         },
         onSuccess: () => {
             invalidate()
@@ -591,7 +591,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
     const editCollMutation = useMutation<void, Error>({
         mutationFn: async () => {
             if (!editingStep?.collection) return
-            await collectionMappingsApi.update(editingStep.collection.id, collForm)
+            await collectionMappingsApi.update(editingStep.collection.id, collForm, editingStep.collection.rev)
         },
         onSuccess: () => {
             invalidate()

@@ -471,7 +471,7 @@ export default function ResponseConfigIDE({
     })
 
     const updateMutation = useMutation({
-        mutationFn: (data: ResponseConfigInput) => responsesApi.update(config!.id, data),
+        mutationFn: (data: ResponseConfigInput) => responsesApi.update(config!.id, data, config!.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['responses', operationId] })
             setIsDirty(false)

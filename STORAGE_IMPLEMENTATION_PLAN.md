@@ -320,10 +320,10 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 
 ```
 { _id: "<kind>/<id>", kind: "<kind>", rev: <int64>, data: { …model as BSON… } }
-{ _id: "meta", schemaVersion: 1, createdAt: … }
+{ _id: "meta", kind: "_meta", schemaVersion: 1, createdAt: … }
 ```
 
-- JSON → BSON via `bson.UnmarshalExtJSON(record.Data, false, &doc)`. `Load` does the reverse with `bson.MarshalExtJSON`, in relaxed mode so numbers and dates come back as written. Write a round-trip test on every model to make sure nothing changes type, for example `int` and `float64` inside `map[string]any`.
+- JSON → BSON with an exact converter (`internal/storage/bsonjson.go`), not `bson.UnmarshalExtJSON`: extended JSON would turn user values such as `{"$oid": …}` into BSON types. A record is stored as a sub-document only when converting back gives the same bytes. Otherwise `data` holds the JSON text. Examples are a number written `1.0`, a key starting with `$` or containing `.`, or a duplicate key. Both forms load the same way. Round-trip tests cover every model.
 - **Old-data guard:** if any of the old collections (`<prefix>specs`, `<prefix>responses` and so on) exist and `meta` does not, refuse to start.
 
 **Commit:**
@@ -333,11 +333,12 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
   - Delete → `DeleteOne({_id, rev})`. Zero deleted is `ErrConflict`.
 - **Standalone:** the same operations, ordered, outside a transaction. A failure midway returns an error saying which mutations were applied. This limitation is documented.
 
-**Watch:** reuse `internal/sync`.
-- Point `MongoChangeWatcher` / `PollingWatcher` at the single `config` collection.
-- Change stream with `fullDocument: updateLookup`. Polling: the fingerprint diff gives the changed IDs, and those documents are then fetched.
-- Convert to `storage.Change`.
-- `startMongoSync` in `cmd/server/serve_sync.go` keeps its global-store watch unchanged and swaps the route collections for the catalog's `Watch`.
+**Watch:** built into the backend, not taken from `internal/sync`. The polling watcher there fingerprints `data` as a string, so it cannot see changes inside a sub-document.
+- Change stream with `fullDocument: updateLookup`, starting at the cluster time captured just before `Load`, so nothing committed between `Load` and `Watch` is lost. If the stream breaks, a refresh scan runs first and a new stream starts from that scan's time.
+- Polling scans `{_id, rev}`, then fetches only the documents that changed.
+- The backend tracks the revisions it has loaded, committed or reported. It drops echoes of its own commits and replays of what `Load` already returned.
+- `auto` falls back to polling on a standalone server. `off` returns `ErrWatchUnsupported`.
+- `startMongoSync` in `cmd/server/serve_sync.go` keeps its global-store watch on `internal/sync` and replaces the route-collection watch with `catalog.Run`.
 
 **Indexes:** `go-virtual init` creates one index, on `kind`. Delete the old `EnsureIndexes` list. The server does not need the index to work, because `Load` does a full scan either way.
 
@@ -347,6 +348,7 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 - Watch delivers puts and deletes.
 - BSON round trip for every model.
 - Old-collection detection.
+- Two catalogs on one database stay in sync, including when both start at once on an empty database. `catalog.Open` reloads and retries when seeding the defaults conflicts with another instance.
 
 ---
 
@@ -354,21 +356,23 @@ Corrupt files are reported to the catalog's `LoadReport`, never silently skipped
 
 **Wiring (`cmd/server/serve.go`):** build `storage.Backend` from `storage.type`, then `catalog.Open(backend, opts)`. In headless mode, open the catalog read-only and use a read-only file backend: no lock, no journal replay, no `meta.json` creation.
 
-**Temporary adapter (`internal/catalog/legacy.go`):** `LegacyStore` implements today's `storage.Storage` on top of the catalog. Reads come from `View()`, and each write method becomes a one-line `Update`. Its cascade methods become no-ops, because the catalog already cascades. This keeps `internal/api`, `internal/archive` and the 136 `NewMemoryStorage()` call sites in tests compiling while consumers move over.
+**Temporary adapter (`internal/catalog/legacy.go`):** `LegacyStore` implements today's `storage.Storage` on top of the catalog. Reads come from `View()`, and each write method becomes a one-line `Update`. Its cascade methods (`DeleteResponsesByOperation`, `DeleteScriptBindingsByScript`, …) still delete exactly what they name, so callers that rely on them keep working; deleting a parent through the catalog already cascades on its own. Operations are derived from spec content, so `CreateOperation`/`UpdateOperation` only accept operations the spec defines and store their signature settings as `OperationSettings`. This keeps `internal/api`, `internal/archive` and the 136 `NewMemoryStorage()` call sites in tests compiling while consumers move over.
 
 - Swap `storage.NewMemoryStorage()` in tests for `catalogtest.NewLegacyStore(t)`.
 - **Delete the old memory, file and mongo backends in this phase.** There is no data to keep, so nothing needs them.
 
-**Read-path consumers switch to `catalog.Reader`:**
+MongoDB route sync through the old change streams is gone; only the global store still uses `internal/sync`. `cmd/server` runs `Catalog.Run` so changes from other instances are applied.
+
+**Read-path consumers switch to `catalog.Reader` (PR 6b):**
 
 | Package | Change |
 |---|---|
-| `internal/proxy` engine | Take `View()` once per request in `ServeHTTP` and pass it down. Rebuild routes from `OnChange` instead of `routeSyncLoop` and `ReloadRoutes` calls from handlers. Store an immutable spec pointer in `route`. `recordUnmatchedTrace` reads `View().Specs()`, which fixes #10. Use the catalog's stable pipeline order (order, step type, ID). |
-| `internal/proxy` recorder | Writes through `Update` (`Put` response). |
-| `internal/scripting` engine | `GetScript` and binding lists come from `Reader`. Remove its own storage lookups. |
-| `internal/collection` executor | `Mappings(scope)` from `Reader`. |
-| `internal/collectionresponse` service | `Spec` from `Reader`, and the spec response definitions from the catalog's derived data where possible. |
-| `internal/validation` runner | `Validations(scope)`. |
+| `internal/proxy` engine | `NewEngine` takes the `*catalog.Catalog`. Take `View()` once per request in `ServeHTTP` and pass it down. The engine rebuilds its routing table in an `OnChange` listener when a change touches a spec; listeners run before `Update` returns, so a write is served by the next request. `routeSyncLoop`, `StartRouteSync`, `ReloadRoutes` and the handlers' calls to it are gone. A matched route entry is resolved again against the request's view (`resolveRoute`), so the spec and operation (with its settings) always come from the same view as everything else. `recordUnmatchedTrace` reads `View().Specs()`, which fixes #10. Pipeline order is (order, step type, ID). |
+| `internal/proxy` recorder | Looks up and writes in one `Update`, so concurrent saves for one signature cannot duplicate; the per-signature locks are gone. Skips read-only catalogs and missing operations. |
+| `internal/scripting` engine | No store. `RunOneBinding` and `RunBindings(scope)` take a `Source` (`Script`, `Bindings`), which `catalog.Reader` implements; the three per-scope copies of the binding loop are one. |
+| `internal/collection` executor | No store. `Run(src, scope)` replaces `Run`/`RunForSpec`/`RunForOperation`; equal orders keep the catalog's ID order. |
+| `internal/collectionresponse` service | No store. `TryMatch`, `ValidateAgainstOperation` and `ResolveTemplateFor` take the spec content; the engine passes it from the request's view. Using the catalog's derived response definitions is left for later. |
+| `internal/validation` runner | Already storage-free; the engine passes it `Validations(scope)` from the view. |
 
 **Tests:** the existing engine, scripting and collection tests pass against `catalogtest`. Add a test that a write through `Update` is served by the proxy on the next request, with no explicit route reload.
 
@@ -412,13 +416,40 @@ Move `internal/api` from `LegacyStore` to `catalog.Catalog`, one handler file pe
 - On 409, show "Changed by someone else. Reload?" and refetch through React Query.
 - Script viewers read `source` from the normal payload.
 
-When this phase is done, delete `LegacyStore` and `internal/storage/interface.go`.
+**How the UI does it (PR 10):**
+- `services/api.ts`: every update and delete takes the rev the page read and sends it as `If-Match` (`writeRecord`). A `rev` in a request body is moved into that check. Errors are typed: `ApiError` (with `status`) and `ConflictError` (409, with the current rev).
+- Pages often still hold the record from before their own save while it refetches. The client remembers which rev each of its own writes produced (from `ETag`, or the body) and moves a stale rev forward along that chain, so a page never conflicts with itself; a change by anyone else is not in the chain and still conflicts.
+- Edit forms send the rev from when the form was filled: editors that refill from every new `config` use its current rev; editors that fill once (script editor, collection response editor) keep the rev from then.
+- A `MutationCache` handler shows one banner for a 409 ("Changed by someone else. Reload?") or a read-only 403. Reload refetches every query and remounts the page (the outlet is keyed), so forms are filled again from the current records.
+- Deleting a tag refetches everything, since it also changes responses and specs.
+- Script viewers already read `source` from the normal payload; nothing to change.
+
+When this phase is done, nothing in `internal/api` or `cmd/server` uses `LegacyStore` except the archive manager. `LegacyStore` and `internal/storage/interface.go` are deleted in Phase 7, once archives are built from `Snapshot` (see there).
 
 **Tests:**
 - The existing handler tests, moved to `catalogtest`.
 - A conflict test per entity type.
 - Cascade tests through the API: delete a spec and check that nothing of it remains in `Snapshot()`.
 - Pipeline reorder is atomic.
+
+**Specs, operations, responses, scripts and bindings (PR 7–8):**
+- These handlers read from `View()` and write in one `Update` each. `Handler` keeps a `LegacyStore` only for the handlers PR 9 moves.
+- `rev` checks: `If-Match` (`"3"`, `W/"3"`, or `*` for "any") or `rev` in the body; `DELETE` also takes `?rev=`. A value that is not a positive integer is a 400. `GET` and writes set `ETag`.
+- A 409 body is `{"error", "kind", "id", "rev"}`, where `rev` is the current one (`storage.RevisionConflict`). A read-only catalog gives 403.
+- An operation's `rev` is that of its `OperationSettings` record, or 0 when there is none. Setting the signature config to `null` deletes the record.
+- Spec and response binding handlers share one implementation (`handler_bindings.go`); the per-scope files are gone.
+- Response clone copies the response's script bindings and collection mappings in the same transaction.
+- Pipeline reorder: an unknown step is a 404 and nothing changes.
+- Every `Reader` list is a non-nil slice, so empty lists are `[]` in JSON, as before.
+
+**Mappings, validations, tags and AI scenarios (PR 9):**
+- The same pattern: reads from `View()`, one `Update` per write, `rev`/`If-Match`/`ETag`, and the shared error mapper. `Handler` no longer holds a `LegacyStore`.
+- Bindings, mappings, validations and the pipeline share one `scopeTarget` (spec, operation or response config, with its 404 message).
+- Tag delete is `tx.Delete(KindTag)`, which moves responses to the default tag and removes the tag from specs' enabled tags in the same transaction. The handwritten `replaceTagWithDefault` and `renameTagUsage` are gone. Renaming stays unsupported in the API; `Tx.RenameTag` is there when the UI wants it.
+- Creating a tag that exists is a 400, as before.
+- AI scenario names are unique ignoring case, checked by the catalog; create and update no longer rebuild the whole list.
+- `--setup` seeds the missing default AI scenarios through the catalog, in one transaction.
+- `GET /_api/system/integrity` returns `{ok, readOnly, problems: [{kind, id, error}]}` from `LoadProblems`.
 
 ---
 
@@ -443,6 +474,14 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 - **Headless bake:** `go-virtual export --out data.zip` and the documented "unzip into `/app/data`" step use the same format. The README's "export `data/`" workflow is unchanged, and `data/` is now a valid archive layout too.
 - Delete the old `internal/archive/reader.go` / `writer.go` path logic, and keep `ArchiveManager` (list, create, delete, download, upload).
 - **Tests:** snapshot → zip → restore round trip on all three backends, with every kind present. An archive with a broken reference is rejected with no changes made.
+- **Then delete `LegacyStore` and `internal/storage/interface.go`.** The archive manager is their last production user. Tests that seed through `catalogtest.NewLegacyStore` (proxy, scripting, collection, collectionresponse, api, archive) move to catalog transactions or small `catalogtest` helpers, and `catalogtest.AddSpec`/`AddOp` take a `*catalog.Catalog`.
+
+**As built (PR 11):**
+- `storage/filecodec.go` holds the data folder codec (`EncodeRecordFiles`, `DecodeRecordFiles`, `MetaFile`, `CheckMetaFile`); the file backend and archives both use it.
+- Archive format version 2: `meta.json`, every record as `<kind>/<name>.json` plus side files, `store.json`, `collections/<name>.json`, `manifest.json` (counts, including `records` per kind, and a checksum for every other file). Version 1 archives are refused.
+- Restore verifies the version and every checksum, refuses files the manifest does not list, decodes every record, then calls `cat.Restore` once: a bad archive changes nothing, the global store and collections included. Store and collection problems after a successful catalog restore are reported, not undone. `created`/`updated` are counted by kind.
+- `go-virtual export --out data.zip [--label]` reads the configured storage read-only (no file lock, so it can run next to a server) and writes the same ZIP. Unzipped into an empty `storage.path`, it is served as is, headless included.
+- `catalog.CopyView()` returns a Reader of private copies. `LegacyStore` and `storage.Storage` are gone. Tests use `catalogtest.Store`, a test-only record-at-a-time wrapper with the ~35 methods they need (each write one transaction, reads are copies); `AddSpec`/`AddOp` take it.
 
 ---
 
@@ -461,6 +500,12 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 - **Config:** remove keys that only existed for old indexes or migrations, if there are any.
 - **`go-virtual init`:** creates `meta` and the `kind` index for MongoDB, and `meta.json` for file storage.
 
+### As built (PR 12)
+
+- `go-virtual init` used to create `data/specs` and `data/responses`, which are old-layout markers, so `serve` refused the folder `init` had just made. It now creates `data/` and `data/collections/` and opens the folder as a file backend, which writes `meta.json` (and refuses a folder that already holds old data). For MongoDB it still opens the backend, which writes the `meta` document, and runs `EnsureIndexes`. `serve --setup` does the same for MongoDB.
+- No config keys existed only for the old indexes or migrations, so none were removed.
+- Docs also updated beyond the list above: `docs/getting-started.html` (init output, data folder layout, `export` and `--setup` flags) and `docs/collection-mappings.html` (mappings are now in archives).
+
 ---
 
 ## Pull request breakdown
@@ -472,13 +517,15 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 | 3 | Phase 1b catalog with full tests | 2 |
 | 4 | Phase 2 file backend and `internal/fsutil` (and `internal/store` switched to it) | 2 |
 | 5 | Phase 3 MongoDB backend | 2 |
-| 6 | Phase 4 wiring, `LegacyStore`, read-path switch, old backends deleted | 3, 4, 5 |
-| 7–9 | Phase 5 API moved over, split by handler group: specs and operations; responses, scripts and bindings; mappings, validations, tags and AI scenarios. The last of these removes `LegacyStore` | 6 |
+| 6 | Phase 4 wiring, `LegacyStore`, tests on `catalogtest`, old backends deleted | 3, 4, 5 |
+| 6b | Phase 4 read-path switch (proxy, scripting, collection, collectionresponse, validation on `catalog.Reader`; fixes #10) | 6 |
+| 7–8 | Phase 5 API for specs, operations, responses, scripts and bindings (one PR) | 6b |
+| 9 | Phase 5 API for mappings, validations, tags and AI scenarios; `GET /_api/system/integrity`; `internal/api` off `LegacyStore` | 7–8 |
 | 10 | Phase 5 UI `rev` and 409 handling | 7 |
-| 11 | Phase 7 archives | 6 |
+| 11 | Phase 7 archives; deletes `LegacyStore` and `internal/storage/interface.go` (test helpers move to the catalog) | 9 |
 | 12 | Phase 8 docs and CLAUDE.md | all |
 
-PRs 4 and 5 can be done in parallel after PR 2. PR 11 can run in parallel with 7–10.
+PRs 4 and 5 can be done in parallel after PR 2. PR 11 needs PR 9 (it removes `LegacyStore`) and can run in parallel with PR 10.
 
 ---
 

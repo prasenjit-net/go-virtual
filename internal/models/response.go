@@ -100,6 +100,8 @@ type ResponseConfigUpdate struct {
 	// configuration. Kind is immutable after creation and is not part of
 	// the update payload.
 	CollectionResponse *CollectionResponseConfig `json:"collectionResponse,omitempty"`
+	// Rev is the revision the update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 func NormalizeResponseOrigin(origin string, recorded bool) string {

@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 // setupScriptTest registers all script and binding routes and returns the handler.
-func setupScriptTest(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupScriptTest(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	handler, store, r := setupTestHandler(t)
 	r.GET("/scripts", handler.ListScripts)
@@ -323,9 +323,9 @@ func TestTestScript_Success(t *testing.T) {
 
 func TestListScriptBindings_Empty(t *testing.T) {
 	_, store, r := setupScriptTest(t)
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
-	req := httptest.NewRequest("GET", "/operations/op-1/scripts", nil)
+	req := httptest.NewRequest("GET", "/operations/" + op1ID + "/scripts", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -341,13 +341,13 @@ func TestListScriptBindings_Empty(t *testing.T) {
 
 func TestCreateScriptBinding_Success(t *testing.T) {
 	_, store, r := setupScriptTest(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
 	store.CreateScript(&models.Script{ID: "s1", Name: "S1", Source: "def run(req): return 1", Enabled: true})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
 
 	body := map[string]interface{}{"scriptId": "s1", "outputKey": "result", "order": 0, "enabled": true}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/scripts", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/" + op1ID + "/scripts", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -367,16 +367,16 @@ func TestCreateScriptBinding_Success(t *testing.T) {
 
 func TestUpdateScriptBinding_Success(t *testing.T) {
 	_, store, r := setupScriptTest(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
 	store.CreateScript(&models.Script{ID: "s1", Name: "S1", Source: "def run(req): return 1", Enabled: true})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
 	store.CreateScriptBinding(&models.ScriptBinding{
-		ID: "b1", OperationID: "op-1", ScriptID: "s1", OutputKey: "old", Order: 0, Enabled: true,
+		ID: "b1", OperationID: op1ID, ScriptID: "s1", OutputKey: "old", Order: 0, Enabled: true,
 	})
 
 	body := map[string]interface{}{"scriptId": "s1", "outputKey": "new", "order": 5, "enabled": false}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("PUT", "/operations/op-1/scripts/b1", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("PUT", "/operations/" + op1ID + "/scripts/b1", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -393,21 +393,21 @@ func TestUpdateScriptBinding_Success(t *testing.T) {
 
 func TestDeleteScriptBinding_Success(t *testing.T) {
 	_, store, r := setupScriptTest(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
 	store.CreateScript(&models.Script{ID: "s1", Name: "S1", Source: "def run(req): return 1", Enabled: true})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
 	store.CreateScriptBinding(&models.ScriptBinding{
-		ID: "b1", OperationID: "op-1", ScriptID: "s1", OutputKey: "out", Order: 0, Enabled: true,
+		ID: "b1", OperationID: op1ID, ScriptID: "s1", OutputKey: "out", Order: 0, Enabled: true,
 	})
 
-	req := httptest.NewRequest("DELETE", "/operations/op-1/scripts/b1", nil)
+	req := httptest.NewRequest("DELETE", "/operations/" + op1ID + "/scripts/b1", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusNoContent && w.Code != http.StatusOK {
 		t.Fatalf("Expected 204 or 200, got %d", w.Code)
 	}
-	req2 := httptest.NewRequest("GET", "/operations/op-1/scripts", nil)
+	req2 := httptest.NewRequest("GET", "/operations/" + op1ID + "/scripts", nil)
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req2)
 	var bindings []interface{}
@@ -419,15 +419,15 @@ func TestDeleteScriptBinding_Success(t *testing.T) {
 
 func TestReorderScriptBindings_Success(t *testing.T) {
 	_, store, r := setupScriptTest(t)
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
 	store.CreateScript(&models.Script{ID: "s1", Name: "S1", Source: "def run(req): return 1", Enabled: true})
-	store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
-	store.CreateScriptBinding(&models.ScriptBinding{ID: "b1", OperationID: "op-1", ScriptID: "s1", OutputKey: "a", Order: 0, Enabled: true})
-	store.CreateScriptBinding(&models.ScriptBinding{ID: "b2", OperationID: "op-1", ScriptID: "s1", OutputKey: "b", Order: 1, Enabled: true})
+	store.CreateScriptBinding(&models.ScriptBinding{ID: "b1", OperationID: op1ID, ScriptID: "s1", OutputKey: "a", Order: 0, Enabled: true})
+	store.CreateScriptBinding(&models.ScriptBinding{ID: "b2", OperationID: op1ID, ScriptID: "s1", OutputKey: "b", Order: 1, Enabled: true})
 
 	body := []map[string]interface{}{{"id": "b1", "order": 1}, {"id": "b2", "order": 0}}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("PUT", "/operations/op-1/scripts/reorder", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("PUT", "/operations/" + op1ID + "/scripts/reorder", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -446,7 +446,7 @@ func TestDeleteScriptBinding_NotFound(t *testing.T) {
 	handler, _, r := setupTestHandler(t)
 	r.DELETE("/operations/:id/scripts/:bindingId", handler.DeleteScriptBinding)
 
-	req := httptest.NewRequest("DELETE", "/operations/op-1/scripts/nonexistent", nil)
+	req := httptest.NewRequest("DELETE", "/operations/" + op1ID + "/scripts/nonexistent", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -511,11 +511,11 @@ t.Errorf("expected 404, got %d", w.Code)
 
 func TestCreateScriptBinding_MissingOutputKey(t *testing.T) {
 _, store, r := setupScriptTest(t)
-store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
+catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 store.CreateScript(&models.Script{ID: "s1", Name: "S1", Source: "def run(req): return 1", Enabled: true})
 
 body := `{"scriptId":"s1","outputKey":"","order":0,"enabled":true}`
-req := httptest.NewRequest("POST", "/operations/op-1/scripts", bytes.NewBufferString(body))
+req := httptest.NewRequest("POST", "/operations/" + op1ID + "/scripts", bytes.NewBufferString(body))
 req.Header.Set("Content-Type", "application/json")
 w := httptest.NewRecorder()
 r.ServeHTTP(w, req)
@@ -527,10 +527,10 @@ t.Errorf("expected 400, got %d", w.Code)
 
 func TestCreateScriptBinding_ScriptNotFound(t *testing.T) {
 _, store, r := setupScriptTest(t)
-store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test", FullPath: "/test"})
+catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
 
 body := `{"scriptId":"nonexistent","outputKey":"result","order":0,"enabled":true}`
-req := httptest.NewRequest("POST", "/operations/op-1/scripts", bytes.NewBufferString(body))
+req := httptest.NewRequest("POST", "/operations/" + op1ID + "/scripts", bytes.NewBufferString(body))
 req.Header.Set("Content-Type", "application/json")
 w := httptest.NewRecorder()
 r.ServeHTTP(w, req)
@@ -544,7 +544,7 @@ func TestUpdateScriptBinding_NotFound(t *testing.T) {
 _, _, r := setupScriptTest(t)
 
 body := `{"outputKey":"new","order":1,"enabled":true}`
-req := httptest.NewRequest("PUT", "/operations/op-1/scripts/nonexistent", bytes.NewBufferString(body))
+req := httptest.NewRequest("PUT", "/operations/" + op1ID + "/scripts/nonexistent", bytes.NewBufferString(body))
 req.Header.Set("Content-Type", "application/json")
 w := httptest.NewRecorder()
 r.ServeHTTP(w, req)

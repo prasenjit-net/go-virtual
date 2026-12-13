@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prasenjit/go-virtual/internal/config"
+	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/spf13/cobra"
 )
 
@@ -18,9 +19,9 @@ var initCmd = &cobra.Command{
 
 This command will:
   - Create config.yaml with default settings
-  - Create data/ directory for file storage
-  - Create data/specs/ directory for OpenAPI specs
-  - Create data/responses/ directory for response configurations
+  - Create the data/ folder, with data/meta.json marking it as a current-layout
+    data folder, and data/collections/ for collection mapping documents
+  - For MongoDB storage, create the database's indexes
 
 When run interactively (TTY detected) the command guides you through key settings
 with prompts and defaults. Use --no-interactive (-y) to skip all prompts and write
@@ -70,19 +71,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Create directory structure
-	dirs := []string{
-		dataDir,
-		filepath.Join(dataDir, "specs"),
-		filepath.Join(dataDir, "responses"),
-		filepath.Join(dataDir, "collections"),
-	}
-
-	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return fmt.Errorf("failed to create directory %s: %w", dir, err)
-		}
-		fmt.Printf("Created directory: %s\n", dir)
+	// Create the data folder. Opening it as a file backend writes meta.json,
+	// and refuses a folder that holds data in the old layout.
+	if err := initDataDir(dataDir); err != nil {
+		return err
 	}
 
 	// Write config file
@@ -104,6 +96,22 @@ func runInit(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 
 	return nil
+}
+
+// initDataDir creates dataDir and its collections/ folder and marks dataDir
+// as a data folder of the current layout.
+func initDataDir(dataDir string) error {
+	for _, dir := range []string{dataDir, filepath.Join(dataDir, "collections")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("failed to create directory %s: %w", dir, err)
+		}
+		fmt.Printf("Created directory: %s\n", dir)
+	}
+	b, err := storage.OpenFileBackend(dataDir, storage.FileOptions{})
+	if err != nil {
+		return fmt.Errorf("failed to prepare data folder %s: %w", dataDir, err)
+	}
+	return b.Close()
 }
 
 // collectInitConfig runs the interactive prompts (or returns defaults when

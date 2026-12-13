@@ -7,9 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/catalog"
+	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/version"
@@ -21,14 +22,24 @@ type storeFileFormat struct {
 	Entries   map[string]any `json:"entries"`
 }
 
-// BuildZIP creates an archive ZIP from the current state of the storage,
-// global store, and collection backend. Returns the raw ZIP bytes and the
-// manifest embedded in it. cb may be nil (collections skipped).
-func BuildZIP(label string, stor storage.Storage, gs store.GlobalStoreBackend, cb store.CollectionBackend) ([]byte, *Manifest, error) {
-	id := shortID()
-	checksums := make(map[string]string)
-	counts := Counts{}
+// BuildZIP creates an archive of the catalog, the global store and the
+// collections. The ZIP holds a data folder in the file backend's layout:
+//
+//	meta.json, <kind>/<name>.json and side files   every catalog record
+//	store.json                                    the global store
+//	collections/<name>.json                       each collection's documents
+//	manifest.json                                 counts and checksums
+//
+// so unzipping it gives a folder the file backend (and headless mode) can
+// serve. cb may be nil (collections skipped).
+func BuildZIP(label string, cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) ([]byte, *Manifest, error) {
+	snap, err := cat.Snapshot()
+	if err != nil {
+		return nil, nil, fmt.Errorf("archive: snapshot: %w", err)
+	}
 
+	checksums := make(map[string]string)
+	counts := Counts{Records: map[models.Kind]int{}}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 
@@ -45,34 +56,38 @@ func BuildZIP(label string, stor storage.Storage, gs store.GlobalStoreBackend, c
 		return nil
 	}
 
-	// ── Tags ────────────────────────────────────────────────────────────────
-	tags, err := stor.ListTags()
-	if err != nil {
-		return nil, nil, fmt.Errorf("archive: list tags: %w", err)
-	}
-	tagsData, err := json.MarshalIndent(tags, "", "  ")
-	if err != nil {
-		return nil, nil, fmt.Errorf("archive: marshal tags: %w", err)
-	}
-	if err := addFile("tags.json", tagsData); err != nil {
+	// ── Catalog records, in the data folder layout ──────────────────────────
+	meta := storage.MetaFile()
+	if err := addFile(meta.Path, meta.Data); err != nil {
 		return nil, nil, err
 	}
-	counts.Tags = len(tags)
+	for _, rec := range snap.Records {
+		files, err := storage.EncodeRecordFiles(rec)
+		if err != nil {
+			return nil, nil, fmt.Errorf("archive: %w", err)
+		}
+		for _, f := range files {
+			if err := addFile(f.Path, f.Data); err != nil {
+				return nil, nil, err
+			}
+		}
+		counts.Records[rec.Kind]++
+	}
+	counts.Specs = counts.Records[models.KindSpec]
+	counts.Responses = counts.Records[models.KindResponse]
+	counts.Scripts = counts.Records[models.KindScript]
+	counts.Tags = counts.Records[models.KindTag]
 
 	// ── Global Store ────────────────────────────────────────────────────────
-	snapshot := gs.Snapshot()
-	storeFile := storeFileFormat{
-		UpdatedAt: time.Now().UTC(),
-		Entries:   snapshot,
-	}
-	storeData, err := json.MarshalIndent(&storeFile, "", "  ")
+	entries := gs.Snapshot()
+	storeData, err := json.MarshalIndent(&storeFileFormat{UpdatedAt: time.Now().UTC(), Entries: entries}, "", "  ")
 	if err != nil {
 		return nil, nil, fmt.Errorf("archive: marshal store: %w", err)
 	}
 	if err := addFile("store.json", storeData); err != nil {
 		return nil, nil, err
 	}
-	counts.StoreEntries = len(snapshot)
+	counts.StoreEntries = len(entries)
 
 	// ── Collections ─────────────────────────────────────────────────────────
 	if cb != nil {
@@ -99,106 +114,9 @@ func BuildZIP(label string, stor storage.Storage, gs store.GlobalStoreBackend, c
 		counts.Collections = len(names)
 	}
 
-	// ── Specs ───────────────────────────────────────────────────────────────
-	specs, err := stor.GetAllSpecs()
-	if err != nil {
-		return nil, nil, fmt.Errorf("archive: list specs: %w", err)
-	}
-	for _, spec := range specs {
-		content := spec.Content
-		metaCopy := *spec
-		metaCopy.Content = "" // content stored separately
-
-		metaData, err := json.MarshalIndent(&metaCopy, "", "  ")
-		if err != nil {
-			return nil, nil, fmt.Errorf("archive: marshal spec %s: %w", spec.ID, err)
-		}
-		if err := addFile("specs/"+spec.ID+".json", metaData); err != nil {
-			return nil, nil, err
-		}
-		if content != "" {
-			ext := ".yaml"
-			if strings.HasPrefix(strings.TrimSpace(content), "{") {
-				ext = ".spec.json"
-			}
-			if err := addFile("specs/"+spec.ID+ext, []byte(content)); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-	counts.Specs = len(specs)
-
-	// ── Scripts ─────────────────────────────────────────────────────────────
-	scripts, err := stor.GetAllScripts()
-	if err != nil {
-		return nil, nil, fmt.Errorf("archive: list scripts: %w", err)
-	}
-	for _, script := range scripts {
-		source := script.Source
-		// Source has json:"-"; marshalling omits it — that's what we want for the .json file.
-		metaData, err := json.MarshalIndent(script, "", "  ")
-		if err != nil {
-			return nil, nil, fmt.Errorf("archive: marshal script %s: %w", script.ID, err)
-		}
-		if err := addFile("scripts/"+script.ID+".json", metaData); err != nil {
-			return nil, nil, err
-		}
-		if source != "" {
-			if err := addFile("scripts/"+script.ID+".star", []byte(source)); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-	counts.Scripts = len(scripts)
-
-	// ── Response configs + script bindings (per operation) ──────────────────
-	ops, err := stor.GetAllOperations()
-	if err != nil {
-		return nil, nil, fmt.Errorf("archive: list operations: %w", err)
-	}
-	responseCount := 0
-	for _, op := range ops {
-		cfgs, err := stor.GetResponseConfigsByOperation(op.ID)
-		if err != nil {
-			continue
-		}
-		for _, cfg := range cfgs {
-			body := cfg.Body
-			metaCopy := *cfg
-			metaCopy.Body = "" // body stored separately
-
-			cfgData, err := json.MarshalIndent(&metaCopy, "", "  ")
-			if err != nil {
-				return nil, nil, fmt.Errorf("archive: marshal response cfg %s: %w", cfg.ID, err)
-			}
-			if err := addFile("responses/"+cfg.ID+".json", cfgData); err != nil {
-				return nil, nil, err
-			}
-			if body != "" {
-				if err := addFile("responses/"+cfg.ID+".body", []byte(body)); err != nil {
-					return nil, nil, err
-				}
-			}
-			responseCount++
-		}
-
-		bindings, err := stor.GetScriptBindings(op.ID)
-		if err != nil || len(bindings) == 0 {
-			continue
-		}
-		bindData, err := json.MarshalIndent(bindings, "", "  ")
-		if err != nil {
-			return nil, nil, fmt.Errorf("archive: marshal bindings for op %s: %w", op.ID, err)
-		}
-		if err := addFile("operations/"+op.ID+".scripts.json", bindData); err != nil {
-			return nil, nil, err
-		}
-	}
-	counts.Responses = responseCount
-
 	// ── Manifest (written last; not included in its own checksums) ───────────
 	manifest := &Manifest{
-		ID:         id,
+		ID:         shortID(),
 		Version:    ManifestVersion,
 		AppVersion: version.Get().Version,
 		Label:      label,
@@ -210,18 +128,16 @@ func BuildZIP(label string, stor storage.Storage, gs store.GlobalStoreBackend, c
 	if err != nil {
 		return nil, nil, fmt.Errorf("archive: marshal manifest: %w", err)
 	}
-	mw, err := zw.Create("manifest.json")
+	mw, err := zw.Create(manifestFile)
 	if err != nil {
 		return nil, nil, fmt.Errorf("archive: create manifest entry: %w", err)
 	}
 	if _, err := mw.Write(manifestData); err != nil {
 		return nil, nil, fmt.Errorf("archive: write manifest: %w", err)
 	}
-
 	if err := zw.Close(); err != nil {
 		return nil, nil, fmt.Errorf("archive: close zip: %w", err)
 	}
-
 	return buf.Bytes(), manifest, nil
 }
 

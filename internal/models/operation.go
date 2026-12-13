@@ -80,6 +80,9 @@ type Operation struct {
 	DeclaredHeaderParams []string         `json:"declaredHeaderParams,omitempty"`
 	DeclaredBodyFields   []string         `json:"declaredBodyFields,omitempty"`
 	HasRequestBody       bool             `json:"hasRequestBody,omitempty"`
+	// Rev is the revision of the operation's stored settings, 0 while it has
+	// none. Operations themselves are derived from the spec and not stored.
+	Rev int64 `json:"rev"`
 }
 
 // ExampleResponse holds example response data from the OpenAPI spec

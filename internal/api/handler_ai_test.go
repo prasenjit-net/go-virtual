@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/ai"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -27,11 +28,10 @@ func TestGenerateAIResponse_NotConfigured(t *testing.T) {
 	// Handler has no AI generator wired — should return 503.
 	// The operation lookup happens first, so we need the op to exist in the store.
 	handler, r := setupAITest(t)
-	handler.store.CreateSpec(&models.Spec{ID: "spec-1", Name: "Test", Content: "openapi: 3.0.0\ninfo:\n  title: T\n  version: 1.0.0\npaths: {}"})
-	handler.store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/pets"})
+	op1ID := catalogtest.AddOp(t, catalogtest.Wrap(handler.cat), "spec-1", "GET", "/pets")
 
 	body, _ := json.Marshal(map[string]string{"userPrompt": "success response"})
-	req := httptest.NewRequest("POST", "/operations/op-1/ai-response", bytes.NewReader(body))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/ai-response", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -156,6 +156,12 @@ info:
 paths:
   /items/{id}:
     get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         '200':
           description: OK
@@ -172,7 +178,7 @@ paths:
                 code: 404
                 message: "not found"
 `
-	store.CreateSpec(&models.Spec{ID: "spec-1", Content: specContent})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Content: specContent})
 	op := &models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/items/{id}"}
 
 	result := extractSpecResponses(handler, op)
@@ -206,7 +212,7 @@ paths:
         '200':
           description: OK
 `
-	store.CreateSpec(&models.Spec{ID: "spec-2", Content: specContent})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-2", Content: specContent})
 	op := &models.Operation{ID: "op-2", SpecID: "spec-2", Method: "GET", Path: "/items/{id}"}
 
 	result := extractOperationInputs(handler, op)

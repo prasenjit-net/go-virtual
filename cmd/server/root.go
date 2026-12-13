@@ -95,6 +95,7 @@ func setDefaults() {
 	// Storage defaults
 	viper.SetDefault("storage.type", "file")
 	viper.SetDefault("storage.path", defaultDataPath)
+	viper.SetDefault("storage.allowInvalidOnLoad", false)
 	viper.SetDefault("storage.mongo.uri", "")
 	viper.SetDefault("storage.mongo.database", config.DefaultMongoDB)
 	viper.SetDefault("storage.mongo.collectionPrefix", config.DefaultMongoCollectionPrefix)

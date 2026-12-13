@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+
+	"github.com/prasenjit/go-virtual/internal/fsutil"
 )
 
 // FileCollectionBackend persists each named collection as a JSON array in
@@ -70,12 +72,7 @@ func (f *FileCollectionBackend) writeLocked(collection string, docs []map[string
 	if err != nil {
 		return err
 	}
-	p := f.path(collection)
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return fsutil.WriteFileAtomic(f.path(collection), data, 0o644)
 }
 
 // SeedInsert appends one document to the collection's base file.

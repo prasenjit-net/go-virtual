@@ -8,10 +8,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -23,6 +23,7 @@ const collResponseTestSpecContent = `{
     "/users/{id}": {
       "get": {
         "operationId": "getUser",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
         "responses": {
           "200": {
             "description": "ok",
@@ -40,13 +41,13 @@ const collResponseTestSpecContent = `{
 
 // setupCollectionTestEngine wires a session manager and an in-memory
 // collection backend so Collection Responses can run their queries.
-func setupCollectionTestEngine(t *testing.T) (*Engine, storage.Storage, *store.MemoryCollectionBackend) {
+func setupCollectionTestEngine(t *testing.T) (*Engine, *catalogtest.Store, *store.MemoryCollectionBackend) {
 	t.Helper()
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
 
-	engine := NewEngine(s, collector, tracingSvc)
+	engine := NewEngine(s.Catalog(), collector, tracingSvc)
 	sessionManager := store.NewSessionManager(context.Background(), nil, config.SessionConfig{})
 	engine.SetSessionManager(sessionManager, "X-Session-Id")
 	backend := store.NewMemoryCollectionBackend()
@@ -54,7 +55,11 @@ func setupCollectionTestEngine(t *testing.T) (*Engine, storage.Storage, *store.M
 	return engine, s, backend
 }
 
-func setupUserSpecAndOperation(t *testing.T, s storage.Storage) {
+// collTestOpID is the ID of GET /users/{id}, the operation the spec in
+// setupUserSpecAndOperation defines.
+var collTestOpID = catalogtest.OpID("spec-1", "GET", "/users/{id}")
+
+func setupUserSpecAndOperation(t *testing.T, s *catalogtest.Store) {
 	t.Helper()
 	spec := &models.Spec{
 		ID:                 "spec-1",
@@ -68,7 +73,7 @@ func setupUserSpecAndOperation(t *testing.T, s storage.Storage) {
 		t.Fatalf("CreateSpec: %v", err)
 	}
 	op := &models.Operation{
-		ID:       "op-1",
+		ID:       collTestOpID,
 		SpecID:   "spec-1",
 		Method:   "GET",
 		Path:     "/users/{id}",
@@ -82,7 +87,7 @@ func setupUserSpecAndOperation(t *testing.T, s storage.Storage) {
 func collectionResponseConfig(id string, priority int) *models.ResponseConfig {
 	return &models.ResponseConfig{
 		ID:          id,
-		OperationID: "op-1",
+		OperationID: collTestOpID,
 		Name:        "Collection " + id,
 		StatusCode:  200,
 		Priority:    priority,
@@ -110,7 +115,6 @@ func TestServeHTTP_CollectionResponse_MatchesAndFillsFromSpecTemplate(t *testing
 	if err := s.CreateResponseConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -135,7 +139,7 @@ func TestServeHTTP_CollectionResponse_EmptyFallsThroughToManual(t *testing.T) {
 	collCfg := collectionResponseConfig("cr-1", 1) // higher priority, but its collection is empty
 	manualCfg := &models.ResponseConfig{
 		ID:          "manual-1",
-		OperationID: "op-1",
+		OperationID: collTestOpID,
 		Name:        "Manual fallback",
 		StatusCode:  200,
 		Priority:    2,
@@ -149,7 +153,6 @@ func TestServeHTTP_CollectionResponse_EmptyFallsThroughToManual(t *testing.T) {
 	if err := s.CreateResponseConfig(manualCfg); err != nil {
 		t.Fatal(err)
 	}
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -175,7 +178,7 @@ func TestServeHTTP_CollectionResponse_MatchOnEmptyRendersInsteadOfFallingThrough
 	collCfg.CollectionResponse.MatchOnEmpty = true
 	manualCfg := &models.ResponseConfig{
 		ID:          "manual-1",
-		OperationID: "op-1",
+		OperationID: collTestOpID,
 		Name:        "Manual fallback",
 		StatusCode:  200,
 		Priority:    2,
@@ -189,7 +192,6 @@ func TestServeHTTP_CollectionResponse_MatchOnEmptyRendersInsteadOfFallingThrough
 	if err := s.CreateResponseConfig(manualCfg); err != nil {
 		t.Fatal(err)
 	}
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -213,7 +215,7 @@ func TestServeHTTP_CollectionResponse_RespectsPriorityOverManual(t *testing.T) {
 	// Manual response has higher priority (lower number) than the collection response.
 	manualCfg := &models.ResponseConfig{
 		ID:          "manual-1",
-		OperationID: "op-1",
+		OperationID: collTestOpID,
 		Name:        "Manual first",
 		StatusCode:  200,
 		Priority:    1,
@@ -228,7 +230,6 @@ func TestServeHTTP_CollectionResponse_RespectsPriorityOverManual(t *testing.T) {
 	if err := s.CreateResponseConfig(collCfg); err != nil {
 		t.Fatal(err)
 	}
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -263,10 +264,10 @@ func (erroringCollectionBackend) DropCollection(string) error {
 }
 
 func TestServeHTTP_CollectionResponse_BackendErrorReturns500AndDoesNotFallThrough(t *testing.T) {
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	engine := NewEngine(s, collector, tracingSvc)
+	engine := NewEngine(s.Catalog(), collector, tracingSvc)
 	sessionManager := store.NewSessionManager(context.Background(), nil, config.SessionConfig{})
 	engine.SetSessionManager(sessionManager, "X-Session-Id")
 	engine.SetCollectionBackend(erroringCollectionBackend{})
@@ -275,7 +276,7 @@ func TestServeHTTP_CollectionResponse_BackendErrorReturns500AndDoesNotFallThroug
 	collCfg := collectionResponseConfig("cr-1", 1)
 	manualCfg := &models.ResponseConfig{
 		ID:          "manual-1",
-		OperationID: "op-1",
+		OperationID: collTestOpID,
 		Name:        "Manual fallback",
 		StatusCode:  200,
 		Priority:    2,
@@ -289,7 +290,6 @@ func TestServeHTTP_CollectionResponse_BackendErrorReturns500AndDoesNotFallThroug
 	if err := s.CreateResponseConfig(manualCfg); err != nil {
 		t.Fatal(err)
 	}
-	engine.ReloadRoutes()
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
@@ -315,9 +315,8 @@ func TestServeHTTP_MainUpdateAndAdditionalMutation(t *testing.T) {
 	if err := s.CreateResponseConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	fallback := &models.ResponseConfig{ID: "fallback", OperationID: "op-1", Name: "fallback", StatusCode: 200, Priority: 2, Enabled: true, Body: `{"name":"fallback"}`}
+	fallback := &models.ResponseConfig{ID: "fallback", OperationID: collTestOpID, Name: "fallback", StatusCode: 200, Priority: 2, Enabled: true, Body: `{"name":"fallback"}`}
 	s.CreateResponseConfig(fallback)
-	engine.ReloadRoutes()
 	first := httptest.NewRecorder()
 	engine.ServeHTTP(first, httptest.NewRequest("GET", "/api/users/42", nil))
 	if first.Code != 200 {
@@ -364,8 +363,7 @@ func TestServeHTTP_UpdateFailurePreservesTraceAndSession(t *testing.T) {
 	cfg.CollectionResponse.Primary.DataRules = []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourceLiteral, Value: json.RawMessage(`"Updated"`)}}}
 	cfg.CollectionResponse.AdditionalMappers = []models.NamedQuery{{OutputKey: "audit", Mode: models.ColOpInsert, CollectionQuery: models.CollectionQuery{CollectionName: "audit", DataRules: []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourceBody, Key: "missing"}}}}}}
 	s.CreateResponseConfig(cfg)
-	s.CreateResponseConfig(&models.ResponseConfig{ID: "fallback", OperationID: "op-1", Name: "fallback", StatusCode: 200, Priority: 2, Enabled: true, Body: `{"fallback":true}`})
-	engine.ReloadRoutes()
+	s.CreateResponseConfig(&models.ResponseConfig{ID: "fallback", OperationID: collTestOpID, Name: "fallback", StatusCode: 200, Priority: 2, Enabled: true, Body: `{"fallback":true}`})
 	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest("GET", "/api/users/42", nil))
 	if w.Code != 500 || w.Header().Get("X-Session-Id") == "" || !json.Valid(w.Body.Bytes()) {
@@ -416,10 +414,9 @@ func TestServeHTTP_InsertUpsertConditionOnlySelection(t *testing.T) {
 				if scenario == "higher-priority" {
 					priority = 0
 				}
-				if err := s.CreateResponseConfig(&models.ResponseConfig{ID: "fallback", OperationID: "op-1", Name: "fallback", StatusCode: 200, Priority: priority, Enabled: true, Body: `{"name":"fallback"}`}); err != nil {
+				if err := s.CreateResponseConfig(&models.ResponseConfig{ID: "fallback", OperationID: collTestOpID, Name: "fallback", StatusCode: 200, Priority: priority, Enabled: true, Body: `{"name":"fallback"}`}); err != nil {
 					t.Fatal(err)
 				}
-				engine.ReloadRoutes()
 				rec := httptest.NewRecorder()
 				engine.ServeHTTP(rec, httptest.NewRequest("GET", "/api/users/42", nil))
 				if rec.Code != 200 {
@@ -456,7 +453,7 @@ func TestCollectionTraceRetainsSelectionAcrossOutcomes(t *testing.T) {
 			spec.Tracing = true
 			spec.UseExampleFallback = scenario == "example-fallback"
 			s.UpdateSpec(spec)
-			op, _ := s.GetOperation("op-1")
+			op, _ := s.GetOperation(collTestOpID)
 			op.ExampleResponse = &models.ExampleResponse{StatusCode: 200, Body: `{"name":"example"}`}
 			s.CreateOperation(op)
 			cfg := collectionResponseConfig("trace-config", 1)
@@ -475,7 +472,6 @@ func TestCollectionTraceRetainsSelectionAcrossOutcomes(t *testing.T) {
 				cfg.CollectionResponse.Primary.DataRules = []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourceLiteral, Value: json.RawMessage(`"Created"`)}}}
 			}
 			s.CreateResponseConfig(cfg)
-			engine.ReloadRoutes()
 			w := httptest.NewRecorder()
 			engine.ServeHTTP(w, httptest.NewRequest("GET", "/api/users/42", nil))
 			traces := engine.tracingService.GetTraces(&models.TraceFilter{})

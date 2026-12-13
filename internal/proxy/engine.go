@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prasenjit/go-virtual/internal/ai"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/collection"
 	"github.com/prasenjit/go-virtual/internal/collectionresponse"
 	"github.com/prasenjit/go-virtual/internal/condition"
@@ -28,7 +29,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/parser"
 	"github.com/prasenjit/go-virtual/internal/scripting"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/template"
 	"github.com/prasenjit/go-virtual/internal/tracing"
@@ -37,7 +37,8 @@ import (
 
 // Engine handles proxying requests to virtual API endpoints
 type Engine struct {
-	store               storage.Storage
+	cat                 *catalog.Catalog
+	stopRouteSync       func()
 	collectionBackend   store.CollectionBackend
 	statsCollector      *stats.Collector
 	tracingService      *tracing.Service
@@ -56,7 +57,9 @@ type Engine struct {
 	routes              map[string][]*route // method -> routes
 }
 
-// route represents a registered route
+// route represents a registered route. Entries in the routing table hold the
+// spec and operation of the view they were built from; ServeHTTP resolves a
+// matched entry again against the request's own view (see resolveRoute).
 type route struct {
 	spec      *models.Spec
 	operation *models.Operation
@@ -64,30 +67,44 @@ type route struct {
 	paramKeys []string
 }
 
-// NewEngine creates a new proxy engine.
+// NewEngine creates a new proxy engine serving the configuration in cat.
+// Routes are rebuilt whenever a change to cat touches a spec, whether it was
+// made in this process or arrived from another one, so writes are served from
+// the next request on.
 // An optional scriptTimeoutMs parameter overrides the default script execution timeout (100ms).
-func NewEngine(store storage.Storage, statsCollector *stats.Collector, tracingService *tracing.Service, scriptTimeoutMs ...int) *Engine {
+func NewEngine(cat *catalog.Catalog, statsCollector *stats.Collector, tracingService *tracing.Service, scriptTimeoutMs ...int) *Engine {
 	timeoutMs := 100
 	if len(scriptTimeoutMs) > 0 && scriptTimeoutMs[0] > 0 {
 		timeoutMs = scriptTimeoutMs[0]
 	}
 
 	e := &Engine{
-		store:           store,
+		cat:             cat,
 		statsCollector:  statsCollector,
 		tracingService:  tracingService,
 		condEvaluator:   condition.NewEvaluator(),
 		templateEngine:  template.NewEngine(),
-		scriptEngine:    scripting.NewScriptEngine(store, timeoutMs),
-		recorder:        NewRecorder(store),
+		scriptEngine:    scripting.NewScriptEngine(timeoutMs),
+		recorder:        NewRecorder(cat),
 		runtimeWarnings: make(map[string]struct{}),
 		routes:          make(map[string][]*route),
 	}
 
-	// Load initial routes
-	e.ReloadRoutes()
+	// Rebuild routes on every spec change. Listeners run after the change is
+	// published and before Update returns, so the view below includes it.
+	e.stopRouteSync = cat.OnChange(func(cs catalog.ChangeSet) {
+		if cs.Touches(models.KindSpec) {
+			e.rebuildRoutes(cat.View())
+		}
+	})
+	e.rebuildRoutes(cat.View())
 
 	return e
+}
+
+// Close stops the engine from following catalog changes.
+func (e *Engine) Close() {
+	e.stopRouteSync()
 }
 
 // SetSessionManager attaches a SessionManager to the engine, enabling Phase 2
@@ -101,8 +118,8 @@ func (e *Engine) SetSessionManager(sm store.SessionRegistry, headerName string) 
 // collection mappings and store.collection() in scripts.
 func (e *Engine) SetCollectionBackend(cb store.CollectionBackend) {
 	e.collectionBackend = cb
-	e.collectionExecutor = collection.NewExecutor(e.store, cb)
-	e.collResponseService = collectionresponse.NewService(e.store, cb)
+	e.collectionExecutor = collection.NewExecutor(cb)
+	e.collResponseService = collectionresponse.NewService(cb)
 	e.scriptEngine.SetCollectionBackend(cb)
 }
 
@@ -119,126 +136,64 @@ func (e *Engine) SetAIGenerator(generator *ai.Generator) {
 	e.resetRuntimeWarnings()
 }
 
-// StartRouteSync starts a background goroutine that listens on notifyCh for
-// route-change signals and calls ReloadRoutes() with a debounce period to
-// collapse bursts (e.g. uploading a spec with many operations) into a single
-// reload.  The goroutine stops when ctx is cancelled.
-//
-// Call this once after the engine has been fully configured (session manager,
-// AI generator, proxy client, etc.).  Typical usage in the Mongo multi-
-// instance path:
-//
-//	notifyCh := make(chan struct{}, 8)
-//	engine.StartRouteSync(serverCtx, notifyCh)
-//	// ... wire notifyCh to the ChangeWatcher handler
-func (e *Engine) StartRouteSync(ctx context.Context, notifyCh <-chan struct{}) {
-	go e.routeSyncLoop(ctx, notifyCh)
-}
-
-const routeReloadDebounce = 200 * time.Millisecond
-
-// routeSyncLoop drains notifyCh and calls ReloadRoutes after a quiet period.
-func (e *Engine) routeSyncLoop(ctx context.Context, notifyCh <-chan struct{}) {
-	logger := logging.Logger("proxy.route_sync")
-	var timer *time.Timer
-
-	for {
-		select {
-		case <-ctx.Done():
-			if timer != nil {
-				timer.Stop()
-			}
-			return
-
-		case _, ok := <-notifyCh:
-			if !ok {
-				return
-			}
-			// Reset (or start) the debounce timer.
-			if timer != nil {
-				timer.Stop()
-			}
-			timer = time.AfterFunc(routeReloadDebounce, func() {
-				if ctx.Err() != nil {
-					return
-				}
-				if err := e.ReloadRoutes(); err != nil {
-					logger.Error("Route sync reload failed",
-						"event", "route_sync_reload_error",
-						"error", err,
-					)
-				} else {
-					logger.Info("Routes reloaded via sync notification",
-						"event", "route_sync_reloaded",
-					)
-				}
-			})
-		}
-	}
-}
-
-// ReloadRoutes reloads all routes from enabled specs
-func (e *Engine) ReloadRoutes() error {
+// rebuildRoutes replaces the routing table with the enabled specs in view.
+func (e *Engine) rebuildRoutes(view catalog.Reader) {
 	logger := logging.Logger("proxy.routes")
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	// Clear existing routes
-	e.routes = make(map[string][]*route)
-	e.resetRuntimeWarnings()
-
-	// Get all enabled specs
-	specs, err := e.store.GetEnabledSpecs()
-	if err != nil {
-		logger.Error("Failed to load enabled specs while reloading routes", "event", "routes_reload_specs_failed", "error", err)
-		return err
-	}
-
-	for _, spec := range specs {
-		ops, err := e.store.GetOperationsBySpec(spec.ID)
-		if err != nil {
-			logger.Error("Failed to load operations for enabled spec during route reload",
-				"event", "routes_reload_operations_failed",
-				"spec_id", spec.ID,
-				"spec_name", spec.Name,
-				"error", err,
-			)
+	routes := make(map[string][]*route)
+	enabled := 0
+	for _, spec := range view.Specs() {
+		if !spec.Enabled {
 			continue
 		}
+		enabled++
+		ops := view.Operations(spec.ID)
 		logger.Debug("Loaded operations for enabled spec",
 			"event", "routes_reload_spec_loaded",
 			"spec_id", spec.ID,
 			"spec_name", spec.Name,
 			"operation_count", len(ops),
 		)
-
 		for _, op := range ops {
-			r := &route{
-				spec:      spec,
-				operation: op,
-			}
-
-			// Build regex pattern from path
+			r := &route{spec: spec, operation: op}
 			r.pattern, r.paramKeys = buildPathPattern(spec.BasePath, op.Path)
-
-			e.routes[op.Method] = append(e.routes[op.Method], r)
+			routes[op.Method] = append(routes[op.Method], r)
 		}
 	}
 
 	// Sort routes by specificity (more specific patterns first)
-	for method := range e.routes {
-		sortRoutes(e.routes[method])
+	for method := range routes {
+		sortRoutes(routes[method])
 	}
 
+	e.mu.Lock()
+	e.routes = routes
+	e.mu.Unlock()
+	e.resetRuntimeWarnings()
+
 	// Update active-specs gauge
-	metrics.ActiveSpecsTotal.Set(float64(len(specs)))
+	metrics.ActiveSpecsTotal.Set(float64(enabled))
 	logger.Info("Reloaded proxy routes",
 		"event", "routes_reloaded",
-		"enabled_specs", len(specs),
-		"registered_methods", len(e.routes),
+		"enabled_specs", enabled,
+		"registered_methods", len(routes),
 	)
+}
 
-	return nil
+// resolveRoute returns hit with its spec and operation taken from view, or
+// nil when view no longer has them (the request raced a change to the spec).
+func resolveRoute(view catalog.Reader, hit *route) *route {
+	if hit == nil {
+		return nil
+	}
+	spec, ok := view.Spec(hit.spec.ID)
+	if !ok || !spec.Enabled {
+		return nil
+	}
+	op, ok := view.Operation(hit.operation.ID)
+	if !ok {
+		return nil
+	}
+	return &route{spec: spec, operation: op, pattern: hit.pattern, paramKeys: hit.paramKeys}
 }
 
 // buildPathPattern converts an OpenAPI path pattern to a regex
@@ -279,7 +234,10 @@ func sortRoutes(routes []*route) {
 		}
 
 		// Same number of params, sort by path length (longer = more specific)
-		return len(routes[i].operation.Path) > len(routes[j].operation.Path)
+		if len(routes[i].operation.Path) != len(routes[j].operation.Path) {
+			return len(routes[i].operation.Path) > len(routes[j].operation.Path)
+		}
+		return routes[i].operation.ID < routes[j].operation.ID
 	})
 }
 
@@ -308,14 +266,18 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		requestBody = string(bodyBytes)
 	}
 
+	// The request reads all of its configuration from this one view.
+	view := e.cat.View()
+
 	// ① Operation matching
 	e.mu.RLock()
-	matchedRoute, pathParams := e.matchRoute(r.Method, r.URL.Path)
+	hit, pathParams := e.matchRoute(r.Method, r.URL.Path)
 	e.mu.RUnlock()
+	matchedRoute := resolveRoute(view, hit)
 
 	if matchedRoute == nil {
 		reqLogger.Info("No route matched incoming request", "event", "proxy_route_unmatched")
-		e.recordUnmatchedTrace(r, requestBody, startTime)
+		e.recordUnmatchedTrace(view, r, requestBody, startTime)
 		metrics.UnmatchedRequestsTotal.Inc()
 		http.NotFound(w, r)
 		return
@@ -380,18 +342,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Load response configs for the operation (needed for steps ③ and ⑦)
-	responseConfigs, respErr := e.store.GetResponseConfigsByOperation(matchedRoute.operation.ID)
-	if respErr != nil {
-		reqLogger.Error("Failed to load response configs for operation",
-			"event", "response_configs_load_failed",
-			"error", respErr,
-		)
-	} else {
-		reqLogger.Debug("Loaded response configs for operation",
-			"event", "response_configs_loaded",
-			"config_count", len(responseConfigs),
-		)
-	}
+	responseConfigs := view.Responses(matchedRoute.operation.ID)
+	reqLogger.Debug("Loaded response configs for operation",
+		"event", "response_configs_loaded",
+		"config_count", len(responseConfigs),
+	)
 
 	enabledTags := make(map[string]struct{})
 	enabledTags[models.DefaultTagName] = struct{}{}
@@ -400,7 +355,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ③ Recorded response check — signature-based, runs BEFORE scripts
-	if respErr == nil && len(responseConfigs) > 0 {
+	if len(responseConfigs) > 0 {
 		if recorded := e.findRecordedResponse(responseConfigs, signature); recorded != nil {
 			reqLogger.Info("Selected recorded response (pre-script)",
 				"event", "response_config_selected",
@@ -409,7 +364,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"response_origin", recorded.EffectiveOrigin(),
 				"response_tier", models.TraceResponseTierRecorded,
 			)
-			e.serveMatchedConfig(w, r, recorded, pathParams, requestBody, signature, startTime,
+			e.serveMatchedConfig(w, r, view, recorded, pathParams, requestBody, signature, startTime,
 				matchedRoute, sess, lazySession, &sessionIsNew,
 				nil, nil, nil, nil, nil, // no scripts, no validations at this stage
 				nil, nil, nil, // no early collections, no pipeline at this stage
@@ -463,11 +418,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Spec-scope pipeline: scripts, validations, collections interleaved by Order.
 	var pipelineTrace []models.PipelineTraceItem
 	{
-		specBindings, _ := e.store.GetSpecScriptBindings(matchedRoute.spec.ID)
-		specRules, _ := e.store.ListValidationRulesBySpec(matchedRoute.spec.ID)
-		specMappings, _ := e.store.GetCollectionMappingsBySpec(matchedRoute.spec.ID)
+		scope := models.SpecScope(matchedRoute.spec.ID)
 		sTraces, vTraces, cTraces, pItems, _ := e.runScopePipeline(
-			r.Context(), "spec", specBindings, specRules, specMappings,
+			r.Context(), view, "spec", view.Bindings(scope), view.Validations(scope), view.Mappings(scope),
 			scriptInput, collReqCtxEarly, collSessEarly, reqData,
 		)
 		scriptTraces = append(scriptTraces, sTraces...)
@@ -602,11 +555,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Operation-scope pipeline: scripts, validations, collections interleaved by Order.
 	{
-		opBindings, _ := e.store.GetScriptBindings(matchedRoute.operation.ID)
-		opRules, _ := e.store.ListValidationRulesByOperation(matchedRoute.operation.ID)
-		opMappings, _ := e.store.GetCollectionMappingsByOperation(matchedRoute.operation.ID)
+		scope := models.OperationScope(matchedRoute.operation.ID)
 		sTraces, vTraces, cTraces, pItems, _ := e.runScopePipeline(
-			r.Context(), "operation", opBindings, opRules, opMappings,
+			r.Context(), view, "operation", view.Bindings(scope), view.Validations(scope), view.Mappings(scope),
 			scriptInput, collReqCtxEarly, collSessEarly, reqData,
 		)
 		scriptTraces = append(scriptTraces, sTraces...)
@@ -643,7 +594,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if matchSess == nil && lazySession != nil {
 		matchSess = lazySession
 	}
-	if respErr == nil && len(responseConfigs) > 0 {
+	if len(responseConfigs) > 0 {
 		typedReq := &collection.TypedRequestContext{
 			PathParams:  pathParams,
 			QueryParams: r.URL.Query(),
@@ -652,7 +603,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var matchErr error
 		matchedConfig, collMatch, collAttempts, matchErr = e.findMatchingResponseConfig(
-			responseConfigs, reqData, enabledTags, matchedRoute.operation, typedReq, matchSess,
+			responseConfigs, reqData, enabledTags, matchedRoute.spec, matchedRoute.operation, typedReq, matchSess,
 		)
 		if matchErr != nil {
 			reqLogger.Error("Collection response matching failed",
@@ -687,13 +638,13 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// ⑧ AI fallback — evaluate AI conditions (uses ScriptOutput + ValidationOutput)
 	requestedScenarioName := strings.TrimSpace(r.Header.Get("X-Virtual-AI-Scenario"))
-	appliedScenario := e.resolveAIScenario(requestedScenarioName)
+	appliedScenario := e.resolveAIScenario(view, requestedScenarioName)
 
 	if matchedConfig == nil {
 		aiActivated, aiSkippedReason := e.aiConditionsMet(matchedRoute.spec, reqData)
 		if aiActivated {
 			reqLogger.Info("Using AI fallback for unmatched request", "event", "ai_fallback_selected")
-			opCtx := e.buildAIOperationContext(matchedRoute.operation)
+			opCtx := e.buildAIOperationContext(matchedRoute.spec, matchedRoute.operation)
 			reqLogger.Debug("Starting AI runtime response generation", "event", "ai_runtime_generation_started")
 			aiResp, aiErr := e.aiGenerator.GenerateRuntimeResponse(r.Context(), opCtx, ai.RuntimeRequestContext{
 				PathParams:  pathParams,
@@ -948,7 +899,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Step ⑦ found a matching config — serve it
-	e.serveMatchedConfig(w, r, matchedConfig, pathParams, requestBody, signature, startTime,
+	e.serveMatchedConfig(w, r, view, matchedConfig, pathParams, requestBody, signature, startTime,
 		matchedRoute, sess, lazySession, &sessionIsNew,
 		scriptInput, scriptOutput, scriptTraces,
 		validationOutput, validationTraces,
@@ -968,6 +919,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (e *Engine) serveMatchedConfig(
 	w http.ResponseWriter,
 	r *http.Request,
+	view catalog.Reader,
 	matchedConfig *models.ResponseConfig,
 	pathParams map[string]string,
 	requestBody string,
@@ -1041,10 +993,9 @@ func (e *Engine) serveMatchedConfig(
 			CollectionOutput: collectionOutput,
 		}
 
-		respBindings, _ := e.store.GetResponseScriptBindings(matchedConfig.ID)
-		respMappings, _ := e.store.GetCollectionMappingsByResponse(matchedConfig.ID)
+		scope := models.ResponseScope(matchedConfig.ID)
 		respScriptTraces, _, respCollTraces, respPipelineItems, _ := e.runScopePipeline(
-			r.Context(), "response", respBindings, nil, respMappings,
+			r.Context(), view, "response", view.Bindings(scope), nil, view.Mappings(scope),
 			scriptInput, respCollReq, sessForResp, respReqData,
 		)
 		scriptTraces = append(scriptTraces, respScriptTraces...)
@@ -1303,7 +1254,7 @@ func (e *Engine) findRecordedResponse(configs []*models.ResponseConfig, signatur
 			sorted = append(sorted, cfg)
 		}
 	}
-	sort.Slice(sorted, func(i, j int) bool {
+	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].Priority < sorted[j].Priority
 	})
 	for _, cfg := range sorted {
@@ -1334,11 +1285,12 @@ func (e *Engine) findMatchingResponseConfig(
 	configs []*models.ResponseConfig,
 	reqData *condition.RequestData,
 	enabledTags map[string]struct{},
+	spec *models.Spec,
 	op *models.Operation,
 	typedReq *collection.TypedRequestContext,
 	sess store.SessionState,
 ) (*models.ResponseConfig, *collectionresponse.MatchResult, []models.CollectionResponseAttempt, error) {
-	sort.Slice(configs, func(i, j int) bool {
+	sort.SliceStable(configs, func(i, j int) bool {
 		return configs[i].Priority < configs[j].Priority
 	})
 	var attempts []models.CollectionResponseAttempt
@@ -1376,7 +1328,7 @@ func (e *Engine) findMatchingResponseConfig(
 		}
 
 		started := time.Now()
-		match, err := e.collResponseService.TryMatch(op, cfg, typedReq, sess)
+		match, err := e.collResponseService.TryMatch(spec.Content, op, cfg, typedReq, sess)
 		mode := models.QueryMode(cfg.CollectionResponse.Primary.Mode)
 		if mode == "" {
 			mode = models.QueryModeFindOne
@@ -1541,19 +1493,6 @@ func (e *Engine) aiConditionsMet(spec *models.Spec, reqData *condition.RequestDa
 	return false, "conditions-not-matched"
 }
 
-// loadValidationRules loads spec-level + operation-level validation rules sorted by Order.
-func (e *Engine) loadValidationRules(specID, operationID string) []*models.ValidationRule {
-	var rules []*models.ValidationRule
-	if specRules, err := e.store.ListValidationRulesBySpec(specID); err == nil {
-		rules = append(rules, specRules...)
-	}
-	if opRules, err := e.store.ListValidationRulesByOperation(operationID); err == nil {
-		rules = append(rules, opRules...)
-	}
-	sort.Slice(rules, func(i, j int) bool { return rules[i].Order < rules[j].Order })
-	return rules
-}
-
 func (e *Engine) warnModeUnavailable(spec *models.Spec, mode, reason string) {
 	if spec == nil {
 		return
@@ -1583,9 +1522,9 @@ func (e *Engine) resetRuntimeWarnings() {
 	e.runtimeWarnings = make(map[string]struct{})
 }
 
-func (e *Engine) resolveAIScenario(requested string) *ai.RuntimeScenario {
-	scenarios, err := e.store.ListAIScenarios()
-	if err != nil || len(scenarios) == 0 {
+func (e *Engine) resolveAIScenario(view catalog.Reader, requested string) *ai.RuntimeScenario {
+	scenarios := view.AIScenarios()
+	if len(scenarios) == 0 {
 		return nil
 	}
 
@@ -1618,7 +1557,7 @@ func aiScenarioName(scenario *ai.RuntimeScenario) string {
 	return scenario.Name
 }
 
-func (e *Engine) buildAIOperationContext(op *models.Operation) ai.OperationContext {
+func (e *Engine) buildAIOperationContext(spec *models.Spec, op *models.Operation) ai.OperationContext {
 	opCtx := ai.OperationContext{
 		Method:          op.Method,
 		Path:            op.Path,
@@ -1627,8 +1566,7 @@ func (e *Engine) buildAIOperationContext(op *models.Operation) ai.OperationConte
 		ExampleResponse: op.ExampleResponse,
 	}
 
-	spec, err := e.store.GetSpec(op.SpecID)
-	if err != nil || spec.Content == "" {
+	if spec == nil || spec.Content == "" {
 		return opCtx
 	}
 
@@ -1801,6 +1739,7 @@ func (e *Engine) GetRegisteredRoutes() map[string][]string {
 // pipelineItem is a unified step in the mixed-order pipeline.
 type pipelineItem struct {
 	order    int
+	id       string
 	stepType models.PipelineStepType
 	binding  *models.ScriptBinding
 	rule     *models.ValidationRule
@@ -1819,7 +1758,8 @@ func stepTypeOrder(t models.PipelineStepType) int {
 }
 
 // runScopePipeline executes scripts, validation rules, and collection mappings in
-// their user-defined Order sequence. reqData is updated in-place so that later
+// their user-defined Order sequence; ties run scripts, then validations, then
+// collections, and then by ID, so the order is the same on every backend. reqData is updated in-place so that later
 // steps in the same scope see the outputs of earlier steps. On validation failure,
 // the remaining steps are skipped and aborted=true is returned.
 // scope ("spec", "operation", "response") is stamped on each trace for observability.
@@ -1827,6 +1767,7 @@ func stepTypeOrder(t models.PipelineStepType) int {
 // unified pipeline timeline in the trace.
 func (e *Engine) runScopePipeline(
 	ctx context.Context,
+	view catalog.Reader,
 	scope string,
 	bindings []*models.ScriptBinding,
 	rules []*models.ValidationRule,
@@ -1839,17 +1780,17 @@ func (e *Engine) runScopePipeline(
 	var items []pipelineItem
 	for _, b := range bindings {
 		if b != nil && b.Enabled {
-			items = append(items, pipelineItem{order: b.Order, stepType: models.PipelineStepScript, binding: b})
+			items = append(items, pipelineItem{order: b.Order, id: b.ID, stepType: models.PipelineStepScript, binding: b})
 		}
 	}
 	for _, r := range rules {
 		if r != nil && r.Enabled {
-			items = append(items, pipelineItem{order: r.Order, stepType: models.PipelineStepValidation, rule: r})
+			items = append(items, pipelineItem{order: r.Order, id: r.ID, stepType: models.PipelineStepValidation, rule: r})
 		}
 	}
 	for _, m := range mappings {
 		if m != nil && m.Enabled {
-			items = append(items, pipelineItem{order: m.Order, stepType: models.PipelineStepCollection, mapping: m})
+			items = append(items, pipelineItem{order: m.Order, id: m.ID, stepType: models.PipelineStepCollection, mapping: m})
 		}
 	}
 
@@ -1857,7 +1798,10 @@ func (e *Engine) runScopePipeline(
 		if items[i].order != items[j].order {
 			return items[i].order < items[j].order
 		}
-		return stepTypeOrder(items[i].stepType) < stepTypeOrder(items[j].stepType)
+		if ti, tj := stepTypeOrder(items[i].stepType), stepTypeOrder(items[j].stepType); ti != tj {
+			return ti < tj
+		}
+		return items[i].id < items[j].id
 	})
 
 	for _, item := range items {
@@ -1866,7 +1810,7 @@ func (e *Engine) runScopePipeline(
 			if scriptInput == nil {
 				continue
 			}
-			out, trace := e.scriptEngine.RunOneBinding(ctx, item.binding, scriptInput, sess)
+			out, trace := e.scriptEngine.RunOneBinding(ctx, view, item.binding, scriptInput, sess)
 			trace.Scope = scope
 			scriptTraces = append(scriptTraces, trace)
 			pipelineItems = append(pipelineItems, models.PipelineTraceItem{
@@ -1922,16 +1866,11 @@ func (e *Engine) runScopePipeline(
 
 // recordUnmatchedTrace records a trace for requests that don't match any operation
 // This helps debug requests that are failing to match
-func (e *Engine) recordUnmatchedTrace(r *http.Request, requestBody string, startTime time.Time) {
-	// Check if any spec has tracing enabled
-	specs, err := e.store.GetEnabledSpecs()
-	if err != nil {
-		return
-	}
-
+func (e *Engine) recordUnmatchedTrace(view catalog.Reader, r *http.Request, requestBody string, startTime time.Time) {
+	// Check if any enabled spec has tracing enabled
 	var tracingEnabled bool
-	for _, spec := range specs {
-		if spec.Tracing {
+	for _, spec := range view.Specs() {
+		if spec.Enabled && spec.Tracing {
 			tracingEnabled = true
 			break
 		}

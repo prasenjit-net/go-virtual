@@ -83,6 +83,7 @@ export default function ScriptBindingsPanel(props: Props) {
         outputKey: binding.outputKey,
         order: binding.order,
         enabled: binding.enabled,
+        rev: binding.rev,
         ...overrides,
     })
 
@@ -109,15 +110,16 @@ export default function ScriptBindingsPanel(props: Props) {
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (bindingId: string) => isResponse
+        mutationFn: (binding: ScriptBinding) => isResponse
             ? responseScriptBindingsApi.delete(
                 (props as ResponseProps).operationId,
                 responseConfigId!,
-                bindingId,
+                binding.id,
+                binding.rev,
               )
             : isSpec
-                ? specScriptBindingsApi.delete((props as SpecProps).specId, bindingId)
-                : scriptBindingsApi.delete((props as OperationProps).operationId, bindingId),
+                ? specScriptBindingsApi.delete((props as SpecProps).specId, binding.id, binding.rev)
+                : scriptBindingsApi.delete((props as OperationProps).operationId, binding.id, binding.rev),
         onSuccess: invalidate,
     })
 
@@ -300,7 +302,7 @@ export default function ScriptBindingsPanel(props: Props) {
                                     <button
                                         onClick={() => {
                                             if (confirm(`Remove binding for "${binding.scriptName || binding.scriptId}"?`)) {
-                                                deleteMutation.mutate(binding.id)
+                                                deleteMutation.mutate(binding)
                                             }
                                         }}
                                         className="p-1.5 text-gray-400 dark:text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"

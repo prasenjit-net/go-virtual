@@ -8,17 +8,21 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
+)
+
+// Operation IDs derived from the test specs.
+var (
+	op1ID = catalogtest.OpID("spec-1", "GET", "/test")
 )
 
 // seedResponseConfig creates the prerequisite spec, operation, and response config.
-func seedResponseConfig(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func seedResponseConfig(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	handler, store, r := setupTestHandler(t)
-	_ = store.CreateSpec(&models.Spec{ID: "spec-1", Name: "S"})
-	_ = store.CreateOperation(&models.Operation{ID: "op-1", SpecID: "spec-1", Method: "GET", Path: "/test"})
-	_ = store.CreateResponseConfig(&models.ResponseConfig{ID: "rc-1", OperationID: "op-1", Name: "Default", StatusCode: 200})
+	catalogtest.AddSpec(t, store, &models.Spec{ID: "spec-1", Name: "S"}, &models.Operation{Method: "GET", Path: "/test"})
+	_ = store.CreateResponseConfig(&models.ResponseConfig{ID: "rc-1", OperationID: op1ID, Name: "Default", StatusCode: 200})
 	return handler, store, r
 }
 
@@ -37,7 +41,7 @@ func TestListCollectionMappings(t *testing.T) {
 	})
 
 	r.GET("/operations/:id/responses/:respId/mappings", handler.ListCollectionMappings)
-	req := httptest.NewRequest("GET", "/operations/op-1/responses/rc-1/mappings", nil)
+	req := httptest.NewRequest("GET", "/operations/"+op1ID+"/responses/rc-1/mappings", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -55,7 +59,7 @@ func TestListCollectionMappings_Empty(t *testing.T) {
 	handler, _, r := seedResponseConfig(t)
 
 	r.GET("/operations/:id/responses/:respId/mappings", handler.ListCollectionMappings)
-	req := httptest.NewRequest("GET", "/operations/op-1/responses/rc-1/mappings", nil)
+	req := httptest.NewRequest("GET", "/operations/"+op1ID+"/responses/rc-1/mappings", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -73,7 +77,7 @@ func TestListCollectionMappings_NotFound(t *testing.T) {
 	handler, _, r := setupTestHandler(t)
 	r.GET("/operations/:id/responses/:respId/mappings", handler.ListCollectionMappings)
 
-	req := httptest.NewRequest("GET", "/operations/op-1/responses/nonexistent/mappings", nil)
+	req := httptest.NewRequest("GET", "/operations/"+op1ID+"/responses/nonexistent/mappings", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -95,7 +99,7 @@ func TestCreateCollectionMapping(t *testing.T) {
 		"enabled":        true,
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses/rc-1/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -129,7 +133,7 @@ func TestCreateCollectionMapping_NotFound(t *testing.T) {
 		"operation":      "find-one",
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses/nonexistent/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses/nonexistent/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -148,7 +152,7 @@ func TestCreateCollectionMapping_MissingCollectionName(t *testing.T) {
 		"operation": "find-one",
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses/rc-1/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -167,7 +171,7 @@ func TestCreateCollectionMapping_MissingOutputKey(t *testing.T) {
 		"operation":      "find-one",
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses/rc-1/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -186,7 +190,7 @@ func TestCreateCollectionMapping_MissingOperation(t *testing.T) {
 		"outputKey":      "result",
 	}
 	jsonBody, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/operations/op-1/responses/rc-1/mappings", bytes.NewReader(jsonBody))
+	req := httptest.NewRequest("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", bytes.NewReader(jsonBody))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -342,13 +346,13 @@ func TestMappingDefaultsAPISaveAndUpdate(t *testing.T) {
 		return w
 	}
 	for _, value := range []string{`null`, `true`, `42`} {
-		w := send("POST", "/operations/op-1/responses/rc-1/mappings", `{"collectionName":"users","outputKey":"users","operation":"find-one","filterRules":[{"targetField":"id","sourceType":"query","sourceKey":"id","defaultValue":`+value+`}]}`)
+		w := send("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", `{"collectionName":"users","outputKey":"users","operation":"find-one","filterRules":[{"targetField":"id","sourceType":"query","sourceKey":"id","defaultValue":`+value+`}]}`)
 		if w.Code != 400 {
 			t.Fatalf("invalid default accepted: %d %s", w.Code, w.Body.String())
 		}
 	}
 	raw := `{"collectionName":"users","outputKey":"users","operation":"find-one","filterRules":[{"targetField":"id","sourceType":"query","sourceKey":"id","defaultValue":""}]}`
-	w := send("POST", "/operations/op-1/responses/rc-1/mappings", raw)
+	w := send("POST", "/operations/"+op1ID+"/responses/rc-1/mappings", raw)
 	if w.Code != 201 {
 		t.Fatalf("create: %s", w.Body.String())
 	}

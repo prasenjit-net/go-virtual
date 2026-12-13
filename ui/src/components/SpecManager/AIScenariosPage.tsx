@@ -304,15 +304,18 @@ export default function AIScenariosPage() {
     })
 
     const updateMutation = useMutation({
-        mutationFn: (scenarioId: string) => aiScenariosApi.update(scenarioId, draftToPayload(editDraft)),
+        // The draft is refilled whenever the selected scenario changes, so the
+        // save is based on the selected scenario's rev.
+        mutationFn: (scenario: AIScenario) => aiScenariosApi.update(scenario.id, draftToPayload(editDraft), scenario.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ai-scenarios'] })
         },
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (scenarioId: string) => aiScenariosApi.delete(scenarioId),
-        onSuccess: (_, deletedId) => {
+        mutationFn: (scenario: AIScenario) => aiScenariosApi.delete(scenario.id, scenario.rev),
+        onSuccess: (_, deleted) => {
+            const deletedId = deleted.id
             const remaining = scenarios.filter((scenario) => scenario.id !== deletedId)
             setSelectedScenarioId(remaining[0]?.id ?? 'new')
             queryClient.invalidateQueries({ queryKey: ['ai-scenarios'] })
@@ -415,7 +418,7 @@ export default function AIScenariosPage() {
                                 scenario={scenario}
                                 selected={selectedScenarioId === scenario.id}
                                 onSelect={() => setSelectedScenarioId(scenario.id)}
-                                onDelete={() => deleteMutation.mutate(scenario.id)}
+                                onDelete={() => deleteMutation.mutate(scenario)}
                                 deleting={deleteMutation.isPending}
                             />
                         ))}
@@ -441,7 +444,7 @@ export default function AIScenariosPage() {
                             draft={editDraft}
                             setDraft={setEditDraft}
                             onReset={() => setEditDraft(scenarioToDraft(selectedScenario))}
-                            onSave={() => updateMutation.mutate(selectedScenario.id)}
+                            onSave={() => updateMutation.mutate(selectedScenario)}
                             saveLabel="Save Changes"
                             saving={updateMutation.isPending}
                         />

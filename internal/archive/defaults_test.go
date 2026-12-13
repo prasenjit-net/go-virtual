@@ -2,14 +2,16 @@ package archive_test
 
 import (
 	"encoding/json"
+	"testing"
+
 	"github.com/prasenjit/go-virtual/internal/archive"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
-	"testing"
 )
 
 func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
-	src := storage.NewMemoryStorage()
+	src := catalogtest.NewStore(t)
 	seedStorage(t, src)
 	cfg, err := src.GetResponseConfig("resp-001")
 	if err != nil {
@@ -21,12 +23,12 @@ func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
 	if err := src.UpdateResponseConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	raw, _, err := archive.BuildZIP("defaults", src, newTestStore(t), nil)
+	raw, _, err := archive.BuildZIP("defaults", src.Catalog(), newTestStore(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst := storage.NewMemoryStorage()
-	result, err := archive.ApplyZIP(raw, archive.RestoreOptions{}, dst, newTestStore(t), nil)
+	dst := catalogtest.NewStore(t)
+	result, err := archive.ApplyZIP(raw, archive.RestoreOptions{}, dst.Catalog(), newTestStore(t), nil)
 	if err != nil || len(result.Errors) > 0 {
 		t.Fatalf("restore: %v %v", result, err)
 	}
@@ -41,20 +43,24 @@ func TestCollectionResponseDefaultsArchiveRoundTrip(t *testing.T) {
 
 func TestStandaloneMapperDefaultFilePersistence(t *testing.T) {
 	dir := t.TempDir()
-	src, err := storage.NewFileStorage(dir)
-	if err != nil {
-		t.Fatal(err)
+	openFile := func() *catalogtest.Store {
+		b, err := storage.OpenFileBackend(dir, storage.FileOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return catalogtest.OpenStore(t, b)
 	}
+	src := openFile()
 	seedStorage(t, src)
 	empty := ""
 	mapping := &models.CollectionMapping{ID: "defaults-map", SpecID: "spec-001", CollectionName: "pets", OutputKey: "pet", Operation: models.ColOpFindOne, FilterRules: []models.FieldMappingRule{{TargetField: "id", SourceType: "query", SourceKey: "id", DefaultValue: &empty}}}
 	if err := src.CreateCollectionMapping(mapping); err != nil {
 		t.Fatal(err)
 	}
-	dst, err := storage.NewFileStorage(dir)
-	if err != nil {
+	if err := src.Close(); err != nil {
 		t.Fatal(err)
 	}
+	dst := openFile()
 	saved, err := dst.GetCollectionMapping(mapping.ID)
 	if err != nil || saved.FilterRules[0].DefaultValue == nil || *saved.FilterRules[0].DefaultValue != "" {
 		t.Fatalf("default lost: %+v %v", saved, err)

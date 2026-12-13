@@ -19,6 +19,8 @@ import {
 } from 'lucide-react'
 import { LogoFull } from './Logo'
 import { brandingApi } from '../services/api'
+import { useWriteErrors } from '../services/writeErrors'
+import WriteErrorBanner from './WriteErrorBanner'
 import type { Branding } from '../types'
 import clsx from 'clsx'
 
@@ -55,6 +57,7 @@ const applyThemeMode = (mode: ThemeMode) => {
 }
 
 export default function Layout() {
+    const reloadToken = useWriteErrors((s) => s.reloadToken)
     const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialTheme)
     const [sidebarOpen, setSidebarOpen] = useState(false)
 
@@ -238,8 +241,10 @@ export default function Layout() {
 
             {/* Main Content — top padding on mobile for the top bar */}
             <main className="flex-1 overflow-y-auto min-w-0 pt-14 lg:pt-0">
-                <Outlet />
+                {/* Keyed on reloadToken: "Reload" after a conflict remounts the page. */}
+                <Outlet key={reloadToken} />
             </main>
+            <WriteErrorBanner />
         </div>
     )
 }

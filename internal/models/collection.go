@@ -75,6 +75,8 @@ type CollectionMappingInput struct {
 	OutputKey      string             `json:"outputKey"`
 	Order          int                `json:"order"`
 	Enabled        bool               `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // CollectionTrace captures execution of one CollectionMapping within a request.
