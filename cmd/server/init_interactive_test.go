@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
 // ── prompter unit tests ────────────────────────────────────────────────────
@@ -346,6 +349,63 @@ func TestRunInit_NonInteractive_CreatesFiles(t *testing.T) {
 	content, _ := os.ReadFile(configFile)
 	if !strings.Contains(string(content), "port:") {
 		t.Error("config.yaml missing port:")
+	}
+}
+
+func TestRunInit_DataFolderOpens(t *testing.T) {
+	dir := t.TempDir()
+
+	origPath, origForce, origNI := initPath, initForce, initNoInteractive
+	defer func() { initPath, initForce, initNoInteractive = origPath, origForce, origNI }()
+
+	initPath = dir
+	initForce = false
+	initNoInteractive = true
+
+	if err := runInit(nil, nil); err != nil {
+		t.Fatalf("runInit: %v", err)
+	}
+
+	dataDir := filepath.Join(dir, "data")
+	meta, err := os.ReadFile(filepath.Join(dataDir, storage.MetaFileName))
+	if err != nil {
+		t.Fatalf("meta.json not created: %v", err)
+	}
+	if err := storage.CheckMetaFile(meta); err != nil {
+		t.Fatalf("meta.json: %v", err)
+	}
+	if fi, err := os.Stat(filepath.Join(dataDir, "collections")); err != nil || !fi.IsDir() {
+		t.Errorf("collections/ not created: %v", err)
+	}
+	for _, old := range []string{"specs", "responses"} {
+		if _, err := os.Stat(filepath.Join(dataDir, old)); err == nil {
+			t.Errorf("init created old-layout folder %s", old)
+		}
+	}
+
+	b, err := storage.OpenFileBackend(dataDir, storage.FileOptions{})
+	if err != nil {
+		t.Fatalf("data folder from init does not open: %v", err)
+	}
+	_ = b.Close()
+}
+
+func TestRunInit_RefusesOldLayout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "data", "specs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origPath, origForce, origNI := initPath, initForce, initNoInteractive
+	defer func() { initPath, initForce, initNoInteractive = origPath, origForce, origNI }()
+
+	initPath = dir
+	initForce = false
+	initNoInteractive = true
+
+	err := runInit(nil, nil)
+	if err == nil || !errors.Is(err, storage.ErrOldLayout) {
+		t.Fatalf("runInit error = %v, want ErrOldLayout", err)
 	}
 }
 
