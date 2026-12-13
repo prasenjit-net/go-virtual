@@ -10,11 +10,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/ai"
 	"github.com/prasenjit/go-virtual/internal/archive"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -22,7 +22,7 @@ import (
 
 // RouterConfig holds all dependencies and options for creating a Router.
 type RouterConfig struct {
-	Store             storage.Storage
+	Catalog           *catalog.Catalog
 	StatsCollector    *stats.Collector
 	TracingService    *tracing.Service
 	ProxyEngine       *proxy.Engine
@@ -58,7 +58,7 @@ func NewRouter(cfg RouterConfig) *Router {
 
 	// Create handler with all dependencies in one shot — no post-construction setters needed.
 	r.handler = NewHandler(HandlerConfig{
-		Store:             cfg.Store,
+		Catalog:           cfg.Catalog,
 		StatsCollector:    cfg.StatsCollector,
 		TracingService:    cfg.TracingService,
 		ProxyEngine:       cfg.ProxyEngine,

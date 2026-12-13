@@ -42,7 +42,7 @@ func setupTestHandlerWithStore(t *testing.T) (*Handler, *store.GlobalStore, *sto
 	collBackend := store.NewMemoryCollectionBackend()
 
 	handler := NewHandler(HandlerConfig{
-		Store:             stor,
+		Catalog:             stor.Catalog(),
 		StatsCollector:    collector,
 		TracingService:    tracingSvc,
 		ProxyEngine:       proxyEngine,
@@ -79,7 +79,7 @@ func setupTestHandlerWithCollections(t *testing.T) (*Handler, *store.GlobalStore
 	collBackend := store.NewMemoryCollectionBackend()
 
 	handler := NewHandler(HandlerConfig{
-		Store:             stor,
+		Catalog:             stor.Catalog(),
 		StatsCollector:    collector,
 		TracingService:    tracingSvc,
 		ProxyEngine:       proxyEngine,

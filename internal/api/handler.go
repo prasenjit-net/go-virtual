@@ -8,6 +8,7 @@ import (
 
 	"github.com/prasenjit/go-virtual/internal/ai"
 	"github.com/prasenjit/go-virtual/internal/archive"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/collectionresponse"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/parser"
@@ -22,7 +23,7 @@ import (
 
 // HandlerConfig holds all dependencies for the API handler.
 type HandlerConfig struct {
-	Store             storage.Storage
+	Catalog           *catalog.Catalog
 	StatsCollector    *stats.Collector
 	TracingService    *tracing.Service
 	ProxyEngine       *proxy.Engine
@@ -37,6 +38,9 @@ type HandlerConfig struct {
 
 // Handler handles API requests
 type Handler struct {
+	cat *catalog.Catalog
+	// store is the old storage interface over cat, for the handlers that
+	// have not moved to the catalog yet.
 	store             storage.Storage
 	statsCollector    *stats.Collector
 	tracingService    *tracing.Service
@@ -67,7 +71,8 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		b.AppSubtitle = "API Mock & Virtualization"
 	}
 	h := &Handler{
-		store:             cfg.Store,
+		cat:               cfg.Catalog,
+		store:             catalog.NewLegacyStore(cfg.Catalog),
 		statsCollector:    cfg.StatsCollector,
 		tracingService:    cfg.TracingService,
 		proxyEngine:       cfg.ProxyEngine,

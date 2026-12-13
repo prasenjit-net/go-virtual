@@ -316,7 +316,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	// Setup router — all dependencies injected upfront, no post-construction setters.
 	router := api.NewRouter(api.RouterConfig{
-		Store:             store,
+		Catalog:           cat,
 		StatsCollector:    statsCollector,
 		TracingService:    tracingService,
 		ProxyEngine:       proxyEngine,

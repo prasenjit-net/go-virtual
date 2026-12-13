@@ -5,18 +5,14 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/scripting"
 )
 
 // ListScripts returns all scripts (metadata only, no source).
 func (h *Handler) ListScripts(c *gin.Context) {
-	scripts, err := h.store.GetAllScripts()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
+	scripts := h.cat.View().Scripts()
 	result := make([]map[string]any, len(scripts))
 	for i, s := range scripts {
 		result[i] = map[string]any{
@@ -66,88 +62,98 @@ func (h *Handler) CreateScript(c *gin.Context) {
 		UpdatedAt:   now,
 	}
 
-	if err := h.store.CreateScript(script); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if !h.update(c, func(tx *catalog.Tx) error { return tx.Insert(script) }) {
 		return
 	}
 
+	setETag(c, script.Rev)
 	c.JSON(http.StatusCreated, script)
 }
 
 // GetScript retrieves a script by ID (includes source).
 func (h *Handler) GetScript(c *gin.Context) {
-	id := c.Param("id")
-	script, err := h.store.GetScript(id)
-	if err != nil {
+	script, ok := h.cat.View().Script(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
 		return
 	}
+	setETag(c, script.Rev)
 	c.JSON(http.StatusOK, script)
 }
 
 // UpdateScript updates an existing script.
 func (h *Handler) UpdateScript(c *gin.Context) {
 	id := c.Param("id")
-	existing, err := h.store.GetScript(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
-		return
-	}
 
 	var input models.ScriptInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	// Validate source if provided
-	source := input.Source
-	if source == "" {
-		source = existing.Source
-	}
-	if source != "" {
-		if err := h.scriptEngine.CompileAndValidate(id, source); err != nil {
-			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	// Update fields
-	if input.Name != "" {
-		existing.Name = input.Name
-	}
-	existing.Description = input.Description
-	existing.Source = source
-	if input.Timeout >= 0 {
-		existing.Timeout = input.Timeout
-	}
-	existing.Enabled = input.Enabled
-	existing.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateScript(existing); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	rev, ok := clientRev(c, input.Rev)
+	if !ok {
 		return
 	}
 
-	c.JSON(http.StatusOK, existing)
+	var stored *models.Script
+	if !h.update(c, func(tx *catalog.Tx) error {
+		existing, found := tx.Script(id)
+		if !found {
+			return notFoundErr("script not found")
+		}
+
+		// Validate source if provided
+		source := input.Source
+		if source == "" {
+			source = existing.Source
+		}
+		if source != "" {
+			if err := h.scriptEngine.CompileAndValidate(id, source); err != nil {
+				return &httpError{http.StatusUnprocessableEntity, err.Error()}
+			}
+		}
+
+		// Update fields
+		if input.Name != "" {
+			existing.Name = input.Name
+		}
+		existing.Description = input.Description
+		existing.Source = source
+		if input.Timeout >= 0 {
+			existing.Timeout = input.Timeout
+		}
+		existing.Enabled = input.Enabled
+		existing.UpdatedAt = time.Now()
+		existing.Rev = rev
+		if err := tx.Put(existing); err != nil {
+			return err
+		}
+		stored = existing
+		return nil
+	}) {
+		return
+	}
+
+	setETag(c, stored.Rev)
+	c.JSON(http.StatusOK, stored)
 }
 
 // DeleteScript deletes a script and all its bindings.
 func (h *Handler) DeleteScript(c *gin.Context) {
 	id := c.Param("id")
-	if _, err := h.store.GetScript(id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
+	rev, ok := deleteRev(c)
+	if !ok {
 		return
 	}
-
-	// Remove all bindings for this script
-	if err := h.store.DeleteScriptBindingsByScript(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := h.store.DeleteScript(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if !h.update(c, func(tx *catalog.Tx) error {
+		if _, found := tx.Script(id); !found {
+			return notFoundErr("script not found")
+		}
+		if err := tx.CheckRev(models.KindScript, id, rev); err != nil {
+			return err
+		}
+		return tx.Delete(models.KindScript, id) // its bindings go with it
+	}) {
 		return
 	}
 
@@ -218,9 +224,8 @@ func (h *Handler) TestScriptSource(c *gin.Context) {
 
 // TestScript executes a saved script with a mock input.
 func (h *Handler) TestScript(c *gin.Context) {
-	id := c.Param("id")
-	script, err := h.store.GetScript(id)
-	if err != nil {
+	script, ok := h.cat.View().Script(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
 		return
 	}

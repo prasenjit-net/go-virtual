@@ -424,6 +424,15 @@ When this phase is done, delete `LegacyStore` and `internal/storage/interface.go
 - Cascade tests through the API: delete a spec and check that nothing of it remains in `Snapshot()`.
 - Pipeline reorder is atomic.
 
+**Specs, operations, responses, scripts and bindings (PR 7–8):**
+- These handlers read from `View()` and write in one `Update` each. `Handler` keeps a `LegacyStore` only for the handlers PR 9 moves.
+- `rev` checks: `If-Match` (`"3"`, `W/"3"`, or `*` for "any") or `rev` in the body; `DELETE` also takes `?rev=`. A value that is not a positive integer is a 400. `GET` and writes set `ETag`.
+- A 409 body is `{"error", "kind", "id", "rev"}`, where `rev` is the current one (`storage.RevisionConflict`). A read-only catalog gives 403.
+- An operation's `rev` is that of its `OperationSettings` record, or 0 when there is none. Setting the signature config to `null` deletes the record.
+- Spec and response binding handlers share one implementation (`handler_bindings.go`); the per-scope files are gone.
+- Response clone copies the response's script bindings and collection mappings in the same transaction.
+- Pipeline reorder: an unknown step is a 404 and nothing changes.
+
 ---
 
 ## Phase 6: Spec re-import builds on this
@@ -478,7 +487,8 @@ Not part of this plan, but it is what this plan unlocks. Update [SPEC_REIMPORT_P
 | 5 | Phase 3 MongoDB backend | 2 |
 | 6 | Phase 4 wiring, `LegacyStore`, tests on `catalogtest`, old backends deleted | 3, 4, 5 |
 | 6b | Phase 4 read-path switch (proxy, scripting, collection, collectionresponse, validation on `catalog.Reader`; fixes #10) | 6 |
-| 7–9 | Phase 5 API moved over, split by handler group: specs and operations; responses, scripts and bindings; mappings, validations, tags and AI scenarios. The last of these removes `LegacyStore` | 6 |
+| 7–8 | Phase 5 API for specs, operations, responses, scripts and bindings (one PR) | 6b |
+| 9 | Phase 5 API for mappings, validations, tags and AI scenarios; `GET /_api/system/integrity`; removes `LegacyStore` | 7–8 |
 | 10 | Phase 5 UI `rev` and 409 handling | 7 |
 | 11 | Phase 7 archives | 6 |
 | 12 | Phase 8 docs and CLAUDE.md | all |

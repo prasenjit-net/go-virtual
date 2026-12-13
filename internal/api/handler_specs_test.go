@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
@@ -1051,19 +1052,30 @@ func TestDeleteAIScenario_NotFound(t *testing.T) {
 
 // ── Private helpers ──────────────────────────────────────────────────────────
 
-func TestEnsureTagExists(t *testing.T) {
-	handler, store, _ := setupTestHandler(t)
+// Responses must use a tag that exists; the catalog enforces it.
+func TestResponseTagMustExist(t *testing.T) {
+	handler, store, r := setupTestHandler(t)
+	opID := catalogtest.AddOp(t, store, "spec-tags", "GET", "/tagged")
+	r.POST("/operations/:id/responses", handler.CreateResponseConfig)
 
-	if err := handler.ensureTagExists(models.DefaultTagName); err != nil {
-		t.Fatalf("expected default tag to be valid")
+	create := func(tag string) int {
+		body := `{"name":"r","statusCode":200,"tag":"` + tag + `"}`
+		req := httptest.NewRequest("POST", "/operations/"+opID+"/responses", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := create(models.DefaultTagName); code != http.StatusCreated {
+		t.Fatalf("default tag: got %d, want 201", code)
+	}
+	if code := create("missing"); code != http.StatusBadRequest {
+		t.Fatalf("missing tag: got %d, want 400", code)
 	}
 	if err := store.CreateTag(&models.Tag{Name: "blue"}); err != nil {
 		t.Fatalf("CreateTag error: %v", err)
 	}
-	if err := handler.ensureTagExists("blue"); err != nil {
-		t.Fatalf("expected tag to exist")
-	}
-	if err := handler.ensureTagExists("missing"); err == nil {
-		t.Fatalf("expected error for missing tag")
+	if code := create("blue"); code != http.StatusCreated {
+		t.Fatalf("created tag: got %d, want 201", code)
 	}
 }

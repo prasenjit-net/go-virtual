@@ -1,0 +1,121 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
+	"github.com/prasenjit/go-virtual/internal/storage"
+)
+
+// httpError is an error a handler raises inside a catalog transaction to end
+// it with a specific status and message.
+type httpError struct {
+	status int
+	msg    string
+}
+
+func (e *httpError) Error() string { return e.msg }
+
+func notFoundErr(msg string) error { return &httpError{http.StatusNotFound, msg} }
+
+func badRequestErr(msg string) error { return &httpError{http.StatusBadRequest, msg} }
+
+// fieldErrors is a 400 that lists field-specific validation errors.
+type fieldErrors []string
+
+func (e fieldErrors) Error() string { return strings.Join(e, "; ") }
+
+// writeStoreError writes the response for an error from a handler or the
+// catalog:
+//
+//	httpError            its own status and message
+//	fieldErrors          400 with the list in fieldErrors
+//	catalog.ErrNotFound  404
+//	catalog.ErrInvalid   400 with the validation message
+//	catalog.ErrConflict  409, with the record and its current rev
+//	catalog.ErrReadOnly  403
+//	anything else        500
+func writeStoreError(c *gin.Context, err error) {
+	var he *httpError
+	var fe fieldErrors
+	var rc *storage.RevisionConflict
+	switch {
+	case errors.As(err, &he):
+		c.JSON(he.status, gin.H{"error": he.msg})
+	case errors.As(err, &fe):
+		c.JSON(http.StatusBadRequest, gin.H{"error": fe.Error(), "fieldErrors": []string(fe)})
+	case errors.As(err, &rc):
+		body := gin.H{"error": "changed by someone else: " + err.Error(), "kind": rc.Ref.Kind, "id": rc.Ref.ID}
+		if rc.Found >= 0 {
+			body["rev"] = rc.Found
+		}
+		c.JSON(http.StatusConflict, body)
+	case errors.Is(err, catalog.ErrConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	case errors.Is(err, catalog.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, catalog.ErrInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, catalog.ErrReadOnly):
+		c.JSON(http.StatusForbidden, gin.H{"error": "the configuration is read-only on this server"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
+}
+
+// update runs fn in a catalog transaction. On failure it writes the error
+// response and returns false.
+func (h *Handler) update(c *gin.Context, fn func(tx *catalog.Tx) error) bool {
+	if err := h.cat.Update(c.Request.Context(), fn); err != nil {
+		writeStoreError(c, err)
+		return false
+	}
+	return true
+}
+
+// clientRev returns the revision a write is based on: the If-Match header
+// when present, otherwise bodyRev. 0 means the client sent none, and the
+// write is not checked (last write wins). A malformed If-Match writes a 400
+// and returns ok == false.
+func clientRev(c *gin.Context, bodyRev int64) (rev int64, ok bool) {
+	header := strings.TrimSpace(c.GetHeader("If-Match"))
+	if header == "" {
+		return bodyRev, true
+	}
+	if header == "*" {
+		return 0, true
+	}
+	v := strings.Trim(strings.TrimPrefix(header, "W/"), `"`)
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "If-Match must be a revision number, as returned in the ETag header or the rev field"})
+		return 0, false
+	}
+	return n, true
+}
+
+// deleteRev returns the revision a delete is based on: If-Match, or the rev
+// query parameter.
+func deleteRev(c *gin.Context) (int64, bool) {
+	var fromQuery int64
+	if q := c.Query("rev"); q != "" {
+		n, err := strconv.ParseInt(q, 10, 64)
+		if err != nil || n < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "rev must be a revision number"})
+			return 0, false
+		}
+		fromQuery = n
+	}
+	return clientRev(c, fromQuery)
+}
+
+// setETag sends rev as the response's ETag, for clients that use If-Match.
+func setETag(c *gin.Context, rev int64) {
+	if rev > 0 {
+		c.Header("ETag", strconv.Quote(strconv.FormatInt(rev, 10)))
+	}
+}

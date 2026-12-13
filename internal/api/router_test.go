@@ -23,7 +23,7 @@ func setupTestRouter(t *testing.T) *Router {
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(store.Catalog(), collector, tracingSvc)
 	return NewRouter(RouterConfig{
-		Store:          store,
+		Catalog:        store.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,
@@ -242,7 +242,7 @@ func TestHeadlessRouter_AdminAPIDisabled(t *testing.T) {
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 	router := NewRouter(RouterConfig{
-		Store:          stor,
+		Catalog:        stor.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,
@@ -266,7 +266,7 @@ func TestHeadlessRouter_UIDisabled(t *testing.T) {
 	tracingSvc := tracing.NewService(100)
 	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 	router := NewRouter(RouterConfig{
-		Store:          stor,
+		Catalog:        stor.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -31,29 +32,27 @@ func specResponse(spec *models.Spec, operationCount int) map[string]any {
 		"createdAt":          spec.CreatedAt,
 		"updatedAt":          spec.UpdatedAt,
 		"operationCount":     operationCount,
+		"rev":                spec.Rev,
 	}
 }
 
 // ListSpecs returns all specs
 func (h *Handler) ListSpecs(c *gin.Context) {
-	specs, err := h.store.GetAllSpecs()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+	view := h.cat.View()
+	specs := view.Specs()
 
 	// Don't include full content in list
 	result := make([]map[string]interface{}, len(specs))
 	for i, spec := range specs {
-		ops, _ := h.store.GetOperationsBySpec(spec.ID)
-		result[i] = specResponse(spec, len(ops))
+		result[i] = specResponse(spec, len(view.Operations(spec.ID)))
 		delete(result[i], "content")
 	}
 
 	c.JSON(http.StatusOK, result)
 }
 
-// CreateSpec creates a new spec
+// CreateSpec creates a new spec. Its operations are derived from the
+// content, so storing the spec is the whole write.
 func (h *Handler) CreateSpec(c *gin.Context) {
 	var input models.SpecInput
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -68,160 +67,155 @@ func (h *Handler) CreateSpec(c *gin.Context) {
 		return
 	}
 
-	// Override name if provided
+	spec := parseResult.Spec
 	if input.Name != "" {
-		parseResult.Spec.Name = input.Name
+		spec.Name = input.Name
 	}
 	if input.Description != "" {
-		parseResult.Spec.Description = input.Description
+		spec.Description = input.Description
 	}
+	spec.EnabledTags = []string{}
 
-	// Save spec
-	parseResult.Spec.EnabledTags = []string{}
-	if err := h.store.CreateSpec(parseResult.Spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if !h.update(c, func(tx *catalog.Tx) error { return tx.Insert(spec) }) {
 		return
 	}
-
-	// Save operations
-	for _, op := range parseResult.Operations {
-		if err := h.store.CreateOperation(op); err != nil {
-			// Rollback spec on error
-			h.store.DeleteSpec(parseResult.Spec.ID)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	c.JSON(http.StatusCreated, specResponse(parseResult.Spec, len(parseResult.Operations)))
+	setETag(c, spec.Rev)
+	c.JSON(http.StatusCreated, specResponse(spec, len(h.cat.View().Operations(spec.ID))))
 }
 
 // GetSpec returns a single spec
 func (h *Handler) GetSpec(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
+	view := h.cat.View()
+	spec, ok := view.Spec(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
-	ops, _ := h.store.GetOperationsBySpec(spec.ID)
-	c.JSON(http.StatusOK, specResponse(spec, len(ops)))
+	setETag(c, spec.Rev)
+	c.JSON(http.StatusOK, specResponse(spec, len(view.Operations(spec.ID))))
+}
+
+// changeSpec loads the spec named by the :id parameter in a transaction,
+// lets apply change it, and stores it, checked against the revision the
+// client sent (If-Match, else bodyRev). An error from apply is a 400. On
+// success it returns the stored spec; otherwise it has written the error.
+func (h *Handler) changeSpec(c *gin.Context, bodyRev int64, apply func(spec *models.Spec) error) (*models.Spec, bool) {
+	rev, ok := clientRev(c, bodyRev)
+	if !ok {
+		return nil, false
+	}
+	var stored *models.Spec
+	ok = h.update(c, func(tx *catalog.Tx) error {
+		spec, found := tx.Spec(c.Param("id"))
+		if !found {
+			return notFoundErr("Spec not found")
+		}
+		if err := apply(spec); err != nil {
+			return badRequestErr(err.Error())
+		}
+		spec.UpdatedAt = time.Now()
+		spec.Rev = rev
+		if err := tx.Put(spec); err != nil {
+			return err
+		}
+		stored = spec
+		return nil
+	})
+	if ok {
+		setETag(c, stored.Rev)
+	}
+	return stored, ok
 }
 
 // UpdateSpec updates a spec
 func (h *Handler) UpdateSpec(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
-	}
-
 	var update models.SpecUpdate
 	if err := c.ShouldBindJSON(&update); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Apply updates
-	if update.Name != nil {
-		spec.Name = *update.Name
-	}
-	if update.BasePath != nil {
-		spec.BasePath = *update.BasePath
-		// Need to update operations' full paths too
-		ops, _ := h.store.GetOperationsBySpec(id)
-		for _, op := range ops {
-			op.FullPath = spec.BasePath + op.Path
-			h.store.UpdateOperation(op)
+	spec, ok := h.changeSpec(c, update.Rev, func(spec *models.Spec) error {
+		if update.Name != nil {
+			spec.Name = *update.Name
 		}
-	}
-	if update.Description != nil {
-		spec.Description = *update.Description
-	}
-	if update.Enabled != nil {
-		spec.Enabled = *update.Enabled
-	}
-	if update.Tracing != nil {
-		spec.Tracing = *update.Tracing
-	}
-	if update.UseExampleFallback != nil {
-		spec.UseExampleFallback = *update.UseExampleFallback
-	}
-	if update.SignatureHeaders != nil {
-		spec.SignatureHeaders = append([]string{}, (*update.SignatureHeaders)...)
-	}
-	if update.BackendURI != nil {
-		spec.BackendURI = *update.BackendURI
-		if spec.BackendURI == "" {
-			policy := spec.EffectiveModePolicy()
-			policy.Proxy.Enabled = false
-			if err := h.setSpecModePolicy(spec, policy); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-				return
+		if update.BasePath != nil {
+			// Operation paths follow: they are derived from the spec.
+			spec.BasePath = *update.BasePath
+		}
+		if update.Description != nil {
+			spec.Description = *update.Description
+		}
+		if update.Enabled != nil {
+			spec.Enabled = *update.Enabled
+		}
+		if update.Tracing != nil {
+			spec.Tracing = *update.Tracing
+		}
+		if update.UseExampleFallback != nil {
+			spec.UseExampleFallback = *update.UseExampleFallback
+		}
+		if update.SignatureHeaders != nil {
+			spec.SignatureHeaders = append([]string{}, (*update.SignatureHeaders)...)
+		}
+		if update.BackendURI != nil {
+			spec.BackendURI = *update.BackendURI
+			if spec.BackendURI == "" {
+				policy := spec.EffectiveModePolicy()
+				policy.Proxy.Enabled = false
+				if err := h.setSpecModePolicy(spec, policy); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if update.Mode != nil {
-		if err := h.applySpecMode(spec, *update.Mode); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
+		if update.Mode != nil {
+			if err := h.applySpecMode(spec, *update.Mode); err != nil {
+				return err
+			}
 		}
-	}
-	if update.ProxyMode != nil {
-		targetMode := spec.EffectiveMode()
-		if *update.ProxyMode {
-			targetMode = models.SpecModeProxy
-		} else if spec.EffectiveMode() == models.SpecModeProxy {
-			targetMode = models.SpecModeStandard
+		if update.ProxyMode != nil {
+			targetMode := spec.EffectiveMode()
+			if *update.ProxyMode {
+				targetMode = models.SpecModeProxy
+			} else if spec.EffectiveMode() == models.SpecModeProxy {
+				targetMode = models.SpecModeStandard
+			}
+			if err := h.applySpecMode(spec, targetMode); err != nil {
+				return err
+			}
 		}
-		if err := h.applySpecMode(spec, targetMode); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
+		if update.ModePolicy != nil {
+			if err := h.setSpecModePolicy(spec, *update.ModePolicy); err != nil {
+				return err
+			}
 		}
-	}
-	if update.ModePolicy != nil {
-		if err := h.setSpecModePolicy(spec, *update.ModePolicy); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return nil
+	})
+	if !ok {
 		return
 	}
-
-	ops, _ := h.store.GetOperationsBySpec(spec.ID)
-	c.JSON(http.StatusOK, specResponse(spec, len(ops)))
+	c.JSON(http.StatusOK, specResponse(spec, len(h.cat.View().Operations(spec.ID))))
 }
 
-// DeleteSpec deletes a spec
+// DeleteSpec deletes a spec together with everything attached to it: its
+// operations' settings and responses, and the bindings, mappings and
+// validations on the spec, its operations and its responses.
 func (h *Handler) DeleteSpec(c *gin.Context) {
 	id := c.Param("id")
-
-	// Get operations first
-	ops, _ := h.store.GetOperationsBySpec(id)
-
-	// Delete response configs and operation-level collection mappings for each operation
-	for _, op := range ops {
-		h.store.DeleteResponseConfigsByOperation(op.ID)
-		h.store.DeleteCollectionMappingsByOperation(op.ID) //nolint:errcheck
+	rev, ok := deleteRev(c)
+	if !ok {
+		return
 	}
-
-	// Delete spec-level collection mappings and script bindings
-	h.store.DeleteCollectionMappingsBySpec(id) //nolint:errcheck
-
-	// Delete operations
-	h.store.DeleteOperationsBySpec(id)
-
-	// Delete spec
-	if err := h.store.DeleteSpec(id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
+	if !h.update(c, func(tx *catalog.Tx) error {
+		if _, found := tx.Spec(id); !found {
+			return notFoundErr("Spec not found")
+		}
+		if err := tx.CheckRev(models.KindSpec, id, rev); err != nil {
+			return err
+		}
+		return tx.Delete(models.KindSpec, id)
+	}) {
 		return
 	}
 
@@ -233,211 +227,135 @@ func (h *Handler) DeleteSpec(c *gin.Context) {
 
 // EnableSpec enables a spec
 func (h *Handler) EnableSpec(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
+	if _, ok := h.changeSpec(c, 0, func(spec *models.Spec) error {
+		spec.Enabled = true
+		return nil
+	}); ok {
+		c.JSON(http.StatusOK, gin.H{"message": "Spec enabled"})
 	}
-
-	spec.Enabled = true
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Spec enabled"})
 }
 
 // DisableSpec disables a spec
 func (h *Handler) DisableSpec(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
+	if _, ok := h.changeSpec(c, 0, func(spec *models.Spec) error {
+		spec.Enabled = false
+		return nil
+	}); ok {
+		c.JSON(http.StatusOK, gin.H{"message": "Spec disabled"})
 	}
+}
 
-	spec.Enabled = false
-	spec.UpdatedAt = time.Now()
+// toggleInput is the body of the toggle endpoints. Without a JSON body the
+// value flips; toggle reports that.
+type toggleInput struct {
+	Enabled bool  `json:"enabled"`
+	Rev     int64 `json:"rev,omitempty"`
+	toggle  bool
+}
 
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+func bindToggle(c *gin.Context) toggleInput {
+	var input toggleInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		input.toggle = true
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Spec disabled"})
+	return input
 }
 
 // ToggleTracing toggles tracing for a spec
 func (h *Handler) ToggleTracing(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
+	input := bindToggle(c)
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		if input.toggle {
+			spec.Tracing = !spec.Tracing
+		} else {
+			spec.Tracing = input.Enabled
+		}
+		return nil
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"tracing": spec.Tracing})
 	}
-
-	var input struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := c.ShouldBindJSON(&input); err != nil {
-		// Toggle if no body
-		spec.Tracing = !spec.Tracing
-	} else {
-		spec.Tracing = input.Enabled
-	}
-
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"tracing": spec.Tracing})
 }
 
 // ToggleExampleFallback toggles example fallback responses for a spec
 func (h *Handler) ToggleExampleFallback(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
+	input := bindToggle(c)
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		if input.toggle {
+			spec.UseExampleFallback = !spec.UseExampleFallback
+		} else {
+			spec.UseExampleFallback = input.Enabled
+		}
+		return nil
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"useExampleFallback": spec.UseExampleFallback})
 	}
-
-	var input struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := c.ShouldBindJSON(&input); err != nil {
-		// Toggle if no body
-		spec.UseExampleFallback = !spec.UseExampleFallback
-	} else {
-		spec.UseExampleFallback = input.Enabled
-	}
-
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"useExampleFallback": spec.UseExampleFallback})
 }
 
 // SetBackendURI sets or clears the backend URI for a spec
 func (h *Handler) SetBackendURI(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
-	}
-
 	var input struct {
 		BackendURI string `json:"backendUri"`
+		Rev        int64  `json:"rev,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	spec.BackendURI = input.BackendURI
-	if spec.BackendURI == "" {
-		policy := spec.EffectiveModePolicy()
-		policy.Proxy.Enabled = false
-		if err := h.setSpecModePolicy(spec, policy); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		spec.BackendURI = input.BackendURI
+		if spec.BackendURI == "" {
+			policy := spec.EffectiveModePolicy()
+			policy.Proxy.Enabled = false
+			return h.setSpecModePolicy(spec, policy)
 		}
+		return nil
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"backendUri": spec.BackendURI, "proxyMode": spec.ProxyMode})
 	}
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"backendUri": spec.BackendURI, "proxyMode": spec.ProxyMode})
 }
 
 // SetSpecMode sets the execution mode for a spec.
 func (h *Handler) SetSpecMode(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
-	}
-
 	var input struct {
 		Mode string `json:"mode"`
+		Rev  int64  `json:"rev,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if err := h.applySpecMode(spec, input.Mode); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		return h.applySpecMode(spec, input.Mode)
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"mode": spec.Mode, "proxyMode": spec.ProxyMode})
 	}
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"mode": spec.Mode, "proxyMode": spec.ProxyMode})
 }
 
 // ToggleProxyMode enables or disables proxy recording mode for a spec
 func (h *Handler) ToggleProxyMode(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
+	input := bindToggle(c)
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		enabled := input.Enabled
+		if input.toggle {
+			enabled = !spec.ProxyMode
+		}
+		targetMode := spec.EffectiveMode()
+		if enabled {
+			targetMode = models.SpecModeProxy
+		} else if spec.EffectiveMode() == models.SpecModeProxy {
+			targetMode = models.SpecModeStandard
+		}
+		return h.applySpecMode(spec, targetMode)
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"proxyMode": spec.ProxyMode})
 	}
-
-	var input struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := c.ShouldBindJSON(&input); err != nil {
-		// Toggle if no body
-		input.Enabled = !spec.ProxyMode
-	}
-
-	targetMode := spec.EffectiveMode()
-	if input.Enabled {
-		targetMode = models.SpecModeProxy
-	} else if spec.EffectiveMode() == models.SpecModeProxy {
-		targetMode = models.SpecModeStandard
-	}
-	if err := h.applySpecMode(spec, targetMode); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"proxyMode": spec.ProxyMode})
 }
 
 func (h *Handler) applySpecMode(spec *models.Spec, mode string) error {
@@ -479,47 +397,33 @@ func (h *Handler) setSpecModePolicy(spec *models.Spec, policy models.ModePolicy)
 
 // GetSpecModePolicy returns the spec-scoped fallback mode policy.
 func (h *Handler) GetSpecModePolicy(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
+	spec, ok := h.cat.View().Spec(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
+	setETag(c, spec.Rev)
 	c.JSON(http.StatusOK, gin.H{"modePolicy": spec.EffectiveModePolicy()})
 }
 
 // UpdateSpecModePolicy updates the spec-scoped fallback mode policy.
 func (h *Handler) UpdateSpecModePolicy(c *gin.Context) {
-	id := c.Param("id")
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
-		return
-	}
-
 	var input struct {
 		ModePolicy models.ModePolicy `json:"modePolicy"`
+		Rev        int64             `json:"rev,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if err := h.setSpecModePolicy(spec, input.ModePolicy); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		return h.setSpecModePolicy(spec, input.ModePolicy)
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"modePolicy": spec.ModePolicy})
 	}
-	spec.UpdatedAt = time.Now()
-
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"modePolicy": spec.ModePolicy})
 }
 
 // GetSpecTags returns enabled tags for a spec
@@ -530,51 +434,43 @@ func (h *Handler) GetSpecTags(c *gin.Context) {
 		return
 	}
 
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
+	spec, ok := h.cat.View().Spec(id)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
+	setETag(c, spec.Rev)
 	c.JSON(http.StatusOK, gin.H{"enabledTags": spec.EnabledTags})
 }
 
 // UpdateSpecTags updates enabled tags for a spec
 func (h *Handler) UpdateSpecTags(c *gin.Context) {
-	id := c.Param("id")
-	if id == "" {
+	if c.Param("id") == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "spec id is required"})
-		return
-	}
-
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
 	var input struct {
 		Tags []string `json:"tags"`
+		Rev  int64    `json:"rev,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	validated, err := h.validateTagList(input.Tags)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	spec, ok := h.changeSpec(c, input.Rev, func(spec *models.Spec) error {
+		validated, err := h.validateTagList(input.Tags)
+		if err != nil {
+			return err
+		}
+		spec.EnabledTags = validated
+		return nil
+	})
+	if ok {
+		c.JSON(http.StatusOK, gin.H{"enabledTags": spec.EnabledTags})
 	}
-
-	spec.EnabledTags = validated
-	spec.UpdatedAt = time.Now()
-	if err := h.store.UpdateSpec(spec); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"enabledTags": spec.EnabledTags})
 }
 
 // ── Tag helpers ───────────────────────────────────────────────────────────────
@@ -590,8 +486,8 @@ func (h *Handler) validateTagList(tags []string) ([]string, error) {
 		if _, ok := seen[normalized]; ok {
 			continue
 		}
-		if _, err := h.store.GetTag(normalized); err != nil {
-			return nil, err
+		if _, ok := h.cat.View().Tag(normalized); !ok {
+			return nil, fmt.Errorf("tag %q not found", normalized)
 		}
 		seen[normalized] = struct{}{}
 		result = append(result, normalized)
@@ -599,14 +495,6 @@ func (h *Handler) validateTagList(tags []string) ([]string, error) {
 
 	sort.Strings(result)
 	return result, nil
-}
-
-func (h *Handler) ensureTagExists(tag string) error {
-	if tag == models.DefaultTagName {
-		return nil
-	}
-	_, err := h.store.GetTag(tag)
-	return err
 }
 
 func validateAIScenarios(scenarios []models.AIScenario) error {

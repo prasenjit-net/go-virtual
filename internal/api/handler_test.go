@@ -22,7 +22,7 @@ func setupTestHandler(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
 	proxyEngine := proxy.NewEngine(store.Catalog(), collector, tracingSvc)
 
 	handler := NewHandler(HandlerConfig{
-		Store:          store,
+		Catalog:          store.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,

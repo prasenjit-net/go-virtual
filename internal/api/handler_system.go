@@ -111,8 +111,8 @@ func (h *Handler) StreamGlobalStats(c *gin.Context) {
 func (h *Handler) GetSpecStats(c *gin.Context) {
 	id := c.Param("id")
 
-	spec, err := h.store.GetSpec(id)
-	if err != nil {
+	spec, ok := h.cat.View().Spec(id)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
@@ -141,9 +141,15 @@ func (h *Handler) ResetStats(c *gin.Context) {
 }
 
 func (h *Handler) globalStatsSnapshot() *models.GlobalStats {
-	specs, _ := h.store.GetEnabledSpecs()
-	ops, _ := h.store.GetAllOperations()
-	return h.statsCollector.GetGlobalStats(len(specs), len(ops))
+	view := h.cat.View()
+	enabled, ops := 0, 0
+	for _, spec := range view.Specs() {
+		if spec.Enabled {
+			enabled++
+		}
+		ops += len(view.Operations(spec.ID))
+	}
+	return h.statsCollector.GetGlobalStats(enabled, ops)
 }
 
 // ── Tracing ───────────────────────────────────────────────────────────────────

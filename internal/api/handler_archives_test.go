@@ -60,7 +60,7 @@ func setupTestHandlerWithArchives(t *testing.T) (*Handler, storage.Storage, *gin
 	}
 
 	handler := NewHandler(HandlerConfig{
-		Store:          stor,
+		Catalog:          stor.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,
@@ -320,7 +320,7 @@ t.Fatalf("NewGlobalStore: %v", err)
 sam := archive.NewSnapshotArchiveManager(stor, gs, nil)
 
 handler := NewHandler(HandlerConfig{
-Store:          stor,
+Catalog:          stor.Catalog(),
 StatsCollector: collector,
 TracingService: tracingSvc,
 ProxyEngine:    proxyEngine,
