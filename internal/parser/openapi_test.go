@@ -1640,3 +1640,54 @@ paths:
 		t.Error("invalid content should fail")
 	}
 }
+
+// ── Deterministic choices ─────────────────────────────────────────────────────
+
+// Named examples and media types are Go maps in kin-openapi. Taking "the
+// first" of one by ranging over it gave a different example on each parse,
+// which made re-import plans flap between unchanged and modified.
+func TestParseChoosesExamplesDeterministically(t *testing.T) {
+	const spec = `
+openapi: "3.0.0"
+info: {title: Examples, version: "1"}
+paths:
+  /things:
+    post:
+      requestBody:
+        content:
+          application/vnd.thing+json:
+            schema: {type: object, properties: {vendor: {type: string}}}
+          application/json:
+            schema: {type: object, properties: {name: {type: string}}}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/problem+json:
+              example: {problem: true}
+            application/json:
+              examples:
+                zeta: {value: {pick: zeta}}
+                alpha: {value: {pick: alpha}}
+                mid: {value: {pick: mid}}
+                beta: {value: {pick: beta}}
+`
+	p := NewParser()
+	var first string
+	for i := 0; i < 50; i++ {
+		ops, err := p.ParseSpecOperations(spec, "s", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		op := ops[0]
+		got := op.ExampleResponse.Headers["Content-Type"] + " " + op.ExampleResponse.Body + " " + strings.Join(op.DeclaredBodyFields, ",")
+		if i == 0 {
+			first = got
+			if !strings.HasPrefix(got, "application/json ") || !strings.Contains(got, `"alpha"`) || !strings.HasSuffix(got, " name") {
+				t.Fatalf("want application/json, the alpha example and the application/json body fields, got %q", got)
+			}
+		} else if got != first {
+			t.Fatalf("parse %d chose %q, parse 0 chose %q", i, got, first)
+		}
+	}
+}
