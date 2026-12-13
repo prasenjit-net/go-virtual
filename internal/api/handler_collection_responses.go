@@ -48,8 +48,9 @@ type collectionResponsePreviewResult struct {
 // POST /_api/operations/:id/collection-responses/preview
 func (h *Handler) PreviewCollectionResponse(c *gin.Context) {
 	opID := c.Param("id")
-	op, err := h.store.GetOperation(opID)
-	if err != nil {
+	view := h.cat.View()
+	op, ok := view.Operation(opID)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "operation not found"})
 		return
 	}
@@ -102,8 +103,13 @@ func (h *Handler) PreviewCollectionResponse(c *gin.Context) {
 		Body:        input.Request.Body,
 	}
 
+	spec, ok := view.Spec(op.SpecID)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "spec not found"})
+		return
+	}
 	sess := previewSession{}
-	match, err := h.collResponseSvc.TryMatch(op, previewCfg, typedReq, sess)
+	match, err := h.collResponseSvc.TryMatch(spec.Content, op, previewCfg, typedReq, sess)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

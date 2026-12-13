@@ -57,17 +57,12 @@ type CollectionMapping struct {
 	OutputKey string `json:"outputKey"`
 	Order     int    `json:"order"`
 	Enabled   bool   `json:"enabled"`
+	Rev       int64  `json:"rev"`
 }
 
-// Scope returns a string identifying which scope this mapping is attached to.
-func (m *CollectionMapping) Scope() string {
-	if m.SpecID != "" {
-		return "spec"
-	}
-	if m.OperationID != "" {
-		return "operation"
-	}
-	return "response"
+// Scope returns what this mapping is attached to.
+func (m *CollectionMapping) Scope() Scope {
+	return Scope{SpecID: m.SpecID, OperationID: m.OperationID, ResponseConfigID: m.ResponseConfigID}
 }
 
 // CollectionMappingInput is used for create/update API calls.
@@ -80,6 +75,8 @@ type CollectionMappingInput struct {
 	OutputKey      string             `json:"outputKey"`
 	Order          int                `json:"order"`
 	Enabled        bool               `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // CollectionTrace captures execution of one CollectionMapping within a request.

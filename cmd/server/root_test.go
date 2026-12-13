@@ -164,12 +164,12 @@ func TestRunInit(t *testing.T) {
 
 	dirs := []string{
 		filepath.Join(tempDir, "data"),
-		filepath.Join(tempDir, "data", "specs"),
-		filepath.Join(tempDir, "data", "responses"),
+		filepath.Join(tempDir, "data", "collections"),
+		filepath.Join(tempDir, "data", "meta.json"),
 	}
 	for _, dir := range dirs {
 		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("expected directory to exist: %s", dir)
+			t.Fatalf("expected path to exist: %s", dir)
 		}
 	}
 

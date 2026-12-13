@@ -7,12 +7,12 @@ type Script struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
-	Timeout     int       `json:"timeout"`  // Max execution time in ms (0 = use global default)
+	Timeout     int       `json:"timeout"` // Max execution time in ms (0 = use global default)
 	Enabled     bool      `json:"enabled"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
-	// Source is loaded from <id>.star; intentionally excluded from JSON serialisation.
-	Source string `json:"-"`
+	Source      string    `json:"source"` // Starlark source code
+	Rev         int64     `json:"rev"`
 }
 
 // ScriptInput is used for create/update API calls.
@@ -22,6 +22,8 @@ type ScriptInput struct {
 	Source      string `json:"source"` // Starlark source code
 	Timeout     int    `json:"timeout"`
 	Enabled     bool   `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ScriptBinding attaches a Script to a Spec, an Operation, or a ResponseConfig.
@@ -36,6 +38,12 @@ type ScriptBinding struct {
 	OutputKey        string `json:"outputKey"`            // Namespace under {{.script.<outputKey>.*}}
 	Order            int    `json:"order"`                // Execution order, ascending
 	Enabled          bool   `json:"enabled"`
+	Rev              int64  `json:"rev"`
+}
+
+// Scope returns what this binding is attached to.
+func (b *ScriptBinding) Scope() Scope {
+	return Scope{SpecID: b.SpecID, OperationID: b.OperationID, ResponseConfigID: b.ResponseConfigID}
 }
 
 // IsSpecBinding reports whether this binding is attached to a spec.
@@ -55,6 +63,8 @@ type ScriptBindingInput struct {
 	OutputKey string `json:"outputKey"`
 	Order     int    `json:"order"`
 	Enabled   bool   `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ScriptTrace captures the execution result of a single script binding within a request trace.

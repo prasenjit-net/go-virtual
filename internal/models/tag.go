@@ -11,4 +11,5 @@ type Tag struct {
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	Rev         int64     `json:"rev"`
 }

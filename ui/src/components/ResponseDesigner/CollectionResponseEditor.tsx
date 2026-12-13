@@ -352,8 +352,10 @@ export default function CollectionResponseEditor({ operationId, config, onClose 
         },
         onError: (err: Error) => setError(err.message),
     })
+    // The form is filled from config once, so the save is based on its rev then.
+    const [baseRev] = useState(config?.rev)
     const updateMutation = useMutation({
-        mutationFn: (data: Partial<ResponseConfigInput>) => responsesApi.update(config!.id, data),
+        mutationFn: (data: Partial<ResponseConfigInput>) => responsesApi.update(config!.id, data, baseRev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['responses', operationId] })
             onClose()

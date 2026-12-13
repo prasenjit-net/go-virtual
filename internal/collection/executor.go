@@ -6,31 +6,29 @@ import (
 	"time"
 
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 // Executor runs CollectionMappings for a ResponseConfig against the active
 // session state and returns the output map and execution traces.
 type Executor struct {
-	store   storage.Storage
 	backend store.CollectionBackend
 }
 
-// NewExecutor creates an Executor backed by the given storage and collection backend.
-func NewExecutor(s storage.Storage, backend store.CollectionBackend) *Executor {
-	return &Executor{store: s, backend: backend}
+// NewExecutor creates an Executor on the given collection backend.
+func NewExecutor(backend store.CollectionBackend) *Executor {
+	return &Executor{backend: backend}
 }
 
 // RunMappings executes a pre-loaded slice of CollectionMappings in Order order.
-// It is the shared core used by Run, RunForSpec, and RunForOperation.
+// Mappings with equal Order keep their relative order. It is the core of Run.
 func (e *Executor) RunMappings(
 	_ context.Context,
 	mappings []*models.CollectionMapping,
 	req *RequestContext,
 	sess store.SessionState,
 ) (map[string]any, []models.CollectionTrace, error) {
-	sort.Slice(mappings, func(i, j int) bool {
+	sort.SliceStable(mappings, func(i, j int) bool {
 		return mappings[i].Order < mappings[j].Order
 	})
 
@@ -67,50 +65,25 @@ func (e *Executor) RunMappings(
 	return output, traces, nil
 }
 
-// Run executes all enabled CollectionMappings for responseConfigID in Order
-// order. sess must be the same SessionState that is passed to the script
-// engine for this request so that mapper writes are visible to scripts and
-// vice versa. Returns a map of outputKey → result document(s), and a trace
-// slice.
+// Source is what the executor reads mappings from. catalog.Reader
+// implements it; pass the view taken for the request.
+type Source interface {
+	Mappings(scope models.Scope) []*models.CollectionMapping
+}
+
+// Run executes all enabled CollectionMappings attached to scope (a spec,
+// operation or response config) in Order order. sess must be the same
+// SessionState that is passed to the script engine for this request so that
+// mapper writes are visible to scripts and vice versa. Returns a map of
+// outputKey → result document(s), and a trace slice.
 func (e *Executor) Run(
 	ctx context.Context,
-	responseConfigID string,
+	src Source,
+	scope models.Scope,
 	req *RequestContext,
 	sess store.SessionState,
 ) (map[string]any, []models.CollectionTrace, error) {
-	mappings, err := e.store.GetCollectionMappingsByResponse(responseConfigID)
-	if err != nil {
-		return nil, nil, err
-	}
-	return e.RunMappings(ctx, mappings, req, sess)
-}
-
-// RunForSpec executes all enabled spec-level CollectionMappings for specID.
-func (e *Executor) RunForSpec(
-	ctx context.Context,
-	specID string,
-	req *RequestContext,
-	sess store.SessionState,
-) (map[string]any, []models.CollectionTrace, error) {
-	mappings, err := e.store.GetCollectionMappingsBySpec(specID)
-	if err != nil {
-		return nil, nil, err
-	}
-	return e.RunMappings(ctx, mappings, req, sess)
-}
-
-// RunForOperation executes all enabled operation-level CollectionMappings for operationID.
-func (e *Executor) RunForOperation(
-	ctx context.Context,
-	operationID string,
-	req *RequestContext,
-	sess store.SessionState,
-) (map[string]any, []models.CollectionTrace, error) {
-	mappings, err := e.store.GetCollectionMappingsByOperation(operationID)
-	if err != nil {
-		return nil, nil, err
-	}
-	return e.RunMappings(ctx, mappings, req, sess)
+	return e.RunMappings(ctx, src.Mappings(scope), req, sess)
 }
 
 // RunOneMapping executes a single CollectionMapping and returns its output and trace.

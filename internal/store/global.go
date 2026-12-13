@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prasenjit/go-virtual/internal/fsutil"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -92,15 +93,9 @@ func (g *GlobalStore) save() error {
 		return fmt.Errorf("store: marshal: %w", err)
 	}
 
-	// Atomic write: write to .tmp then rename
-	tmpPath := g.filePath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return fmt.Errorf("store: write tmp: %w", err)
+	if err := fsutil.WriteFileAtomic(g.filePath, data, 0o644); err != nil {
+		return fmt.Errorf("store: write: %w", err)
 	}
-	if err := os.Rename(tmpPath, g.filePath); err != nil {
-		return fmt.Errorf("store: rename: %w", err)
-	}
-
 	return nil
 }
 

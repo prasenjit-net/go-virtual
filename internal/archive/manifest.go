@@ -6,19 +6,28 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/prasenjit/go-virtual/internal/models"
 )
 
-// ManifestVersion is the current archive format version.
-const ManifestVersion = "1"
+// ManifestVersion is the current archive format version. Version 2 holds a
+// data folder in the file backend's layout; version 1 archives (one file per
+// spec, response and script, without validations, mappings or AI scenarios)
+// are not read.
+const ManifestVersion = "2"
+
+const manifestFile = "manifest.json"
 
 // Counts summarises the number of items of each type in an archive.
 type Counts struct {
-	Specs       int `json:"specs"`
-	Responses   int `json:"responses"`
-	Scripts     int `json:"scripts"`
-	Tags        int `json:"tags"`
+	Specs        int `json:"specs"`
+	Responses    int `json:"responses"`
+	Scripts      int `json:"scripts"`
+	Tags         int `json:"tags"`
 	StoreEntries int `json:"storeEntries"`
-	Collections int `json:"collections"`
+	Collections  int `json:"collections"`
+	// Records counts the catalog records of every kind.
+	Records map[models.Kind]int `json:"records,omitempty"`
 }
 
 // Manifest is written as manifest.json inside every archive ZIP.

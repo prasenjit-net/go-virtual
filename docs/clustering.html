@@ -72,6 +72,7 @@
         <li><a href="#read-only">Pattern 1: Read-Only Headless</a></li>
         <li><a href="#overview">Pattern 2: MongoDB Live Sync</a></li>
         <li><a href="#architecture">Architecture</a></li>
+        <li><a href="#concurrency">Concurrent Edits</a></li>
         <li><a href="#prerequisites">Prerequisites</a></li>
         <li><a href="#sync-mechanism">Sync Mechanism</a></li>
         <li><a href="#configuration">Configuration</a></li>
@@ -112,6 +113,7 @@
       <p>In headless mode (<code>server.headless: true</code>) the entire admin API (<code>/_api/</code>) and admin UI (<code>/_ui/</code>) are <strong>not registered</strong> — not just protected, but completely absent from the router. The only routes mounted are <code>/_prometheus</code> and the catch-all proxy handler. This means:</p>
       <ul>
         <li>No mutation can reach the storage layer at runtime — the route table and global store cache are built once at startup and never change.</li>
+        <li>The data folder is opened read-only: no lock is taken and nothing is written, so it can live on a read-only image layer or volume and be shared by every replica.</li>
         <li>Any number of instances reading the same data directory (or image layer) will always agree on routes.</li>
         <li>No sync mechanism, no change stream, no polling is needed.</li>
       </ul>
@@ -119,7 +121,7 @@
       <h3>Workflow</h3>
       <ol>
         <li><strong>Author</strong> — configure specs, responses, scripts, and global store values using the Admin UI on a local or admin-only instance (non-headless).</li>
-        <li><strong>Export</strong> — copy the <code>data/</code> directory (or export an archive) into your container image or deployment artifact.</li>
+        <li><strong>Export</strong> — run <code>go-virtual export --out mocks.zip</code> against the authoring instance's storage (file or MongoDB; no running server needed), or download an archive from the Archives page. An archive unzips into a ready data folder: <code>unzip mocks.zip -d data/</code>. Copying a stopped instance's <code>data/</code> directory works too.</li>
         <li><strong>Deploy</strong> — start N replicas with <code>server.headless: true</code> pointing at the baked-in data directory. Each instance is identical and stateless with respect to mock data.</li>
         <li><strong>Update</strong> — when specs change, repeat from step 1 and roll out a new image/deployment.</li>
       </ol>
@@ -187,30 +189,30 @@ services:
       </ul>
       <p>… you need MongoDB storage with cross-instance synchronisation enabled.</p>
 
-      <h3>The synchronisation problem</h3>
-      <p>go-virtual keeps two critical in-memory caches that make it fast:</p>
+      <h3>What has to be kept in step</h3>
+      <p>Every instance keeps all configuration in memory and serves requests from it without touching MongoDB:</p>
       <ol>
         <li>
-          <strong>Route table</strong> (<code>proxy.Engine.routes</code>) — built from MongoDB at startup and used for every request to determine which spec/operation a request belongs to. Without synchronisation, uploading a spec to Instance A leaves Instance B serving <em>404 Not Found</em> for the new routes until it restarts.
+          <strong>Configuration</strong> — specs, responses, scripts, bindings, mappings, validation rules, tags and AI scenarios, held by the catalog. The route table is rebuilt from it whenever a spec changes. Without synchronisation, uploading a spec to Instance A leaves Instance B serving <em>404 Not Found</em> for the new routes until it restarts.
         </li>
         <li>
           <strong>Global store cache</strong> (<code>MongoGlobalStore.cache</code>) — an in-memory write-through map. Scripts that call <code>store.get()</code> read from this map. Without synchronisation, a value written by a script running on Instance A is invisible to scripts running on Instance B until the next startup.
         </li>
       </ol>
-      <p>The sync subsystem solves both problems by watching MongoDB for external writes and propagating changes to every instance in real time.</p>
+      <p>Each instance watches MongoDB for changes made by the others and applies them to its memory.</p>
     </div>
 
     <!-- Architecture -->
     <div class="section" id="architecture">
       <h2>Architecture</h2>
-      <p>All instances connect to the same MongoDB database. Admin API mutations (spec upload, response creation, store writes) persist directly to MongoDB. Each instance independently watches MongoDB for changes and updates its local caches.</p>
+      <p>All instances connect to the same MongoDB database. Admin API writes go to MongoDB first and are published in memory only after they are stored. Each instance independently watches MongoDB for changes and updates its own memory.</p>
 
       <pre><code>                Load Balancer
                ┌──────┴───────┐
           Instance A       Instance B
           ┌──────────┐     ┌──────────┐
-          │ routes   │     │ routes   │ ← both reload on change
-          │ cache    │     │ cache    │ ← both patch on write
+          │ catalog  │     │ catalog  │ ← both apply remote changes
+          │ store    │     │ store    │ ← both patch on write
           └────┬─────┘     └────┬─────┘
                │                │
                └───────┬────────┘
@@ -218,30 +220,40 @@ services:
                   ┌────▼──────────────────┐
                   │      MongoDB          │
                   │ ┌───────────────────┐ │
-                  │ │ gv_specs          │ │ ── Change Stream ──► all instances
-                  │ │ gv_operations     │ │ ── Change Stream ──► all instances
+                  │ │ gv_config         │ │ ── Change Stream ──► all instances
                   │ │ gv_global_store   │ │ ── Change Stream ──► all instances
                   │ └───────────────────┘ │
                   └───────────────────────┘
 </code></pre>
+      <p><code>gv_config</code> holds every configuration record as one document <code>{_id: "&lt;kind&gt;/&lt;id&gt;", kind, rev, data}</code>. Operations are not stored: every instance derives them from the spec content.</p>
 
       <h3>Event flow when a spec is uploaded</h3>
       <ol>
         <li>Client calls <code>POST /_api/specs</code> on Instance A.</li>
-        <li>Instance A writes the spec document to <code>gv_specs</code> and all operation documents to <code>gv_operations</code> in MongoDB.</li>
-        <li>Instance A immediately calls <code>engine.ReloadRoutes()</code> on its own engine.</li>
-        <li>MongoDB emits <code>insert</code> change events on both collections.</li>
-        <li>Instance B's change stream goroutines receive the events and trigger a debounced route reload (200 ms quiet period).</li>
-        <li>Within ~200 ms of the write, all instances serve the new routes.</li>
+        <li>Instance A validates the spec and writes one <code>spec/&lt;id&gt;</code> document to <code>gv_config</code>.</li>
+        <li>Once the write succeeds, Instance A publishes the new configuration in memory and rebuilds its routes before answering.</li>
+        <li>MongoDB emits a change event; Instance B's change stream receives it (or its next poll finds the new revision).</li>
+        <li>Instance B applies the record to its catalog in one step and rebuilds its routes.</li>
       </ol>
+      <p>A change that touches several records, such as deleting a spec together with its responses, bindings and rules, reaches other instances as one change on a replica set, because it is committed in one transaction.</p>
+    </div>
 
-      <div class="callout info">
-        <span class="callout-icon">💡</span>
-        <div class="callout-body">
-          <strong>Debounce prevents burst reloads</strong>
-          Uploading a spec with 50 operations generates 51 MongoDB write events (1 spec + 50 operations). The 200 ms debounce window collapses these into a single <code>ReloadRoutes()</code> call per instance.
-        </div>
-      </div>
+    <!-- Concurrent edits -->
+    <div class="section" id="concurrency">
+      <h2>Concurrent Edits</h2>
+      <p>Every configuration record has a revision number (<code>rev</code>) that goes up by one on each write. The admin UI sends the revision it loaded with every update and delete. If the record changed in the meantime — on any instance — the write is refused with <code>409 Conflict</code> instead of overwriting the other change, and the UI offers to reload. API clients can do the same with the <code>If-Match</code> header or a <code>rev</code> field; see <a href="admin-api.html#revisions">Revisions and conflicts</a>. A write without a revision is applied as last-write-wins.</p>
+      <p>The check happens in MongoDB, so it holds across instances: two instances can never both succeed in updating the same record from the same revision.</p>
+
+      <h3>Admin UI behind a load balancer</h3>
+      <p>An instance learns about another instance's write after a short delay (sub-second with change streams, up to <code>pollIntervalSeconds</code> with polling). If consecutive admin requests from one browser land on different instances, the second instance may still show the old record, and a save from that page gets a <code>409</code> even though nobody else edited it. Reloading fixes it, but it is confusing. Route the admin UI and admin API (<code>/_ui/</code>, <code>/_api/</code>) with <strong>sticky sessions</strong> (session affinity by cookie or client IP), or expose one instance for administration. Mock traffic does not need affinity.</p>
+
+      <h3>Standalone MongoDB</h3>
+      <p>A standalone <code>mongod</code> (no replica set) works, with these limits:</p>
+      <ul>
+        <li><strong>No change streams</strong> — other instances poll, so changes take up to <code>pollIntervalSeconds</code> to arrive.</li>
+        <li><strong>No transactions</strong> — a change that touches several records (deleting a spec with its children, restoring an archive) is written record by record. Every revision is checked before anything is written, so conflicts are still caught. But if the connection or the process fails midway, some of the records are written and the error says which; other instances may also see the records arrive one poll at a time. Retrying the same action is safe.</li>
+      </ul>
+      <p>Use a replica set (a single-node one is enough) for all-or-nothing changes.</p>
     </div>
 
     <!-- Prerequisites -->
@@ -291,25 +303,18 @@ docker exec mongo mongosh --eval "rs.initiate()"
       <h2>Sync Mechanism</h2>
 
       <h3>Change streams</h3>
-      <p>When <code>mode</code> is <code>"change_stream"</code> or <code>"auto"</code> on a replica set, go-virtual opens a long-lived change stream cursor on each watched collection using a dedicated MongoDB connection (separate from the storage connection pool). A goroutine per collection decodes incoming events and dispatches them:</p>
-      <ul>
-        <li><code>gv_specs</code> / <code>gv_operations</code> → signals the route reload channel</li>
-        <li><code>gv_global_store</code> → patches the in-memory store cache (re-reads the document for insert/update; removes the key for delete)</li>
-      </ul>
-      <p>The route reload channel is consumed by a debounce goroutine that waits for a 200 ms quiet period before calling <code>engine.ReloadRoutes()</code>. This collapses rapid burst events (e.g. bulk spec upload) into a single reload.</p>
-      <p>Transient cursor errors (network blip, cursor expiry) are retried with exponential back-off (1 s → 2 s → 4 s → … up to 60 s).</p>
+      <p>When <code>mode</code> is <code>"change_stream"</code> or <code>"auto"</code> on a replica set, each instance follows a change stream on <code>gv_config</code>, starting from the moment it loaded its configuration, so nothing written in between is missed. Changes the instance made itself, and records it already has at the same revision, are skipped. Each change is applied to the catalog in one step, and routes are rebuilt if a spec changed. If the stream breaks in a way the driver cannot resume, the instance compares revisions with a full scan and starts a new stream.</p>
+      <p>The global store has its own watcher on <code>gv_global_store</code>, using a dedicated MongoDB connection. It patches the in-memory store cache (re-reads the document for insert/update; removes the key for delete). Transient cursor errors are retried with exponential back-off (1 s → 2 s → 4 s → … up to 60 s).</p>
 
       <h3>Polling</h3>
-      <p>When <code>mode</code> is <code>"polling"</code> or as the fallback in <code>"auto"</code> mode on a standalone deployment, go-virtual runs a periodic scan every <code>pollIntervalSeconds</code> seconds. Each document is fingerprinted with SHA-256 of its data payload. Documents whose fingerprints have changed since the last scan are dispatched as synthetic change events using the same handler path as change streams.</p>
-      <p>The initial scan at startup records fingerprints without emitting events, preventing a flood of false-positive reloads on boot.</p>
+      <p>When <code>mode</code> is <code>"polling"</code>, or as the fallback in <code>"auto"</code> mode on a standalone deployment, each instance scans every <code>pollIntervalSeconds</code> seconds. For configuration it reads only the <code>_id</code> and <code>rev</code> of each document, compares them with the revisions it knows, and then reads just the records that were added, changed or removed. The global store watcher compares a SHA-256 fingerprint of each document instead.</p>
 
       <h3>What is watched</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Collection</th><th>Event types</th><th>Effect</th></tr></thead>
           <tbody>
-            <tr><td><code>gv_specs</code></td><td>insert, replace, update, delete</td><td>Debounced route table reload</td></tr>
-            <tr><td><code>gv_operations</code></td><td>insert, replace, update, delete</td><td>Debounced route table reload</td></tr>
+            <tr><td><code>gv_config</code></td><td>insert, replace, update, delete</td><td>Record applied to the catalog; route table rebuilt when a spec changed</td></tr>
             <tr><td><code>gv_global_store</code></td><td>insert, replace, update, delete</td><td>In-memory store cache patch</td></tr>
           </tbody>
         </table>
@@ -532,8 +537,26 @@ http {
     server gv-1:8080;
     server gv-2:8080;
   }
+  # Admin UI and API: keep each browser on one instance (see Concurrent Edits)
+  upstream go_virtual_admin {
+    ip_hash;
+    server gv-1:8080;
+    server gv-2:8080;
+  }
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+  }
   server {
     listen 80;
+    location ~ ^/_(api|ui)/ {
+      proxy_pass http://go_virtual_admin;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_http_version 1.1;                        # trace WebSocket
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+    }
     location / {
       proxy_pass http://go_virtual;
       proxy_set_header Host $host;
@@ -594,6 +617,10 @@ metadata:
 spec:
   selector:
     app: go-virtual
+  # Keeps each admin UI user on one pod (see Concurrent Edits). It applies to
+  # mock traffic too; use a separate Service or Ingress rule for /_api/ and
+  # /_ui/ if mock traffic must be spread per request.
+  sessionAffinity: ClientIP
   ports:
     - port: 80
       targetPort: 8080
@@ -612,10 +639,11 @@ spec:
             <tr><td>Storage backend</td><td><code>storage.type: file</code></td><td><code>storage.type: mongo</code></td></tr>
             <tr><td>Headless mode</td><td><strong>Required:</strong> <code>server.headless: true</code></td><td>Optional (recommended for worker replicas)</td></tr>
             <tr><td>MongoDB</td><td>Not required</td><td><strong>Required</strong></td></tr>
-            <tr><td>MongoDB topology</td><td>Not applicable</td><td>Replica set recommended; standalone works with <code>mode: polling</code></td></tr>
+            <tr><td>MongoDB topology</td><td>Not applicable</td><td>Replica set recommended (transactions, change streams); standalone works with polling and without all-or-nothing writes</td></tr>
             <tr><td>Sync mode</td><td>Not applicable (no runtime writes)</td><td><strong>Required:</strong> <code>mode: auto</code>, <code>change_stream</code>, or <code>polling</code></td></tr>
             <tr><td>Session backend</td><td><code>redis</code> if sessions are used</td><td><code>redis</code> if sessions are used</td></tr>
-            <tr><td>Admin UI access</td><td>Separate admin instance only</td><td>Available on any instance</td></tr>
+            <tr><td>Admin UI access</td><td>Separate admin instance only</td><td>Any instance; use sticky sessions for <code>/_ui/</code> and <code>/_api/</code></td></tr>
+            <tr><td>Indexes</td><td>Not applicable</td><td><code>go-virtual init</code> or <code>serve --setup</code> once, as a user with <code>createIndex</code> (optional)</td></tr>
             <tr><td>Prometheus scrape</td><td>Scrape all instances</td><td>Scrape all instances</td></tr>
           </tbody>
         </table>

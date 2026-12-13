@@ -29,7 +29,7 @@ func TestMainUpdateSelectionExecutionAndPreview(t *testing.T) {
 	sess := store.NewEphemeralSession(nil)
 	cfg := updateConfig()
 	cfg.CollectionResponse.AdditionalMappers = []models.NamedQuery{{OutputKey: "audit", Mode: models.ColOpInsert, CollectionQuery: models.CollectionQuery{CollectionName: "audit", DataRules: []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourcePrimary, Key: "name"}}}}}}
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("match: %v %v", match, err)
 	}
@@ -101,7 +101,7 @@ func TestAdditionalOperationsOrderedResults(t *testing.T) {
 		t.Fatal(errs)
 	}
 	sess := store.NewEphemeralSession(nil)
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestUpdateEmptyAndMissingBindings(t *testing.T) {
 	svc, op, _, backend := setupService(t)
 	cfg := updateConfig()
 	sess := store.NewEphemeralSession(nil)
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil || match.Matched {
 		t.Fatalf("empty: %v %v", match, err)
 	}
@@ -152,7 +152,7 @@ func TestUpdateEmptyAndMissingBindings(t *testing.T) {
 		t.Fatal("unselected response executed")
 	}
 	cfg.CollectionResponse.MatchOnEmpty = true
-	match, err = svc.TryMatch(op, cfg, nil, sess)
+	match, err = svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,13 +162,13 @@ func TestUpdateEmptyAndMissingBindings(t *testing.T) {
 	}
 	backend.SeedInsert("users", map[string]any{"_id": "1", "name": "Alice"})
 	cfg.CollectionResponse.Primary.DataRules = []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourceBody, Key: "name"}}}
-	match, _ = svc.TryMatch(op, cfg, nil, sess)
+	match, _ = svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	result, err = svc.ExecuteSelected(cfg, match, nil, sess)
 	if err == nil || result.primaryTrace.Error == "" || len(store.LoadEvents(sess, "users")) != 0 {
 		t.Fatal("missing write binding was not rejected before mutation")
 	}
 	cfg.CollectionResponse.Primary.FilterRules = []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourcePath, Key: "missing"}}}
-	if _, err = svc.TryMatch(op, cfg, nil, sess); err == nil {
+	if _, err = svc.TryMatch(testSpecContent, op, cfg, nil, sess); err == nil {
 		t.Fatal("missing update filter allowed")
 	}
 }
@@ -183,7 +183,7 @@ func TestUpdatePartialFailureAndSnapshot(t *testing.T) {
 		{OutputKey: "duplicate", Mode: models.ColOpInsert, CollectionQuery: models.CollectionQuery{CollectionName: "items", DataRules: []models.CollectionFilter{literalRule("_id", "same")}}},
 	}
 	sess := store.NewEphemeralSession(nil)
-	match, _ := svc.TryMatch(op, cfg, nil, sess)
+	match, _ := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	result, err := svc.ExecuteSelected(cfg, match, nil, sess)
 	if err == nil || result.Doc["name"] != "Confirmed" || len(result.mapperTraces) != 3 || result.mapperTraces[2].Error == "" {
 		t.Fatalf("partial failure: %v %v", result, err)
@@ -198,7 +198,7 @@ func TestUpdatePartialFailureAndSnapshot(t *testing.T) {
 
 func TestMainUpdateShapeValidation(t *testing.T) {
 	svc, _, arrayOp, _ := setupService(t)
-	errs, err := svc.ValidateAgainstOperation(arrayOp, updateConfig())
+	errs, err := svc.ValidateAgainstOperation(testSpecContent, arrayOp, updateConfig())
 	if err != nil || len(errs) == 0 {
 		t.Fatalf("array Update accepted: %v %v", errs, err)
 	}
@@ -223,11 +223,11 @@ func TestMainInsertUpsertExecution(t *testing.T) {
 				if errs := cfg.CollectionResponse.Validate(); len(errs) != 0 {
 					t.Fatal(errs)
 				}
-				if errs, err := svc.ValidateAgainstOperation(arrayOp, cfg); err != nil || len(errs) == 0 {
+				if errs, err := svc.ValidateAgainstOperation(testSpecContent, arrayOp, cfg); err != nil || len(errs) == 0 {
 					t.Fatalf("array accepted: %v %v", errs, err)
 				}
 				sess := store.NewEphemeralSession(nil)
-				match, err := svc.TryMatch(op, cfg, nil, sess)
+				match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 				if err != nil || !match.Matched || match.Doc != nil || match.Filter != nil {
 					t.Fatalf("selection: %+v %v", match, err)
 				}
@@ -273,7 +273,7 @@ func TestMainUpsertMissingFilterFailsOnlyAfterSelection(t *testing.T) {
 	cfg.CollectionResponse.Primary.Mode = models.ColOpUpsert
 	cfg.CollectionResponse.Primary.FilterRules = []models.CollectionFilter{{TargetPath: "name", Value: models.ValueBinding{Source: models.ValueSourceBody, Key: "missing"}}}
 	sess := store.NewEphemeralSession(nil)
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("filter affected selection: %v %v", match, err)
 	}

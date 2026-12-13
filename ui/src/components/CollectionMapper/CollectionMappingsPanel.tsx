@@ -303,12 +303,12 @@ function SavedMappingList({ mappings, hints, onRefresh }: {
             collectionName: m.collectionName, name: m.name, operation: m.operation,
             filterRules: m.filterRules, dataRules: m.dataRules,
             outputKey: m.outputKey, order: m.order, enabled: !m.enabled,
-        }),
+        }, m.rev),
         onSuccess: onRefresh,
     })
 
     const deleteMutation = useMutation({
-        mutationFn: (id: string) => collectionMappingsApi.delete(id),
+        mutationFn: (m: CollectionMapping) => collectionMappingsApi.delete(m.id, m.rev),
         onSuccess: onRefresh,
     })
 
@@ -322,6 +322,7 @@ function SavedMappingList({ mappings, hints, onRefresh }: {
                 operation: m.operation,
                 filterRules: m.filterRules ?? [], dataRules: m.dataRules ?? [],
                 outputKey: m.outputKey, order: m.order, enabled: m.enabled,
+                rev: m.rev,
             })
             setSaveError(null)
         }
@@ -373,7 +374,7 @@ function SavedMappingList({ mappings, hints, onRefresh }: {
                                 </button>
                                 <button onClick={(e) => {
                                     e.stopPropagation()
-                                    if (confirm(`Delete mapping "${m.name || m.collectionName}"?`)) deleteMutation.mutate(m.id)
+                                    if (confirm(`Delete mapping "${m.name || m.collectionName}"?`)) deleteMutation.mutate(m)
                                 }} className="p-1.5 text-gray-400 dark:text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors" title="Delete">
                                     <Trash2 className="w-4 h-4" />
                                 </button>

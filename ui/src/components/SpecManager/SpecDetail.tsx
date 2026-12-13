@@ -90,14 +90,14 @@ export default function SpecDetail() {
     const aiProviderLabel = aiStatus.provider === 'claude' ? 'Claude' : aiStatus.provider === 'openai' ? 'OpenAI' : 'AI provider'
 
     const updateTagsMutation = useMutation({
-        mutationFn: (enabledTags: string[]) => specsApi.updateTags(specId!, enabledTags),
+        mutationFn: (enabledTags: string[]) => specsApi.updateTags(specId!, enabledTags, spec?.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['spec', specId] })
         },
     })
 
     const setBackendMutation = useMutation({
-        mutationFn: (uri: string) => specsApi.setBackendURI(specId!, uri),
+        mutationFn: (uri: string) => specsApi.setBackendURI(specId!, uri, spec?.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['spec', specId] })
             setBackendURIInput(null)
@@ -105,7 +105,7 @@ export default function SpecDetail() {
     })
 
     const updateModePolicyMutation = useMutation({
-        mutationFn: (modePolicy: ModePolicy) => specsApi.updateModePolicy(specId!, modePolicy),
+        mutationFn: (modePolicy: ModePolicy) => specsApi.updateModePolicy(specId!, modePolicy, spec?.rev),
         onSuccess: () => {
             setPolicyError('')
             setDraftPolicy(null)
@@ -117,7 +117,7 @@ export default function SpecDetail() {
     })
 
     const updateSignatureHeadersMutation = useMutation({
-        mutationFn: (signatureHeaders: string[]) => specsApi.update(specId!, { signatureHeaders }),
+        mutationFn: (signatureHeaders: string[]) => specsApi.update(specId!, { signatureHeaders }, spec?.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['spec', specId] })
             setNewSignatureHeader('')

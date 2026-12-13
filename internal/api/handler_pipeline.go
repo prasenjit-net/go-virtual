@@ -5,178 +5,87 @@ import (
 	"sort"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
+// A pipeline is the scripts, validation rules and collection mappings of one
+// scope, run in Order. Response scopes have no validation rules.
+
+func specPipeline(c *gin.Context) scopeTarget      { return specTarget(c.Param("id")) }
+func operationPipeline(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
+func responsePipeline(c *gin.Context) scopeTarget  { return responseTarget(c.Param("id")) }
+
+// hasValidations reports whether the target's scope has validation rules.
+func hasValidations(t scopeTarget) bool { return t.scope.Kind() != models.ScopeResponse }
+
 // ListSpecPipeline returns all pipeline steps for a spec scope, sorted by Order.
-func (h *Handler) ListSpecPipeline(c *gin.Context) {
-	specID := c.Param("id")
-	if _, err := h.store.GetSpec(specID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "spec not found"})
-		return
-	}
-	steps, err := h.buildPipelineSteps(
-		func() ([]*models.ScriptBinding, error) { return h.store.GetSpecScriptBindings(specID) },
-		func() ([]*models.ValidationRule, error) { return h.store.ListValidationRulesBySpec(specID) },
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsBySpec(specID) },
-	)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"steps": steps})
-}
+func (h *Handler) ListSpecPipeline(c *gin.Context) { h.listPipeline(c, specPipeline(c)) }
 
 // ReorderSpecPipeline reassigns Order values across all step types for a spec scope.
-func (h *Handler) ReorderSpecPipeline(c *gin.Context) {
-	specID := c.Param("id")
-	if _, err := h.store.GetSpec(specID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "spec not found"})
-		return
-	}
-	h.applyPipelineReorder(c,
-		func() ([]*models.ScriptBinding, error) { return h.store.GetSpecScriptBindings(specID) },
-		func() ([]*models.ValidationRule, error) { return h.store.ListValidationRulesBySpec(specID) },
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsBySpec(specID) },
-	)
-}
+func (h *Handler) ReorderSpecPipeline(c *gin.Context) { h.reorderPipeline(c, specPipeline(c)) }
 
 // ListOperationPipeline returns all pipeline steps for an operation scope, sorted by Order.
-func (h *Handler) ListOperationPipeline(c *gin.Context) {
-	operationID := c.Param("id")
-	if _, err := h.store.GetOperation(operationID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "operation not found"})
-		return
-	}
-	steps, err := h.buildPipelineSteps(
-		func() ([]*models.ScriptBinding, error) { return h.store.GetScriptBindings(operationID) },
-		func() ([]*models.ValidationRule, error) { return h.store.ListValidationRulesByOperation(operationID) },
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsByOperation(operationID) },
-	)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"steps": steps})
-}
+func (h *Handler) ListOperationPipeline(c *gin.Context) { h.listPipeline(c, operationPipeline(c)) }
 
 // ReorderOperationPipeline reassigns Order values across all step types for an operation scope.
 func (h *Handler) ReorderOperationPipeline(c *gin.Context) {
-	operationID := c.Param("id")
-	if _, err := h.store.GetOperation(operationID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "operation not found"})
-		return
-	}
-	h.applyPipelineReorder(c,
-		func() ([]*models.ScriptBinding, error) { return h.store.GetScriptBindings(operationID) },
-		func() ([]*models.ValidationRule, error) { return h.store.ListValidationRulesByOperation(operationID) },
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsByOperation(operationID) },
-	)
+	h.reorderPipeline(c, operationPipeline(c))
 }
 
 // ListResponsePipeline returns all pipeline steps for a response scope (scripts + collections only).
-func (h *Handler) ListResponsePipeline(c *gin.Context) {
-	responseID := c.Param("id")
-	if _, err := h.store.GetResponseConfig(responseID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "response config not found"})
-		return
-	}
-	steps, err := h.buildPipelineSteps(
-		func() ([]*models.ScriptBinding, error) { return h.store.GetResponseScriptBindings(responseID) },
-		nil,
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsByResponse(responseID) },
-	)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"steps": steps})
-}
+func (h *Handler) ListResponsePipeline(c *gin.Context) { h.listPipeline(c, responsePipeline(c)) }
 
 // ReorderResponsePipeline reassigns Order values across step types for a response scope.
-func (h *Handler) ReorderResponsePipeline(c *gin.Context) {
-	responseID := c.Param("id")
-	if _, err := h.store.GetResponseConfig(responseID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "response config not found"})
+func (h *Handler) ReorderResponsePipeline(c *gin.Context) { h.reorderPipeline(c, responsePipeline(c)) }
+
+func (h *Handler) listPipeline(c *gin.Context, t scopeTarget) {
+	view := h.cat.View()
+	if err := t.check(view, ""); err != nil {
+		writeStoreError(c, err)
 		return
 	}
-	h.applyPipelineReorder(c,
-		func() ([]*models.ScriptBinding, error) { return h.store.GetResponseScriptBindings(responseID) },
-		nil,
-		func() ([]*models.CollectionMapping, error) { return h.store.GetCollectionMappingsByResponse(responseID) },
-	)
+	c.JSON(http.StatusOK, gin.H{"steps": buildPipelineSteps(view, t)})
 }
 
-// buildPipelineSteps merges bindings, rules (optional), and mappings into a sorted slice.
-func (h *Handler) buildPipelineSteps(
-	getBindings func() ([]*models.ScriptBinding, error),
-	getRules func() ([]*models.ValidationRule, error),
-	getMappings func() ([]*models.CollectionMapping, error),
-) ([]models.PipelineStep, error) {
-	var steps []models.PipelineStep
-
-	if getBindings != nil {
-		bindings, err := getBindings()
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range bindings {
-			if b != nil {
-				b := b
-				steps = append(steps, models.PipelineStep{
-					Type:   models.PipelineStepScript,
-					Order:  b.Order,
-					Script: b,
-				})
-			}
+// buildPipelineSteps merges the scope's bindings, rules and mappings in the
+// order the proxy runs them: by Order, then scripts, validations,
+// collections, then by ID.
+func buildPipelineSteps(r catalog.Reader, t scopeTarget) []models.PipelineStep {
+	steps := []models.PipelineStep{}
+	for _, b := range r.Bindings(t.scope) {
+		steps = append(steps, models.PipelineStep{Type: models.PipelineStepScript, Order: b.Order, Script: b})
+	}
+	if hasValidations(t) {
+		for _, v := range r.Validations(t.scope) {
+			steps = append(steps, models.PipelineStep{Type: models.PipelineStepValidation, Order: v.Order, Validation: v})
 		}
 	}
-
-	if getRules != nil {
-		rules, err := getRules()
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rules {
-			if r != nil {
-				r := r
-				steps = append(steps, models.PipelineStep{
-					Type:       models.PipelineStepValidation,
-					Order:      r.Order,
-					Validation: r,
-				})
-			}
-		}
+	for _, m := range r.Mappings(t.scope) {
+		steps = append(steps, models.PipelineStep{Type: models.PipelineStepCollection, Order: m.Order, Collection: m})
 	}
-
-	if getMappings != nil {
-		mappings, err := getMappings()
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range mappings {
-			if m != nil {
-				m := m
-				steps = append(steps, models.PipelineStep{
-					Type:       models.PipelineStepCollection,
-					Order:      m.Order,
-					Collection: m,
-				})
-			}
-		}
-	}
-
-	sort.Slice(steps, func(i, j int) bool {
+	sort.SliceStable(steps, func(i, j int) bool {
 		if steps[i].Order != steps[j].Order {
 			return steps[i].Order < steps[j].Order
 		}
-		return pipelineTypeRank(steps[i].Type) < pipelineTypeRank(steps[j].Type)
+		if ri, rj := pipelineTypeRank(steps[i].Type), pipelineTypeRank(steps[j].Type); ri != rj {
+			return ri < rj
+		}
+		return stepID(steps[i]) < stepID(steps[j])
 	})
+	return steps
+}
 
-	if steps == nil {
-		steps = []models.PipelineStep{}
+func stepID(s models.PipelineStep) string {
+	switch {
+	case s.Script != nil:
+		return s.Script.ID
+	case s.Validation != nil:
+		return s.Validation.ID
+	case s.Collection != nil:
+		return s.Collection.ID
 	}
-	return steps, nil
+	return ""
 }
 
 func pipelineTypeRank(t models.PipelineStepType) int {
@@ -190,103 +99,57 @@ func pipelineTypeRank(t models.PipelineStepType) int {
 	}
 }
 
-// applyPipelineReorder reads a []PipelineReorderItem from the request body and
-// assigns Order = index * 10 to each referenced entity.
-// getBindings/getRules/getMappings load all entities for the scope to look up by ID.
-func (h *Handler) applyPipelineReorder(
-	c *gin.Context,
-	getBindings func() ([]*models.ScriptBinding, error),
-	getRules func() ([]*models.ValidationRule, error),
-	getMappings func() ([]*models.CollectionMapping, error),
-) {
+// reorderPipeline reads a []PipelineReorderItem from the request body and
+// assigns Order = index * 10 to each referenced step, all in one
+// transaction: if any item is unknown, nothing changes.
+func (h *Handler) reorderPipeline(c *gin.Context, t scopeTarget) {
 	var items []models.PipelineReorderItem
 	if err := c.ShouldBindJSON(&items); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Build ID-keyed maps so we can look up entities without per-item storage queries.
-	bindingByID := map[string]*models.ScriptBinding{}
-	ruleByID := map[string]*models.ValidationRule{}
-	mappingByID := map[string]*models.CollectionMapping{}
-
-	if getBindings != nil {
-		bs, err := getBindings()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
+	if !h.update(c, func(tx *catalog.Tx) error {
+		if err := t.check(tx, ""); err != nil {
+			return err
 		}
-		for _, b := range bs {
-			if b != nil {
-				bindingByID[b.ID] = b
-			}
-		}
-	}
-	if getRules != nil {
-		rs, err := getRules()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		for _, r := range rs {
-			if r != nil {
-				ruleByID[r.ID] = r
-			}
-		}
-	}
-	if getMappings != nil {
-		ms, err := getMappings()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		for _, m := range ms {
-			if m != nil {
-				mappingByID[m.ID] = m
+		for i, item := range items {
+			order := i * 10
+			switch item.Type {
+			case models.PipelineStepScript:
+				b, ok := tx.Binding(item.ID)
+				if !ok || b.Scope() != t.scope {
+					return notFoundErr("script binding not found: " + item.ID)
+				}
+				b.Order = order
+				if err := tx.Put(b); err != nil {
+					return err
+				}
+			case models.PipelineStepValidation:
+				v, ok := tx.Validation(item.ID)
+				if !hasValidations(t) || !ok || v.Scope() != t.scope {
+					return notFoundErr("validation rule not found: " + item.ID)
+				}
+				v.Order = order
+				if err := tx.Put(v); err != nil {
+					return err
+				}
+			case models.PipelineStepCollection:
+				m, ok := tx.Mapping(item.ID)
+				if !ok || m.Scope() != t.scope {
+					return notFoundErr("collection mapping not found: " + item.ID)
+				}
+				m.Order = order
+				if err := tx.Put(m); err != nil {
+					return err
+				}
+			default:
+				return badRequestErr("unknown step type: " + string(item.Type))
 			}
 		}
-	}
-
-	for i, item := range items {
-		order := i * 10
-		switch item.Type {
-		case models.PipelineStepScript:
-			b, ok := bindingByID[item.ID]
-			if !ok {
-				c.JSON(http.StatusNotFound, gin.H{"error": "script binding not found: " + item.ID})
-				return
-			}
-			b.Order = order
-			if err := h.store.UpdateScriptBinding(b); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-				return
-			}
-		case models.PipelineStepValidation:
-			r, ok := ruleByID[item.ID]
-			if !ok {
-				c.JSON(http.StatusNotFound, gin.H{"error": "validation rule not found: " + item.ID})
-				return
-			}
-			r.Order = order
-			if _, err := h.store.UpdateValidationRule(r); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-				return
-			}
-		case models.PipelineStepCollection:
-			m, ok := mappingByID[item.ID]
-			if !ok {
-				c.JSON(http.StatusNotFound, gin.H{"error": "collection mapping not found: " + item.ID})
-				return
-			}
-			m.Order = order
-			if err := h.store.UpdateCollectionMapping(m); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-				return
-			}
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown step type: " + string(item.Type)})
-			return
-		}
+		return nil
+	}) {
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"reordered": len(items)})

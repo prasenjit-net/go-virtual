@@ -39,7 +39,7 @@ func TestSkippedUpdateFieldPreservesStoredValue(t *testing.T) {
 	cfg.CollectionResponse.Primary.DataRules = append(cfg.CollectionResponse.Primary.DataRules,
 		models.CollectionFilter{TargetPath: "email", Value: models.ValueBinding{Source: models.ValueSourceBody, Key: "email", SkipWhenMissing: true}})
 	sess := store.NewEphemeralSession(nil)
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil {
 		t.Fatal(err)
 	}

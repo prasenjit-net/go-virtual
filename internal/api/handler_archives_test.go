@@ -12,9 +12,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/archive"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -40,26 +40,26 @@ func makeMultipartZIP(t *testing.T, zipData []byte) multipartBody {
 }
 
 // setupTestHandlerWithArchives creates a Handler with an ArchiveManager wired in.
-func setupTestHandlerWithArchives(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupTestHandlerWithArchives(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 	gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
 		t.Fatalf("NewGlobalStore: %v", err)
 	}
-	am, err := archive.NewArchiveManager(t.TempDir(), stor, gs, nil)
+	am, err := archive.NewArchiveManager(t.TempDir(), stor.Catalog(), gs, nil)
 	if err != nil {
 		t.Fatalf("NewArchiveManager: %v", err)
 	}
 
 	handler := NewHandler(HandlerConfig{
-		Store:          stor,
+		Catalog:          stor.Catalog(),
 		StatsCollector: collector,
 		TracingService: tracingSvc,
 		ProxyEngine:    proxyEngine,
@@ -303,23 +303,23 @@ func TestUploadArchive_NoManager(t *testing.T) {
 
 // ── SnapshotArchiveManager helpers ───────────────────────────────────────────
 
-func setupTestHandlerWithSnapshot(t *testing.T) (*Handler, storage.Storage, *gin.Engine) {
+func setupTestHandlerWithSnapshot(t *testing.T) (*Handler, *catalogtest.Store, *gin.Engine) {
 t.Helper()
 gin.SetMode(gin.TestMode)
 
-stor := storage.NewMemoryStorage()
+stor := catalogtest.NewStore(t)
 collector := stats.NewCollector()
 tracingSvc := tracing.NewService(100)
-proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 if err != nil {
 t.Fatalf("NewGlobalStore: %v", err)
 }
-sam := archive.NewSnapshotArchiveManager(stor, gs, nil)
+sam := archive.NewSnapshotArchiveManager(stor.Catalog(), gs, nil)
 
 handler := NewHandler(HandlerConfig{
-Store:          stor,
+Catalog:          stor.Catalog(),
 StatsCollector: collector,
 TracingService: tracingSvc,
 ProxyEngine:    proxyEngine,
@@ -465,7 +465,7 @@ func TestRestoreSnapshot_SnapshotMode(t *testing.T) {
 _, srcStor, _ := setupTestHandlerWithSnapshot(t)
 
 gs1, _ := store.NewGlobalStore(filepath.Join(t.TempDir(), "s1.json"))
-sam1 := archive.NewSnapshotArchiveManager(srcStor, gs1, nil)
+sam1 := archive.NewSnapshotArchiveManager(srcStor.Catalog(), gs1, nil)
 zipBytes, _, err := sam1.DownloadSnapshot()
 if err != nil {
 t.Fatalf("DownloadSnapshot: %v", err)
@@ -548,12 +548,12 @@ t.Errorf("expected error response for corrupt ZIP, got 200")
 
 func TestUploadArchive_Success(t *testing.T) {
 // Build a valid ZIP from a seeded storage, then upload it
-srcStor := storage.NewMemoryStorage()
+srcStor := catalogtest.NewStore(t)
 gs1, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "s1.json"))
 if err != nil {
 t.Fatalf("NewGlobalStore: %v", err)
 }
-am1, err := archive.NewArchiveManager(t.TempDir(), srcStor, gs1, nil)
+am1, err := archive.NewArchiveManager(t.TempDir(), srcStor.Catalog(), gs1, nil)
 if err != nil {
 t.Fatalf("NewArchiveManager: %v", err)
 }

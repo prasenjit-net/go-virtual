@@ -215,7 +215,7 @@ export default function ResponseConfigEditor({
     })
 
     const updateMutation = useMutation({
-        mutationFn: (data: ResponseConfigInput) => responsesApi.update(config!.id, data),
+        mutationFn: (data: ResponseConfigInput) => responsesApi.update(config!.id, data, config!.rev),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['responses', operationId] })
             onClose()

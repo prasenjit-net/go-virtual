@@ -28,6 +28,8 @@ export interface Spec {
     createdAt: string;
     updatedAt: string;
     operationCount?: number;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface SpecInput {
@@ -56,6 +58,8 @@ export interface Operation {
     declaredHeaderParams?: string[];
     declaredBodyFields?: string[];
     hasRequestBody?: boolean;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ConditionalModeConfig {
@@ -84,6 +88,8 @@ export interface AIScenario {
     enabled: boolean;
     createdAt: string;
     updatedAt: string;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 // SignatureConfig controls which request parts contribute to the signature hash
@@ -115,6 +121,8 @@ export interface SignatureConfigResponse {
     defaultSignatureConfig: SignatureConfig;
     effectiveSignatureConfig: SignatureConfig;
     availableInputs: SignatureAvailableInputs;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ExampleResponse {
@@ -143,6 +151,8 @@ export interface OperationSummary {
     summary: string;
     responseCount: number;
     hasExampleResponse: boolean;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 // Response config types
@@ -164,6 +174,8 @@ export interface ResponseConfig {
     origin: ResponseOrigin;
     kind?: ResponseKind;
     collectionResponse?: CollectionResponseConfig | null;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ResponseConfigInput {
@@ -180,6 +192,8 @@ export interface ResponseConfigInput {
     enabled: boolean;
     kind?: ResponseKind;
     collectionResponse?: CollectionResponseConfig | null;
+    /** The rev of the record being edited, for updates; omit on create. */
+    rev?: number
 }
 
 // ---- Collection Responses ----
@@ -260,6 +274,8 @@ export interface Tag {
     description?: string;
     createdAt?: string;
     updatedAt?: string;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 // ---- Validation Rules ----
@@ -283,6 +299,8 @@ export interface ValidationRule {
     onFailure?: Record<string, string>;
     createdAt: string;
     updatedAt: string;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ValidationInput {
@@ -293,6 +311,8 @@ export interface ValidationInput {
     conditionTree?: ConditionNode;
     onSuccess?: Record<string, string>;
     onFailure?: Record<string, string>;
+    /** The rev of the record being edited, for updates; omit on create. */
+    rev?: number
 }
 
 export interface ValidationTrace {
@@ -480,6 +500,8 @@ export interface Script {
     createdAt: string;
     updatedAt: string;
     source?: string; // Included only in GET /:id, absent in list
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ScriptInput {
@@ -488,6 +510,8 @@ export interface ScriptInput {
     source: string;
     timeout: number;
     enabled: boolean;
+    /** The rev of the record being edited, for updates; omit on create. */
+    rev?: number
 }
 
 export interface ScriptBinding {
@@ -500,6 +524,8 @@ export interface ScriptBinding {
     outputKey: string;
     order: number;
     enabled: boolean;
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface ScriptBindingInput {
@@ -507,6 +533,8 @@ export interface ScriptBindingInput {
     outputKey: string;
     order: number;
     enabled: boolean;
+    /** The rev of the record being edited, for updates; omit on create. */
+    rev?: number
 }
 
 export interface ScriptTrace {
@@ -597,6 +625,8 @@ export interface CollectionMapping {
     outputKey: string
     order: number
     enabled: boolean
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
 }
 
 export interface CollectionMappingInput {
@@ -608,6 +638,8 @@ export interface CollectionMappingInput {
     outputKey: string
     order: number
     enabled: boolean
+    /** The rev of the record being edited, for updates; omit on create. */
+    rev?: number
 }
 
 export interface CollectionTrace {
@@ -633,6 +665,9 @@ export interface ArchiveCounts {
     scripts: number;
     tags: number;
     storeEntries: number;
+    collections?: number;
+    /** Catalog records of every kind (spec, response, script_binding, …). */
+    records?: Record<string, number>;
 }
 
 export interface ArchiveMeta {

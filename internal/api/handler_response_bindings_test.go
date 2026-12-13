@@ -7,11 +7,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 )
 
-func setupResponseBindingTest(t *testing.T) (*Handler, storage.Storage, *httptest.ResponseRecorder, func(*http.Request) *httptest.ResponseRecorder) {
+func setupResponseBindingTest(t *testing.T) (*Handler, *catalogtest.Store, *httptest.ResponseRecorder, func(*http.Request) *httptest.ResponseRecorder) {
 	t.Helper()
 	handler, store, r := setupTestHandler(t)
 	r.GET("/responses/:respId/scripts", handler.ListResponseScriptBindings)
@@ -28,9 +28,10 @@ func setupResponseBindingTest(t *testing.T) (*Handler, storage.Storage, *httptes
 	return handler, store, httptest.NewRecorder(), do
 }
 
-func seedResponseBindingData(t *testing.T, store storage.Storage) {
+func seedResponseBindingData(t *testing.T, store *catalogtest.Store) {
 	t.Helper()
-	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: "op-1", Name: "Primary", StatusCode: 200}); err != nil {
+	catalogtest.AddOp(t, store, "spec-1", "GET", "/test")
+	if err := store.CreateResponseConfig(&models.ResponseConfig{ID: "resp-1", OperationID: op1ID, Name: "Primary", StatusCode: 200}); err != nil {
 		t.Fatalf("CreateResponseConfig: %v", err)
 	}
 	if err := store.CreateScript(&models.Script{ID: "script-1", Name: "Script One", Source: "def run(req): return 1", Enabled: true}); err != nil {

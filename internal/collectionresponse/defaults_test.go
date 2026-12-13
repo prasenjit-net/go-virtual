@@ -23,7 +23,7 @@ func TestDefaultsSelectUpdateAndRender(t *testing.T) {
 		{TargetPath: "id", Value: models.ValueBinding{Source: models.ValueSourceDocument, Key: "absent", DefaultValue: json.RawMessage(`null`)}},
 	}
 	sess := store.NewEphemeralSession(nil)
-	match, err := svc.TryMatch(op, cfg, nil, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, nil, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("default filter failed: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestDefaultsSelectUpdateAndRender(t *testing.T) {
 		t.Fatalf("render: %s %v", rendered.Body, rendered.Warnings)
 	}
 	// Defaults select real documents; they cannot create a match when the request supplies another value.
-	noMatch, err := svc.TryMatch(op, cfg, &collection.TypedRequestContext{QueryParams: map[string][]string{"name": {"Nobody"}}}, sess)
+	noMatch, err := svc.TryMatch(testSpecContent, op, cfg, &collection.TypedRequestContext{QueryParams: map[string][]string{"name": {"Nobody"}}}, sess)
 	if err != nil || noMatch.Matched {
 		t.Fatal("supplied query value did not override default")
 	}

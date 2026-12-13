@@ -26,7 +26,6 @@ import (
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	gvstore "github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tlsutil"
 	"github.com/prasenjit/go-virtual/internal/tracing"
@@ -82,8 +81,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// Get configuration values
 	port := viper.GetInt("server.port")
 	host := viper.GetString("server.host")
-	storageType := viper.GetString("storage.type")
-	storagePath := viper.GetString("storage.path")
 	maxTraces := viper.GetInt("tracing.maxTraces")
 	tlsEnabled := viper.GetBool("server.tls.enabled")
 
@@ -97,85 +94,38 @@ func runServe(cmd *cobra.Command, args []string) error {
 		tlsEnabled = true
 	}
 
-	// Resolve relative storage path to absolute
-	if storagePath != "" && !filepath.IsAbs(storagePath) {
-		cwd, err := os.Getwd()
-		if err == nil {
-			storagePath = filepath.Join(cwd, storagePath)
-		}
-	}
+	storageType, storagePath, mongoCfg := resolveStorageSettings()
 
 	// Log the data path being used
 	serverLog.Info("Using data directory", "event", "startup_data_directory", "path", storagePath, "storage_type", storageType)
 
-	// Initialize storage
-	var store storage.Storage
 	var err error
-	// Explicitly bind env vars for camelCase viper keys. Viper's AutomaticEnv
-	// only replaces "." with "_"; it does NOT split camelCase. Without explicit
-	// BindEnv, GOVIRTUAL_STORAGE_MONGO_STARTUP_RETRY_SECONDS would not be
-	// recognised (viper would look for GOVIRTUAL_STORAGE_MONGO_STARTUPRETRYCONDS).
-	_ = viper.BindEnv("storage.mongo.collectionPrefix", "GOVIRTUAL_STORAGE_MONGO_COLLECTION_PREFIX")
-	_ = viper.BindEnv("storage.mongo.connectTimeoutSeconds", "GOVIRTUAL_STORAGE_MONGO_CONNECT_TIMEOUT_SECONDS")
-	_ = viper.BindEnv("storage.mongo.startupRetrySeconds", "GOVIRTUAL_STORAGE_MONGO_STARTUP_RETRY_SECONDS")
-	_ = viper.BindEnv("storage.mongo.sync.pollIntervalSeconds", "GOVIRTUAL_STORAGE_MONGO_SYNC_POLL_INTERVAL_SECONDS")
-	_ = viper.BindEnv("storage.mongo.sync.mode", "GOVIRTUAL_STORAGE_MONGO_SYNC_MODE")
 
-	storageMongoURI := viper.GetString("storage.mongo.uri")
-	storageMongoDatabase := viper.GetString("storage.mongo.database")
-	storageMongoCollectionPrefix := viper.GetString("storage.mongo.collectionPrefix")
-	storageMongoConnectTimeout := viper.GetInt("storage.mongo.connectTimeoutSeconds")
-	storageMongoStartupRetry := viper.GetInt("storage.mongo.startupRetrySeconds")
-	storageMongoSyncMode := config.MongoSyncMode(viper.GetString("storage.mongo.sync.mode"))
-	storageMongoSyncPollInterval := viper.GetInt("storage.mongo.sync.pollIntervalSeconds")
-	if storageMongoDatabase == "" {
-		storageMongoDatabase = config.DefaultMongoDB
-	}
-	if storageMongoCollectionPrefix == "" {
-		storageMongoCollectionPrefix = config.DefaultMongoCollectionPrefix
-	}
-	if storageMongoConnectTimeout <= 0 {
-		storageMongoConnectTimeout = config.DefaultMongoConnectTimeoutSeconds
-	}
-	if storageMongoStartupRetry <= 0 {
-		storageMongoStartupRetry = config.DefaultMongoStartupRetrySeconds
+	// Resolve headless mode (flag overrides config). Headless serves the
+	// stored config as it is and never writes it.
+	headless := viper.GetBool("server.headless")
+	if headlessFlag {
+		headless = true
 	}
 
-	// Build a single reusable MongoConfig for this run (used by storage,
-	// global store, and the sync watcher).
-	mongoCfg := config.MongoConfig{
-		URI:                   storageMongoURI,
-		Database:              storageMongoDatabase,
-		CollectionPrefix:      storageMongoCollectionPrefix,
-		ConnectTimeoutSeconds: storageMongoConnectTimeout,
-		StartupRetrySeconds:   storageMongoStartupRetry,
-		Sync: config.MongoSyncConfig{
-			Mode:                storageMongoSyncMode,
-			PollIntervalSeconds: storageMongoSyncPollInterval,
-		},
+	cat, err := openCatalog(context.Background(), storageOptions{
+		Type:         storageType,
+		Path:         storagePath,
+		Mongo:        mongoCfg,
+		Headless:     headless,
+		AllowInvalid: viper.GetBool("storage.allowInvalidOnLoad"),
+		Setup:        setupFlag,
+	}, serverLog)
+	if err != nil {
+		return err
 	}
-	mongoCfg.Sync.Normalize()
-
-	switch storageType {
-	case config.StorageTypeMongo:
-		store, err = newMongoStorageBackend(mongoCfg)
-		if err != nil {
-			return fmt.Errorf("failed to initialize mongo storage: %w", err)
+	defer func() {
+		if err := cat.Close(); err != nil {
+			serverLog.Warn("Closing config storage failed", "event", "storage_close_failed", "error", err)
 		}
-		if setupFlag {
-			runMongoSetup(store, serverLog)
-		}
-	case config.StorageTypeFile:
-		store, err = storage.NewFileStorage(storagePath)
-		if err != nil {
-			return fmt.Errorf("failed to initialize file storage: %w", err)
-		}
-	default:
-		store = storage.NewMemoryStorage()
-	}
-
-	if setupFlag {
-		seedDefaultAIScenarios(store, serverLog)
+	}()
+	if setupFlag && !headless {
+		seedDefaultAIScenarios(context.Background(), cat, serverLog)
 	}
 
 	// Initialize collection backend (persistent base data for named collections)
@@ -207,7 +157,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	// Initialize proxy engine
 	scriptTimeoutMs := viper.GetInt("scripting.defaultTimeoutMs")
-	proxyEngine := proxy.NewEngine(store, statsCollector, tracingService, scriptTimeoutMs)
+	proxyEngine := proxy.NewEngine(cat, statsCollector, tracingService, scriptTimeoutMs)
 	proxyEngine.SetCollectionBackend(collBackend)
 	proxyEngine.SetAIGenerator(aiGenerator)
 
@@ -274,20 +224,13 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 	proxyEngine.SetProxyHTTPClient(proxyHTTPClient)
 
-	// Start cross-instance synchronisation for MongoDB deployments.
-	// This must happen after all engine dependencies are configured
-	// (session manager, AI generator, proxy client) so the first debounced
-	// ReloadRoutes() call runs with a fully-initialised engine.
+	// Apply config changes made by other instances, and keep the global
+	// store in sync on MongoDB.
+	syncCtx, cancelSync := context.WithCancel(context.Background())
+	defer cancelSync()
+	followRemoteChanges(syncCtx, cat, serverLog)
 	if storageType == config.StorageTypeMongo {
-		syncCtx, cancelSync := context.WithCancel(context.Background())
-		defer cancelSync()
-		startMongoSync(syncCtx, mongoCfg, proxyEngine, globalStore)
-	}
-
-	// Resolve headless mode (flag overrides config)
-	headless := viper.GetBool("server.headless")
-	if headlessFlag {
-		headless = true
+		startMongoSync(syncCtx, mongoCfg, globalStore)
 	}
 
 	// Build branding config
@@ -301,11 +244,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 	var archiveService archive.ArchiveService
 	switch storageType {
 	case config.StorageTypeMongo, config.StorageTypeMemory:
-		archiveService = archive.NewSnapshotArchiveManager(store, globalStore, collBackend)
+		archiveService = archive.NewSnapshotArchiveManager(cat, globalStore, collBackend)
 		serverLog.Info("Archive mode: snapshot (no persistent history)", "event", "archive_mode", "mode", "snapshot", "storage_type", storageType)
 	default: // file
 		archivesDir := filepath.Join(storePath, "archives")
-		if am, err := archive.NewArchiveManager(archivesDir, store, globalStore, collBackend); err != nil {
+		if am, err := archive.NewArchiveManager(archivesDir, cat, globalStore, collBackend); err != nil {
 			serverLog.Warn("Failed to initialize archive manager", "event", "archive_manager_init_failed", "path", archivesDir, "error", err)
 		} else {
 			archiveService = am
@@ -315,7 +258,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	// Setup router — all dependencies injected upfront, no post-construction setters.
 	router := api.NewRouter(api.RouterConfig{
-		Store:             store,
+		Catalog:           cat,
 		StatsCollector:    statsCollector,
 		TracingService:    tracingService,
 		ProxyEngine:       proxyEngine,

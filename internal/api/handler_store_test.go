@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/stats"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -24,10 +24,10 @@ func setupTestHandlerWithStore(t *testing.T) (*Handler, *store.GlobalStore, *sto
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 	gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
@@ -42,7 +42,7 @@ func setupTestHandlerWithStore(t *testing.T) (*Handler, *store.GlobalStore, *sto
 	collBackend := store.NewMemoryCollectionBackend()
 
 	handler := NewHandler(HandlerConfig{
-		Store:             stor,
+		Catalog:             stor.Catalog(),
 		StatsCollector:    collector,
 		TracingService:    tracingSvc,
 		ProxyEngine:       proxyEngine,
@@ -61,10 +61,10 @@ func setupTestHandlerWithCollections(t *testing.T) (*Handler, *store.GlobalStore
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	stor := storage.NewMemoryStorage()
+	stor := catalogtest.NewStore(t)
 	collector := stats.NewCollector()
 	tracingSvc := tracing.NewService(100)
-	proxyEngine := proxy.NewEngine(stor, collector, tracingSvc)
+	proxyEngine := proxy.NewEngine(stor.Catalog(), collector, tracingSvc)
 
 	gs, err := store.NewGlobalStore(filepath.Join(t.TempDir(), "store.json"))
 	if err != nil {
@@ -79,7 +79,7 @@ func setupTestHandlerWithCollections(t *testing.T) (*Handler, *store.GlobalStore
 	collBackend := store.NewMemoryCollectionBackend()
 
 	handler := NewHandler(HandlerConfig{
-		Store:             stor,
+		Catalog:             stor.Catalog(),
 		StatsCollector:    collector,
 		TracingService:    tracingSvc,
 		ProxyEngine:       proxyEngine,

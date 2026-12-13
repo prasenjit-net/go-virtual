@@ -67,6 +67,7 @@
       <div class="toc-title">On this page</div>
       <ul>
         <li><a href="#auth">Authentication</a></li>
+        <li><a href="#revisions">Revisions and Conflicts</a></li>
         <li><a href="#specs-api">Specs</a></li>
         <li><a href="#operations-api">Operations</a></li>
         <li><a href="#responses-api">Responses</a></li>
@@ -78,6 +79,7 @@
         <li><a href="#traces-api">Traces</a></li>
         <li><a href="#stats-api">Statistics</a></li>
         <li><a href="#metrics-api">Prometheus Metrics</a></li>
+        <li><a href="#system-api">System</a></li>
         <li><a href="#errors">Error Responses</a></li>
       </ul>
     </div>
@@ -94,6 +96,35 @@
     <div class="section" id="auth">
       <h2>Authentication</h2>
       <p>The Admin API has no built-in authentication. In production, protect it with a reverse proxy (e.g., nginx with basic auth) or network-level access controls (firewall, VPN). Never expose it publicly without protection.</p>
+    </div>
+
+    <!-- Revisions -->
+    <div class="section" id="revisions">
+      <h2>Revisions and Conflicts</h2>
+      <p>Every configuration record (spec, operation settings, response, script, script binding, collection mapping, validation rule, tag, AI scenario) has a <code>rev</code> field: <code>1</code> when it is created, one higher after each update. Reads and writes return it in the body and in an <code>ETag</code> header (<code>ETag: "3"</code>).</p>
+      <p>To make sure an update or delete does not overwrite someone else's change, send the revision you last read. Any of these works:</p>
+      <ul>
+        <li>An <code>If-Match</code> header: <code>If-Match: "3"</code> (also <code>3</code> or <code>W/"3"</code>). <code>If-Match: *</code> skips the check.</li>
+        <li>A <code>rev</code> field in the JSON body of a <code>PUT</code>.</li>
+        <li>A <code>rev</code> query parameter on a <code>DELETE</code>: <code>DELETE /_api/responses/r1?rev=3</code>.</li>
+      </ul>
+      <p>When both are present, <code>If-Match</code> wins. If the record's current revision is different, nothing is changed and the server answers <code>409 Conflict</code> with the record and its current revision (<code>rev</code> is left out if the record has been deleted):</p>
+      <pre><code>HTTP/1.1 409 Conflict
+
+{
+  <span class="key">"error"</span>: <span class="str">"changed by someone else: storage: revision conflict: response/r1 is at rev 4, expected 3"</span>,
+  <span class="key">"kind"</span>: <span class="str">"response"</span>,
+  <span class="key">"id"</span>: <span class="str">"r1"</span>,
+  <span class="key">"rev"</span>: <span class="num">4</span>
+}
+</code></pre>
+      <p>Read the record again, reapply your change and retry. A write without any revision is not checked: the last write wins. The check is made by the storage backend, so it also holds between several instances sharing one MongoDB database.</p>
+      <pre><code><span class="cm"># Update a response only if nobody changed it since rev 3</span>
+curl -X PUT http://localhost:8080/_api/responses/r1 \
+  -H 'Content-Type: application/json' -H 'If-Match: "3"' \
+  -d '{"name":"OK","statusCode":200,"body":"{}"}'
+</code></pre>
+      <p>Deletes cascade: deleting a spec also deletes its responses, operation settings, script bindings, collection mappings and validation rules; deleting a response deletes its bindings and mappings; deleting a script deletes its bindings; deleting a tag removes it from every spec's enabled tags and moves the responses that had it to the <code>default</code> tag. All of it is one change.</p>
     </div>
 
     <!-- Specs API -->
@@ -759,13 +790,41 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
       </div>
     </div>
 
+    <!-- System -->
+    <div class="section" id="system-api">
+      <h2>System</h2>
+
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/system/integrity</div>
+          <div class="desc">Stored records that were skipped at startup because they failed validation (only possible with <code>storage.allowInvalidOnLoad: true</code>), and whether this server's configuration is read-only. Skipped records are not served and stay in storage untouched.</div>
+        </div>
+      </div>
+      <pre><code>{
+  <span class="key">"ok"</span>: <span class="kw">false</span>,
+  <span class="key">"readOnly"</span>: <span class="kw">false</span>,
+  <span class="key">"problems"</span>: [
+    { <span class="key">"kind"</span>: <span class="str">"response"</span>, <span class="key">"id"</span>: <span class="str">"r9"</span>, <span class="key">"error"</span>: <span class="str">"operation op-123 does not exist"</span> }
+  ]
+}
+</code></pre>
+
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/health</div>
+          <div class="desc">Liveness check. Also <code>/_api/version</code> and <code>/_api/branding</code>.</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Errors -->
     <div class="section" id="errors">
       <h2>Error Responses</h2>
       <p>All API errors return a JSON body with an <code>error</code> field:</p>
       <pre><code>{
-  <span class="key">"error"</span>: <span class="str">"Spec not found"</span>,
-  <span class="key">"code"</span>: <span class="str">"NOT_FOUND"</span>
+  <span class="key">"error"</span>: <span class="str">"spec s1 not found"</span>
 }
 </code></pre>
 
@@ -773,10 +832,11 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
         <table>
           <thead><tr><th>HTTP Status</th><th>Meaning</th></tr></thead>
           <tbody>
-            <tr><td>400 Bad Request</td><td>Invalid request body, missing required fields, or invalid values</td></tr>
+            <tr><td>400 Bad Request</td><td>Invalid request body, missing required fields, invalid values, a reference to a record that does not exist, a duplicate name, or a spec that cannot be parsed as OpenAPI 3</td></tr>
+            <tr><td>403 Forbidden</td><td>The configuration is read-only on this server</td></tr>
             <tr><td>404 Not Found</td><td>The requested resource ID does not exist</td></tr>
-            <tr><td>409 Conflict</td><td>Resource conflict (e.g., deleting a script with active bindings)</td></tr>
-            <tr><td>422 Unprocessable Entity</td><td>The spec could not be parsed as valid OpenAPI 3</td></tr>
+            <tr><td>409 Conflict</td><td>The record changed since the revision you sent (see <a href="#revisions">Revisions and Conflicts</a>)</td></tr>
+            <tr><td>422 Unprocessable Entity</td><td>A script that does not compile, or an archive that cannot be restored</td></tr>
             <tr><td>500 Internal Server Error</td><td>Unexpected server-side error</td></tr>
           </tbody>
         </table>

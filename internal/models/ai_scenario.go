@@ -28,6 +28,7 @@ type AIScenario struct {
 	Enabled      bool      `json:"enabled"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	Rev          int64     `json:"rev"`
 }
 
 func NormalizeAIScenarioKind(kind string) string {

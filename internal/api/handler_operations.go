@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/parser"
 	"github.com/prasenjit/go-virtual/internal/proxy"
@@ -13,18 +14,13 @@ import (
 
 // ListOperations returns all operations for a spec
 func (h *Handler) ListOperations(c *gin.Context) {
-	specID := c.Param("id")
-
-	ops, err := h.store.GetOperationsBySpec(specID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+	view := h.cat.View()
+	ops := view.Operations(c.Param("id"))
 
 	// Convert to summaries with response counts
 	summaries := make([]models.OperationSummary, len(ops))
 	for i, op := range ops {
-		responses, _ := h.store.GetResponseConfigsByOperation(op.ID)
+		responses := view.Responses(op.ID)
 		summaries[i] = models.OperationSummary{
 			ID:                 op.ID,
 			SpecID:             op.SpecID,
@@ -44,40 +40,42 @@ func (h *Handler) ListOperations(c *gin.Context) {
 // GetOperation returns a single operation
 func (h *Handler) GetOperation(c *gin.Context) {
 	id := c.Param("id")
-
-	op, err := h.store.GetOperation(id)
-	if err != nil {
+	view := h.cat.View()
+	shared, ok := view.Operation(id)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
 		return
 	}
 
-	// Get response configs
-	responses, _ := h.store.GetResponseConfigsByOperation(id)
+	// The view's operation is shared: attach the responses to a copy.
+	op := *shared
+	responses := view.Responses(id)
 	op.Responses = make([]models.ResponseConfig, len(responses))
 	for i, resp := range responses {
 		op.Responses[i] = *resp
 	}
 
-	c.JSON(http.StatusOK, op)
+	setETag(c, op.Rev)
+	c.JSON(http.StatusOK, &op)
 }
 
 // GetSignatureConfig returns the signature configuration for an operation
 func (h *Handler) GetSignatureConfig(c *gin.Context) {
-	id := c.Param("id")
-
-	op, err := h.store.GetOperation(id)
-	if err != nil {
+	view := h.cat.View()
+	op, ok := view.Operation(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
 		return
 	}
-
-	spec, err := h.store.GetSpec(op.SpecID)
-	if err != nil {
+	spec, ok := view.Spec(op.SpecID)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
+	setETag(c, op.Rev)
 	c.JSON(http.StatusOK, gin.H{
+		"rev":             op.Rev,
 		"signatureConfig": op.SignatureConfig,
 		"defaultSignatureConfig": proxy.ResolveSignatureConfig(spec, &models.Operation{
 			DeclaredPathParams:   op.DeclaredPathParams,
@@ -154,43 +152,62 @@ func validateConditions(conditions []models.Condition) error {
 }
 
 // UpdateSignatureConfig updates the signature configuration for an operation
+// The signature config is the operation's only stored data: it lives in its
+// OperationSettings record, which is removed when the config is cleared.
 func (h *Handler) UpdateSignatureConfig(c *gin.Context) {
 	id := c.Param("id")
 
-	op, err := h.store.GetOperation(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
-		return
-	}
-
 	var input struct {
 		SignatureConfig *models.SignatureConfig `json:"signatureConfig"`
+		Rev             int64                   `json:"rev,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
+	rev, ok := clientRev(c, input.Rev)
+	if !ok {
+		return
+	}
 	if input.SignatureConfig != nil {
 		input.SignatureConfig.Normalize()
 	}
-	op.SignatureConfig = input.SignatureConfig
 
-	if err := h.store.UpdateOperation(op); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if !h.update(c, func(tx *catalog.Tx) error {
+		op, found := tx.Operation(id)
+		if !found {
+			return notFoundErr("Operation not found")
+		}
+		_, hasSettings := tx.OperationSettings(id)
+		switch {
+		case input.SignatureConfig != nil:
+			return tx.Put(&models.OperationSettings{ID: id, SpecID: op.SpecID, SignatureConfig: input.SignatureConfig, Rev: rev})
+		case hasSettings:
+			if err := tx.CheckRev(models.KindOperationSettings, id, rev); err != nil {
+				return err
+			}
+			return tx.Delete(models.KindOperationSettings, id)
+		}
+		return nil
+	}) {
 		return
 	}
 
-	// Reload routes so the engine picks up the new config
-	h.proxyEngine.ReloadRoutes()
-
-	spec, err := h.store.GetSpec(op.SpecID)
-	if err != nil {
+	view := h.cat.View()
+	op, ok := view.Operation(id)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
+		return
+	}
+	spec, ok := view.Spec(op.SpecID)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Spec not found"})
 		return
 	}
 
+	setETag(c, op.Rev)
 	c.JSON(http.StatusOK, gin.H{
+		"rev":                      op.Rev,
 		"signatureConfig":          op.SignatureConfig,
 		"effectiveSignatureConfig": proxy.ResolveSignatureConfig(spec, op),
 	})
@@ -199,16 +216,15 @@ func (h *Handler) UpdateSignatureConfig(c *gin.Context) {
 // GetSpecExamples returns all spec-defined response examples for an operation,
 // sorted by status code. Used by the UI to prepopulate the response editor.
 func (h *Handler) GetSpecExamples(c *gin.Context) {
-	id := c.Param("id")
-
-	op, err := h.store.GetOperation(id)
-	if err != nil {
+	view := h.cat.View()
+	op, ok := view.Operation(c.Param("id"))
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation not found"})
 		return
 	}
 
-	spec, err := h.store.GetSpec(op.SpecID)
-	if err != nil || spec.Content == "" {
+	spec, ok := view.Spec(op.SpecID)
+	if !ok || spec.Content == "" {
 		c.JSON(http.StatusOK, []parser.SpecResponseDef{})
 		return
 	}

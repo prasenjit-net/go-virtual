@@ -5,30 +5,22 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/collection"
 	"github.com/prasenjit/go-virtual/internal/models"
-	"github.com/prasenjit/go-virtual/internal/storage"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 func setupService(t *testing.T) (*Service, *models.Operation, *models.Operation, *store.MemoryCollectionBackend) {
 	t.Helper()
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewStore(t)
 	spec := &models.Spec{ID: "spec1", Name: "t", Content: testSpecContent}
-	if err := s.CreateSpec(spec); err != nil {
-		t.Fatalf("CreateSpec: %v", err)
-	}
-	getUser := &models.Operation{ID: "op-get-user", SpecID: spec.ID, Method: "GET", Path: "/users/{id}"}
-	listUsers := &models.Operation{ID: "op-list-users", SpecID: spec.ID, Method: "GET", Path: "/users"}
-	if err := s.CreateOperation(getUser); err != nil {
-		t.Fatalf("CreateOperation: %v", err)
-	}
-	if err := s.CreateOperation(listUsers); err != nil {
-		t.Fatalf("CreateOperation: %v", err)
-	}
+	getUser := &models.Operation{Method: "GET", Path: "/users/{id}"}
+	listUsers := &models.Operation{Method: "GET", Path: "/users"}
+	catalogtest.AddSpec(t, s, spec, getUser, listUsers)
 
 	backend := store.NewMemoryCollectionBackend()
-	svc := NewService(s, backend)
+	svc := NewService(backend)
 	return svc, getUser, listUsers, backend
 }
 
@@ -54,7 +46,7 @@ func TestTryMatch_ObjectRoot_FindOneMatches(t *testing.T) {
 	req := &collection.TypedRequestContext{PathParams: map[string]string{"id": "u1"}}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(getUser, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -104,7 +96,7 @@ func TestTryMatch_ObjectRoot_NoMatchFallsThrough(t *testing.T) {
 	req := &collection.TypedRequestContext{PathParams: map[string]string{"id": "missing"}}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(getUser, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -130,7 +122,7 @@ func TestTryMatch_ObjectRoot_MatchOnEmptyRendersNull(t *testing.T) {
 	req := &collection.TypedRequestContext{}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(getUser, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -166,7 +158,7 @@ func TestTryMatch_ArrayRoot_FindManyAndRenderEachItem(t *testing.T) {
 	req := &collection.TypedRequestContext{}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(listUsers, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, listUsers, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -200,7 +192,7 @@ func TestTryMatch_ArrayRoot_EmptyFallsThroughByDefault(t *testing.T) {
 	req := &collection.TypedRequestContext{}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(listUsers, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, listUsers, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -223,7 +215,7 @@ func TestTryMatch_ArrayRoot_MatchOnEmptyRendersEmptyArray(t *testing.T) {
 	req := &collection.TypedRequestContext{}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(listUsers, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, listUsers, cfg, req, sess)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -252,7 +244,7 @@ func TestTryMatch_NoSessionNeverMatches(t *testing.T) {
 			Primary: models.CollectionQuery{CollectionName: "users"},
 		},
 	}
-	match, err := svc.TryMatch(getUser, cfg, &collection.TypedRequestContext{}, nil)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, &collection.TypedRequestContext{}, nil)
 	if err != nil {
 		t.Fatalf("TryMatch error: %v", err)
 	}
@@ -301,7 +293,7 @@ func TestRender_AdditionalMapperWithPrimarySourceAndOverride(t *testing.T) {
 	req := &collection.TypedRequestContext{PathParams: map[string]string{"id": "u1"}}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(getUser, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, req, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("TryMatch: match=%v err=%v", match, err)
 	}
@@ -344,7 +336,7 @@ func TestValidateAgainstOperation_PrimarySourceRejectedForArrayRoot(t *testing.T
 			},
 		},
 	}
-	errs, err := svc.ValidateAgainstOperation(listUsers, cfg)
+	errs, err := svc.ValidateAgainstOperation(testSpecContent, listUsers, cfg)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -362,7 +354,7 @@ func TestValidateAgainstOperation_IdentityModeRequiresRootKind(t *testing.T) {
 			Primary: models.CollectionQuery{CollectionName: "events"},
 		},
 	}
-	errs, err := svc.ValidateAgainstOperation(pingOp, cfg)
+	errs, err := svc.ValidateAgainstOperation(testSpecContent, pingOp, cfg)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -398,7 +390,7 @@ func TestRender_IdentityMode_OverridesRenameAndFallThrough(t *testing.T) {
 	req := &collection.TypedRequestContext{}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(pingOp, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, pingOp, cfg, req, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("TryMatch: match=%v err=%v", match, err)
 	}
@@ -463,7 +455,7 @@ func TestRender_AdditionalMapperFindMany(t *testing.T) {
 	req := &collection.TypedRequestContext{PathParams: map[string]string{"id": "u1"}}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(getUser, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, getUser, cfg, req, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("TryMatch: match=%v err=%v", match, err)
 	}
@@ -492,7 +484,7 @@ func (b *partialErrorBackend) GetAll(name string) ([]map[string]any, error) {
 }
 
 func TestRender_AdditionalMapperError(t *testing.T) {
-	s := storage.NewMemoryStorage()
+	s := catalogtest.NewStore(t)
 	if err := s.CreateSpec(&models.Spec{ID: "spec-err", Content: testSpecContent}); err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +495,7 @@ func TestRender_AdditionalMapperError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := NewService(s, backend)
+	svc := NewService(backend)
 	cfg := &models.ResponseConfig{
 		ID:         "r-err",
 		StatusCode: 200,
@@ -523,7 +515,7 @@ func TestRender_AdditionalMapperError(t *testing.T) {
 	req := &collection.TypedRequestContext{PathParams: map[string]string{"id": "u1"}}
 	sess := store.NewEphemeralSession(nil)
 
-	match, err := svc.TryMatch(op, cfg, req, sess)
+	match, err := svc.TryMatch(testSpecContent, op, cfg, req, sess)
 	if err != nil || !match.Matched {
 		t.Fatalf("TryMatch: match=%v err=%v", match, err)
 	}
@@ -534,7 +526,7 @@ func TestRender_AdditionalMapperError(t *testing.T) {
 
 func TestResolveTemplateFor(t *testing.T) {
 	svc, getUser, _, _ := setupService(t)
-	tmpl, err := svc.ResolveTemplateFor(getUser, 200, "")
+	tmpl, err := svc.ResolveTemplateFor(testSpecContent, getUser, 200, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
