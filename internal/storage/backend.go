@@ -131,17 +131,32 @@ var (
 	ErrClosed = errors.New("storage: closed")
 )
 
-// ConflictError builds an ErrConflict with details. found is -1 when the
-// record does not exist.
-func ConflictError(ref RecordRef, expected, found int64) error {
+// RevisionConflict is the ErrConflict raised by a failed revision check. It
+// says which record failed and at which revision it is stored.
+type RevisionConflict struct {
+	Ref      RecordRef
+	Expected int64 // the revision the writer expected; 0 for a create
+	Found    int64 // the stored revision; -1 when the record does not exist
+}
+
+func (e *RevisionConflict) Error() string {
 	switch {
-	case found < 0:
-		return fmt.Errorf("%w: %s does not exist (expected rev %d)", ErrConflict, ref, expected)
-	case expected == 0:
-		return fmt.Errorf("%w: %s already exists (rev %d)", ErrConflict, ref, found)
+	case e.Found < 0:
+		return fmt.Sprintf("%v: %s does not exist (expected rev %d)", ErrConflict, e.Ref, e.Expected)
+	case e.Expected == 0:
+		return fmt.Sprintf("%v: %s already exists (rev %d)", ErrConflict, e.Ref, e.Found)
 	default:
-		return fmt.Errorf("%w: %s is at rev %d, expected %d", ErrConflict, ref, found, expected)
+		return fmt.Sprintf("%v: %s is at rev %d, expected %d", ErrConflict, e.Ref, e.Found, e.Expected)
 	}
+}
+
+// Unwrap makes errors.Is(err, ErrConflict) true.
+func (e *RevisionConflict) Unwrap() error { return ErrConflict }
+
+// ConflictError builds a *RevisionConflict. found is -1 when the record does
+// not exist.
+func ConflictError(ref RecordRef, expected, found int64) error {
+	return &RevisionConflict{Ref: ref, Expected: expected, Found: found}
 }
 
 // ValidateMutations checks that a batch is well-formed: every mutation has

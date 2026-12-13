@@ -91,6 +91,22 @@ func (tx *Tx) checkClientRev(r ref, current models.Entity, rev int64) error {
 	return storage.ConflictError(rr, rev, current.Revision())
 }
 
+// CheckRev fails with a conflict unless the entity's revision is rev, the
+// revision a client read it at. Revision 0 skips the check. It fails with
+// ErrNotFound if the entity does not exist. Use it before Delete, which takes
+// no revision.
+func (tx *Tx) CheckRev(kind models.Kind, id string, rev int64) error {
+	tx.checkOpen()
+	current := tx.s.get(kind, id)
+	if current == nil {
+		return notFound(storage.RecordRef{Kind: kind, ID: id})
+	}
+	if rev == 0 {
+		return nil
+	}
+	return tx.checkClientRev(ref{kind, id}, current, rev)
+}
+
 // Delete removes an entity together with everything that depends on it:
 //
 //   - spec: its operation settings, responses, and the script bindings,

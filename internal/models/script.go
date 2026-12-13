@@ -22,6 +22,8 @@ type ScriptInput struct {
 	Source      string `json:"source"` // Starlark source code
 	Timeout     int    `json:"timeout"`
 	Enabled     bool   `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ScriptBinding attaches a Script to a Spec, an Operation, or a ResponseConfig.
@@ -61,6 +63,8 @@ type ScriptBindingInput struct {
 	OutputKey string `json:"outputKey"`
 	Order     int    `json:"order"`
 	Enabled   bool   `json:"enabled"`
+	// Rev is the revision an update is based on; 0 skips the check.
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // ScriptTrace captures the execution result of a single script binding within a request trace.

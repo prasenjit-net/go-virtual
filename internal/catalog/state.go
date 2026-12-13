@@ -176,6 +176,7 @@ func (s *state) ensureOps() {
 			if set := s.settings(op.ID); set != nil && set.SpecID == spec.ID {
 				withSettings := *op
 				withSettings.SignatureConfig = set.SignatureConfig
+				withSettings.Rev = set.Rev
 				op = &withSettings
 			}
 			s.operations[op.ID] = op
