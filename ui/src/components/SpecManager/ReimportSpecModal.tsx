@@ -12,6 +12,7 @@ import type {
     ReimportRef,
     ReimportRequest,
     ReimportSummary,
+    ReimportWarning,
     Spec,
 } from '../../types'
 
@@ -51,6 +52,17 @@ const changeLabels: Record<string, string> = {
     exampleResponse: 'example response',
 }
 
+const refTypeLabels: Record<string, string> = {
+    responseCondition: 'response conditions',
+    responseTemplate: 'response template',
+    collectionResponse: 'collection response',
+    collectionMapping: 'collection mapping',
+    validationRule: 'validation rule',
+    signatureConfig: 'signature settings',
+    modePolicy: 'mode policy',
+    recordedResponse: 'recorded response',
+}
+
 function describeAttached(a?: ReimportAttached): string {
     if (!a) return 'no configuration'
     const parts: string[] = []
@@ -86,7 +98,9 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
     const [updateInfo, setUpdateInfo] = useState(true)
     const [acceptAmbiguous, setAcceptAmbiguous] = useState(false)
     const [showUnchanged, setShowUnchanged] = useState(false)
+    const [rewritePathParams, setRewritePathParams] = useState(false)
     const [result, setResult] = useState<ReimportSummary | null>(null)
+    const [rewritten, setRewritten] = useState(0)
 
     const previewMutation = useMutation({
         mutationFn: (next: ReimportOverrides) => specsApi.previewReimport(spec.id, { content, ...next }),
@@ -107,11 +121,13 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
                 planHash: preview!.planHash,
                 removedPolicy,
                 updateInfo,
+                rewritePathParams,
             }
             return specsApi.reimport(spec.id, body, preview!.rev)
         },
         onSuccess: (updated) => {
             setResult(updated.summary)
+            setRewritten(updated.rewritten ?? 0)
             queryClient.invalidateQueries()
         },
         onError: (err: Error) => {
@@ -164,6 +180,11 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
                             {result.removed} removed{result.restored ? `, ${result.restored} restored` : ''}.
                         </p>
                     </div>
+                    {rewritten > 0 && (
+                        <p className="text-sm text-gray-600 dark:text-slate-400">
+                            Path parameter references were updated in {rewritten} item{rewritten === 1 ? '' : 's'}.
+                        </p>
+                    )}
                     {result.removed > 0 && removedPolicy === 'orphan' && (
                         <p className="text-sm text-gray-600 dark:text-slate-400">
                             Removed operations with configuration are listed under <strong>Orphaned operations</strong> on this page.
@@ -243,6 +264,9 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
     const needsAmbiguityOk = preview.ambiguous.length > 0 && !acceptAmbiguous
     const canApply = hasChanges(s, preview) && !needsAmbiguityOk && !applyMutation.isPending && !previewMutation.isPending
     const lostSomething = describeAttached(preview.lost) !== 'no configuration'
+    const warnings = preview.warnings ?? []
+    const specWarnings = warnings.filter((w) => !w.newId)
+    const staleParams = warnings.filter((w) => w.kind === 'staleParamRef')
 
     return (
         <Shell title={`Review changes to ${spec.name}`} onClose={close} wide>
@@ -287,6 +311,10 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
                     </Warning>
                 )}
 
+                {specWarnings.map((w, i) => (
+                    <Warning key={`spec-warning-${i}`}>{w.message}</Warning>
+                ))}
+
                 {preview.ambiguous.length > 0 && (
                     <div className="border border-orange-200 dark:border-orange-800 rounded-lg p-4 space-y-3">
                         <p className="text-sm font-medium text-orange-800 dark:text-orange-300">
@@ -323,6 +351,7 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
                             <EntryRow
                                 key={`${e.kind}-${e.old?.id ?? ''}-${e.new?.id ?? ''}`}
                                 entry={e}
+                                warnings={e.new ? warnings.filter((w) => w.newId === e.new!.id) : []}
                                 added={added}
                                 busy={previewMutation.isPending}
                                 onReject={rejectRename}
@@ -368,6 +397,17 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
                     </fieldset>
                 )}
 
+                {staleParams.length > 0 && (
+                    <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-slate-300">
+                        <input type="checkbox" checked={rewritePathParams} onChange={(e) => setRewritePathParams(e.target.checked)} className="mt-1" />
+                        <span>
+                            Rewrite renamed path parameters in conditions, templates, collection rules, validation rules and signature
+                            settings of {staleParams.length === 1 ? 'that operation' : `those ${staleParams.length} operations`}. Spec-level
+                            items and script source are left as they are.
+                        </span>
+                    </label>
+                )}
+
                 <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-slate-300">
                     <input type="checkbox" checked={updateInfo} onChange={(e) => setUpdateInfo(e.target.checked)} className="mt-1" />
                     <span>Take the version from the new document, and the name and description unless you changed them</span>
@@ -401,6 +441,7 @@ export default function ReimportSpecModal({ spec, onClose }: ReimportSpecModalPr
 
 function EntryRow({
     entry: e,
+    warnings,
     added,
     busy,
     onReject,
@@ -408,6 +449,7 @@ function EntryRow({
     onPair,
 }: {
     entry: ReimportEntry
+    warnings: ReimportWarning[]
     added: ReimportRef[]
     busy: boolean
     onReject: (oldId: string) => void
@@ -418,7 +460,6 @@ function EntryRow({
         e.kind === 'removed' && e.old
             ? [...added].sort((a, b) => Number(b.method === e.old!.method) - Number(a.method === e.old!.method))
             : []
-    const renamedParams = Object.entries(e.paramRenames ?? {})
     const configured = describeAttached(e.attached) !== 'no configuration'
     return (
         <div className="px-4 py-3 space-y-1">
@@ -472,19 +513,21 @@ function EntryRow({
             {e.changes && e.changes.length > 0 && (
                 <p className="text-xs text-gray-500 dark:text-slate-400">Changed: {e.changes.map((c) => changeLabels[c] ?? c).join(', ')}</p>
             )}
-            {renamedParams.length > 0 && configured && (
-                <p className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1">
+            {warnings.map((w, i) => (
+                <div key={i} className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1">
                     <AlertTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                    {renamedParams.map(([from, to]) => `{${from}} is now {${to}}`).join(', ')}. Conditions and templates that read the old
-                    name are not updated.
-                </p>
-            )}
-            {e.kind === 'renamed' && (e.attached?.recordedResponses ?? 0) > 0 && e.changes?.includes('path') && (
-                <p className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1">
-                    <AlertTriangle className="w-3 h-3 mt-0.5 flex-shrink-0" />
-                    Recorded responses may stop matching: the request signature includes the path.
-                </p>
-            )}
+                    <div>
+                        <p>{w.message}</p>
+                        {w.refs && w.refs.length > 0 && (
+                            <p className="text-gray-500 dark:text-slate-400">
+                                {w.refs
+                                    .map((r) => `${refTypeLabels[r.type] ?? r.type}${r.name ? ` “${r.name}”` : ''}${r.spec ? ' (spec-level)' : ''}`)
+                                    .join(', ')}
+                            </p>
+                        )}
+                    </div>
+                </div>
+            ))}
         </div>
     )
 }

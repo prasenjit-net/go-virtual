@@ -397,6 +397,16 @@ All tests run with `-tags unit` unless noted.
 - Reattach and orphan delete take the spec's `rev`.
 - `updateInfo` compares the stored name and description with the old document's, as planned; the version always follows the document.
 
+**R5.**
+- The scanner is `internal/specdiff/refs.go`: `FindRefs`, `RewritePathParams` and `Plan.Warnings`. The caller passes the configuration in (`Config`, `SpecConfig`), so it stays pure.
+- Warning kinds are `staleParamRef`, `removedInput`, `recordedPathChanged`, `statusCodeRemoved` and `serverUrlChanged`. Each warning carries `newId`, so the UI shows it on its row; spec-wide ones have none. The UI-side warnings from R4 are replaced by these.
+- The template helper is `path "id"`, not `pathParam "id"` as written above. The scan also matches `index .Path "id"` and the legacy `path.id`. Condition values and validation outcomes are scanned as text too, since they can hold templates. Signature settings' path, query and header lists count as references.
+- A path param dropped by a manual or operation-id rename (no `paramRenames`) is a `removedInput` warning: there is no new name to rewrite to.
+- `rewritePathParams` rewrites only the operation's own configuration, before `ReplaceSpec` in the same transaction. Spec-level items are shared with other operations, so they are reported (`spec: true`) and never rewritten. Script source is not scanned or rewritten. Apply returns `rewritten`, the number of records changed.
+- The status-code check is for collection responses only, where it matters: the template comes from the declared response. It compares status code and `templateRef` example name, using the new `parser.DeclaredResponses`, which reads each document once.
+- The operation-tag row was dropped: `EnabledTags` filters response tags, not operation tags, so nothing depends on operation tags.
+- The plan hash covers the warnings.
+
 ## Pull request breakdown
 
 Stacked, each on the one before, like the storage work.

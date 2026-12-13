@@ -284,3 +284,73 @@ func mustSnapshotLen(t *testing.T, a *apiClient) int {
 	}
 	return n
 }
+
+// TestReimportRewritePathParams renames {id} to {petId} with and without
+// rewritePathParams, on a response whose condition and body read {id}.
+func TestReimportRewritePathParams(t *testing.T) {
+	for _, rewrite := range []bool{false, true} {
+		cat := catalogtest.NewCatalog(t)
+		a := newAPIClient(t, cat)
+		body, _ := json.Marshal(map[string]string{"content": petsV1, "basePath": "/p"})
+		specID := a.expect(a.do("POST", "/specs", string(body), ""), http.StatusCreated)["id"].(string)
+		get := catalogtest.OpID(specID, "GET", "/pets/{id}")
+		resp := a.expect(a.do("POST", "/operations/"+get+"/responses",
+			`{"name":"seven","statusCode":200,"enabled":true,"body":"pet {{.Path.id}}","conditions":[{"source":"path","key":"id","operator":"eq","value":"7"}]}`, ""), http.StatusCreated)
+
+		p := a.expect(a.do("POST", "/specs/"+specID+"/reimport/preview", reimportBody(t, map[string]any{"content": petsV2}), ""), http.StatusOK)
+		ws := p["warnings"].([]any)
+		if len(ws) != 1 {
+			t.Fatalf("warnings = %v", ws)
+		}
+		w := ws[0].(map[string]any)
+		refs := w["refs"].([]any)
+		if w["kind"] != "staleParamRef" || w["param"] != "id" || w["renamedTo"] != "petId" || len(refs) != 2 || refs[0].(map[string]any)["id"] != resp["id"] {
+			t.Fatalf("warning = %v", w)
+		}
+
+		got := a.expect(a.do("POST", "/specs/"+specID+"/reimport", reimportBody(t, map[string]any{
+			"content": petsV2, "rev": revOf(t, p), "planHash": p["planHash"], "rewritePathParams": rewrite,
+		}), ""), http.StatusOK)
+		wantRewritten := 0.0
+		if rewrite {
+			wantRewritten = 1
+		}
+		if got["rewritten"] != wantRewritten {
+			t.Fatalf("rewrite %v: rewritten = %v", rewrite, got["rewritten"])
+		}
+
+		engine := proxy.NewEngine(cat, stats.NewCollector(), tracing.NewService(10))
+		mock := httptest.NewRecorder()
+		engine.ServeHTTP(mock, httptest.NewRequest("GET", "/p/pets/7", nil))
+		engine.Close()
+		if served := mock.Body.String() == "pet 7"; served != rewrite {
+			t.Errorf("rewrite %v: GET /p/pets/7 = %d %q", rewrite, mock.Code, mock.Body.String())
+		}
+		if rewrite {
+			// Nothing is left to warn about.
+			again := a.expect(a.do("POST", "/specs/"+specID+"/reimport/preview", reimportBody(t, map[string]any{"content": petsV2}), ""), http.StatusOK)
+			if ws := again["warnings"].([]any); len(ws) != 0 {
+				t.Errorf("warnings after rewrite = %v", ws)
+			}
+		}
+	}
+}
+
+func TestReimportServerWarning(t *testing.T) {
+	a := newAPIClient(t, catalogtest.NewCatalog(t))
+	withServer := func(url string) string {
+		return strings.Replace(petsV1, `"paths":`, `"servers":[{"url":"`+url+`"}],"paths":`, 1)
+	}
+	body, _ := json.Marshal(map[string]string{"content": withServer("https://a.example"), "basePath": "/p"})
+	specID := a.expect(a.do("POST", "/specs", string(body), ""), http.StatusCreated)["id"].(string)
+
+	p := a.expect(a.do("POST", "/specs/"+specID+"/reimport/preview", reimportBody(t, map[string]any{"content": withServer("https://b.example")}), ""), http.StatusOK)
+	ws := p["warnings"].([]any)
+	if len(ws) != 1 || ws[0].(map[string]any)["kind"] != "serverUrlChanged" || !strings.Contains(ws[0].(map[string]any)["message"].(string), `kept as "https://a.example"`) {
+		t.Fatalf("warnings = %v", ws)
+	}
+	got := a.expect(a.do("POST", "/specs/"+specID+"/reimport", reimportBody(t, map[string]any{"content": withServer("https://b.example"), "planHash": p["planHash"]}), ""), http.StatusOK)
+	if got["backendUri"] != "https://a.example" {
+		t.Fatalf("backend URI = %v", got["backendUri"])
+	}
+}

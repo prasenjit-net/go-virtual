@@ -193,7 +193,7 @@ export const specsApi = {
 
     /** Applies a previewed re-import. Throws PlanChangedError if the plan changed. */
     reimport: async (id: string, body: ReimportRequest, rev?: number) =>
-        writeRecord<Spec & { summary: ReimportSummary }>(`${API_BASE}/specs/${id}/reimport`, { method: 'POST', record: ['spec', id], rev, body }),
+        writeRecord<Spec & { summary: ReimportSummary; rewritten: number }>(`${API_BASE}/specs/${id}/reimport`, { method: 'POST', record: ['spec', id], rev, body }),
 
     getOrphan: async (id: string, orphanId: string) => {
         const response = await fetch(`${API_BASE}/specs/${id}/orphans/${orphanId}`);

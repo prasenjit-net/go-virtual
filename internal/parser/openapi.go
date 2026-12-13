@@ -584,7 +584,46 @@ func (p *Parser) ExtractAllResponses(content string, method, pathPattern string)
 	if op == nil || op.Responses == nil {
 		return nil, nil
 	}
+	return responseDefs(op), nil
+}
 
+// DeclaredResponse is one response an operation declares: a status code (0
+// for "default") and, when the JSON content has named examples, one of them.
+type DeclaredResponse struct {
+	StatusCode  int    `json:"statusCode"`
+	ExampleName string `json:"exampleName,omitempty"`
+}
+
+// DeclaredResponses lists the responses every operation of content declares,
+// keyed by "METHOD path", reading the document once. It reads the document
+// as ExtractAllResponses does.
+func (p *Parser) DeclaredResponses(content string) (map[string][]DeclaredResponse, error) {
+	loader := openapi3.NewLoader()
+	doc, err := loader.LoadFromData([]byte(content))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse spec: %w", err)
+	}
+	out := map[string][]DeclaredResponse{}
+	for pathPattern, item := range doc.Paths.Map() {
+		if item == nil {
+			continue
+		}
+		for method, op := range item.Operations() {
+			if op == nil || op.Responses == nil {
+				continue
+			}
+			key := strings.ToUpper(method) + " " + pathPattern
+			for _, d := range responseDefs(op) {
+				out[key] = append(out[key], DeclaredResponse{StatusCode: d.StatusCode, ExampleName: d.ExampleName})
+			}
+		}
+	}
+	return out, nil
+}
+
+// responseDefs lists the responses op declares, as ExtractAllResponses
+// describes.
+func responseDefs(op *openapi3.Operation) []SpecResponseDef {
 	var defs []SpecResponseDef
 	for statusStr, respRef := range op.Responses.Map() {
 		if respRef == nil || respRef.Value == nil {
@@ -666,7 +705,7 @@ func (p *Parser) ExtractAllResponses(content string, method, pathPattern string)
 		}
 	}
 
-	return defs, nil
+	return defs
 }
 
 // operationByMethod returns the openapi3.Operation for the given HTTP method.

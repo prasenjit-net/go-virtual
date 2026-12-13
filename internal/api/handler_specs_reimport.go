@@ -33,6 +33,10 @@ type reimportInput struct {
 	// UpdateInfo takes the version from the new document, and the title and
 	// description when the user has not changed them. Default true.
 	UpdateInfo *bool `json:"updateInfo,omitempty"`
+	// RewritePathParams renames path parameter references in the
+	// configuration of operations whose path params were renamed (the
+	// staleParamRef warnings), in the same change.
+	RewritePathParams bool `json:"rewritePathParams,omitempty"`
 }
 
 // attached counts what is attached to an operation.
@@ -74,6 +78,8 @@ type reimportPreview struct {
 	KeptOrphans []specdiff.Ref       `json:"keptOrphans"`
 	// Lost counts the configuration a removedPolicy of "delete" would delete.
 	Lost attached `json:"lost"`
+	// Warnings list what the change may break. They never block it.
+	Warnings []specdiff.Warning `json:"warnings"`
 
 	plan      *specdiff.Plan
 	newSpec   *models.Spec // parsed from the new content: title, version, description
@@ -154,11 +160,54 @@ func (h *Handler) planReimport(r catalog.Reader, spec *models.Spec, in reimportI
 		}
 		p.Operations = append(p.Operations, re)
 	}
+	p.Warnings = plan.Warnings(h.warningInput(r, spec, in.Content, p))
 	p.PlanHash = plan.Hash(struct {
 		Attached map[string]attached `json:"attached"`
 		Info     reimportInfo        `json:"info"`
-	}{counts, p.Info})
+		Warnings []specdiff.Warning  `json:"warnings"`
+	}{counts, p.Info, p.Warnings})
 	return p, nil
+}
+
+// warningInput gathers what specdiff needs to warn about a re-import.
+func (h *Handler) warningInput(r catalog.Reader, spec *models.Spec, content string, p *reimportPreview) specdiff.WarningInput {
+	in := specdiff.WarningInput{
+		Config: func(opID string) specdiff.Config { return operationConfig(r, opID) },
+		Spec: specdiff.SpecConfig{
+			ModePolicy:  spec.ModePolicy,
+			Mappings:    r.Mappings(models.Scope{SpecID: spec.ID}),
+			Validations: r.Validations(models.Scope{SpecID: spec.ID}),
+		},
+		NewServer:  p.newSpec.BackendURI,
+		BackendURI: spec.BackendURI,
+	}
+	if p.oldParsed != nil {
+		in.OldServer = p.oldParsed.BackendURI
+	} else {
+		in.OldServer = in.NewServer // nothing to compare with
+	}
+	// A failure leaves the map nil, which skips the status-code check.
+	in.OldResponses, _ = h.parser.DeclaredResponses(spec.Content)
+	in.NewResponses, _ = h.parser.DeclaredResponses(content)
+	return in
+}
+
+// operationConfig reads the configuration attached to an operation, as
+// copies the caller may change.
+func operationConfig(r catalog.Reader, opID string) specdiff.Config {
+	op := models.Scope{OperationID: opID}
+	cfg := specdiff.Config{
+		Responses:   r.Responses(opID),
+		Mappings:    r.Mappings(op),
+		Validations: r.Validations(op),
+	}
+	for _, resp := range cfg.Responses {
+		cfg.Mappings = append(cfg.Mappings, r.Mappings(models.Scope{ResponseConfigID: resp.ID})...)
+	}
+	if set, ok := r.OperationSettings(opID); ok {
+		cfg.Settings = set
+	}
+	return cfg
 }
 
 func countAttached(r catalog.Reader, opID string) attached {
@@ -231,7 +280,9 @@ func (h *Handler) Reimport(c *gin.Context) {
 
 	var stored *models.Spec
 	var applied *reimportPreview
+	rewritten := 0
 	err := h.cat.Update(c.Request.Context(), func(tx *catalog.Tx) error {
+		rewritten = 0
 		spec, found := tx.Spec(c.Param("id"))
 		if !found {
 			return notFoundErr("Spec not found")
@@ -246,6 +297,20 @@ func (h *Handler) Reimport(c *gin.Context) {
 		applied = p
 		if in.PlanHash != "" && in.PlanHash != p.PlanHash {
 			return errPlanChanged
+		}
+
+		if in.RewritePathParams {
+			for _, e := range p.plan.Operations {
+				if len(e.ParamRenames) == 0 {
+					continue
+				}
+				for _, ent := range specdiff.RewritePathParams(operationConfig(tx, e.Old.ID), e.ParamRenames) {
+					if err := tx.Put(ent); err != nil {
+						return err
+					}
+					rewritten++
+				}
+			}
 		}
 
 		now := time.Now()
@@ -280,6 +345,7 @@ func (h *Handler) Reimport(c *gin.Context) {
 	setETag(c, stored.Rev)
 	resp := specResponse(stored, len(h.cat.View().Operations(stored.ID)))
 	resp["summary"] = applied.Summary
+	resp["rewritten"] = rewritten
 	c.JSON(http.StatusOK, resp)
 }
 

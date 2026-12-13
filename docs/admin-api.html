@@ -248,7 +248,8 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
   <span class="key">"rev"</span>: <span class="num">7</span>,                       <span class="cm">// Spec revision from the preview (or If-Match)</span>
   <span class="key">"planHash"</span>: <span class="str">"sha256:…"</span>,          <span class="cm">// From the preview; 409 if the plan changed</span>
   <span class="key">"removedPolicy"</span>: <span class="str">"orphan"</span>,       <span class="cm">// "orphan" (default) or "delete"</span>
-  <span class="key">"updateInfo"</span>: <span class="kw">true</span>                <span class="cm">// Take version, and unedited name/description, from the document</span>
+  <span class="key">"updateInfo"</span>: <span class="kw">true</span>,               <span class="cm">// Take version, and unedited name/description, from the document</span>
+  <span class="key">"rewritePathParams"</span>: <span class="kw">false</span>        <span class="cm">// Rename path-param references for the staleParamRef warnings</span>
 }
 
 <span class="cm">// Preview response</span>
@@ -265,15 +266,36 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
   ],
   <span class="key">"ambiguous"</span>: [],                  <span class="cm">// Groups no rule could pair: { by, old: [...], new: [...] }</span>
   <span class="key">"keptOrphans"</span>: [],                <span class="cm">// Existing orphans that stay orphaned</span>
-  <span class="key">"lost"</span>: { <span class="key">"responses"</span>: <span class="num">1</span>, <span class="cm">…</span> }         <span class="cm">// What removedPolicy "delete" would delete</span>
+  <span class="key">"lost"</span>: { <span class="key">"responses"</span>: <span class="num">1</span>, <span class="cm">…</span> },        <span class="cm">// What removedPolicy "delete" would delete</span>
+  <span class="key">"warnings"</span>: [                     <span class="cm">// What the change may break; never blocks it</span>
+    { <span class="key">"operation"</span>: <span class="str">"GET /pets/{petId}"</span>, <span class="key">"newId"</span>: <span class="str">"…"</span>, <span class="key">"kind"</span>: <span class="str">"staleParamRef"</span>,
+      <span class="key">"source"</span>: <span class="str">"path"</span>, <span class="key">"param"</span>: <span class="str">"id"</span>, <span class="key">"renamedTo"</span>: <span class="str">"petId"</span>,
+      <span class="key">"message"</span>: <span class="str">"2 items still use path param \"id\", now \"petId\". …"</span>,
+      <span class="key">"refs"</span>: [{ <span class="key">"type"</span>: <span class="str">"responseCondition"</span>, <span class="key">"id"</span>: <span class="str">"…"</span>, <span class="key">"name"</span>: <span class="str">"Pet 7"</span> },
+               { <span class="key">"type"</span>: <span class="str">"collectionMapping"</span>, <span class="key">"id"</span>: <span class="str">"…"</span>, <span class="key">"name"</span>: <span class="str">"Find pet"</span>, <span class="key">"spec"</span>: <span class="kw">true</span> }] }
+  ]
 }
 </code></pre>
+      <p>Warning kinds:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kind</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><code>staleParamRef</code></td><td>A renamed path parameter (<code>paramRenames</code>) is still read by the operation's configuration or by spec-level configuration. <code>rewritePathParams</code> fixes the operation's.</td></tr>
+            <tr><td><code>removedInput</code></td><td>Configuration reads a path or query parameter, header or body field that the operation declared and no longer does.</td></tr>
+            <tr><td><code>recordedPathChanged</code></td><td>Recorded responses move to an operation with a different method or path. Their request signature includes the path, so they may stop matching.</td></tr>
+            <tr><td><code>statusCodeRemoved</code></td><td>A collection response renders a status code (or named example) the operation no longer declares, so it loses its spec template.</td></tr>
+            <tr><td><code>serverUrlChanged</code></td><td>The document's server URL changed. The spec's backend URI is never changed by a re-import.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Reference <code>type</code>s: <code>responseCondition</code>, <code>responseTemplate</code>, <code>collectionResponse</code>, <code>collectionMapping</code> (with <code>responseId</code> for a response-level one), <code>validationRule</code>, <code>signatureConfig</code>, <code>modePolicy</code> (<code>id</code> is <code>ai</code> or <code>proxy</code>) and <code>recordedResponse</code>. <code>spec: true</code> marks spec-level configuration. Templates are matched as text (<code>.Path.id</code>, <code>path "id"</code>, <code>index .Path "id"</code>, <code>path.id</code>), so there may be false positives. Script source is not scanned. The plan hash covers the warnings.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/specs/:id/reimport</div>
-          <div class="desc">Apply the plan in one change. Returns the updated spec with an applied <code>summary</code>. <code>409</code> with the current spec <code>rev</code> if the spec changed, or <code>409</code> with <code>"kind": "plan"</code> and a fresh <code>preview</code> if the plan differs from <code>planHash</code>.</div>
+          <div class="desc">Apply the plan in one change. Returns the updated spec with an applied <code>summary</code> and <code>rewritten</code>, the number of records <code>rewritePathParams</code> changed. <code>409</code> with the current spec <code>rev</code> if the spec changed, or <code>409</code> with <code>"kind": "plan"</code> and a fresh <code>preview</code> if the plan differs from <code>planHash</code>.</div>
         </div>
       </div>
 

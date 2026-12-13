@@ -190,11 +190,22 @@ curl -X POST http://localhost:8080/_api/specs/spec_abc123/reimport \
 </code></pre>
       <p>If the spec or its configuration changed since the preview, apply returns <code>409</code> and nothing changes. See the <a href="admin-api.html#reimport-api">Admin API</a> for the full request and response.</p>
 
+      <h3>Warnings</h3>
+      <p>The preview also lists what the change may break. Warnings never block it.</p>
+      <ul>
+        <li><strong>A renamed path parameter is still used.</strong> For example a condition with <code>source: path, key: id</code>, or <code>{{.Path.id}}</code> in a body, after <code>{id}</code> became <code>{userId}</code>. Tick <em>Rewrite renamed path parameters</em> (<code>rewritePathParams: true</code>) to rename them in the same change: response conditions, bodies and headers, collection mapping and collection response rules, validation rules and signature settings of that operation. Spec-level items are shared by every operation, so they are listed but not rewritten. Script source is never changed.</li>
+        <li><strong>An input the operation no longer declares is still used:</strong> a path or query parameter, a header or a body field (and the fields under it).</li>
+        <li><strong>Recorded responses move to a new path.</strong> Their request signature includes the path, so they may stop matching.</li>
+        <li><strong>A collection response renders a status code, or named example, the operation no longer declares.</strong> It then renders its data without a spec template.</li>
+        <li><strong>The document's server URL changed.</strong> The spec's backend URI is kept as it is.</li>
+      </ul>
+      <p>Templates are matched as text, so a warning may name a template that does not really read the parameter.</p>
+
       <div class="callout info">
         <span class="callout-icon">💡</span>
         <div class="callout-body">
           <strong>Things to check after a rename</strong>
-          Conditions and templates that read a renamed path parameter (for example <code>.Path.id</code> after <code>{id}</code> became <code>{userId}</code>) are not rewritten. Recorded responses on a renamed operation may stop matching, because the request signature includes the path. Statistics for renamed operations start fresh.
+          Conditions and templates that read a renamed path parameter (for example <code>.Path.id</code> after <code>{id}</code> became <code>{userId}</code>) are only rewritten if you ask for it, and scripts never are. Recorded responses on a renamed operation may stop matching, because the request signature includes the path. Statistics for renamed operations start fresh.
         </div>
       </div>
     </div>

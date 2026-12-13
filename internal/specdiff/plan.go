@@ -74,6 +74,8 @@ type Entry struct {
 	// ParamRenames maps old path parameter names to new ones, when the path
 	// is the same apart from them.
 	ParamRenames map[string]string `json:"paramRenames,omitempty"`
+
+	oldOp, newOp *models.Operation // nil for an orphan, an added or a removed operation
 }
 
 // Fields reported in Entry.Changes.
@@ -199,7 +201,7 @@ func Compute(old []*models.Operation, orphans []models.OrphanedOperation, next [
 		usedOld[c.ref.ID] = true
 		usedNew[n.ID] = true
 		nr := refOf(n)
-		e := Entry{How: how, Old: ptr(c.ref), New: &nr, Changes: changes(c, n)}
+		e := Entry{How: how, Old: ptr(c.ref), New: &nr, Changes: changes(c, n), oldOp: c.op, newOp: n}
 		switch {
 		case c.ref.ID == n.ID && c.op == nil:
 			e.Kind = KindRestored

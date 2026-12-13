@@ -105,6 +105,46 @@ export interface ReimportPreview {
     keptOrphans: ReimportRef[];
     /** What removedPolicy "delete" would delete. */
     lost: ReimportAttached;
+    /** What the change may break. They never block it. */
+    warnings: ReimportWarning[];
+}
+
+export type ReimportWarningKind =
+    | 'staleParamRef'
+    | 'removedInput'
+    | 'recordedPathChanged'
+    | 'statusCodeRemoved'
+    | 'serverUrlChanged';
+
+export interface ReimportConfigRef {
+    type:
+        | 'responseCondition'
+        | 'responseTemplate'
+        | 'collectionResponse'
+        | 'collectionMapping'
+        | 'validationRule'
+        | 'signatureConfig'
+        | 'modePolicy'
+        | 'recordedResponse';
+    id: string;
+    name?: string;
+    /** The response a response-level mapping belongs to. */
+    responseId?: string;
+    /** Spec-level configuration, shared by every operation; never rewritten. */
+    spec?: boolean;
+}
+
+export interface ReimportWarning {
+    /** "METHOD path" in the new content; absent for a spec-wide warning. */
+    operation?: string;
+    /** The ID of that operation. */
+    newId?: string;
+    kind: ReimportWarningKind;
+    message: string;
+    source?: 'path' | 'query' | 'header' | 'body';
+    param?: string;
+    renamedTo?: string;
+    refs?: ReimportConfigRef[];
 }
 
 export interface ReimportRename {
@@ -123,6 +163,8 @@ export interface ReimportRequest extends ReimportOverrides {
     planHash?: string;
     removedPolicy?: 'orphan' | 'delete';
     updateInfo?: boolean;
+    /** Rename path-param references on operations whose params were renamed. */
+    rewritePathParams?: boolean;
 }
 
 export interface OrphanDetail {
