@@ -49,6 +49,11 @@ type Trace struct {
 	// Validation traces — one entry per evaluated validation rule
 	Validations []ValidationTrace `json:"validations,omitempty"`
 
+	// SchemaCheck is the result of checking the request and response against
+	// the operation's OpenAPI definition. It is only made for traced
+	// requests, and never changes the response.
+	SchemaCheck *SchemaCheck `json:"schemaCheck,omitempty"`
+
 	// Pipeline is the unified execution timeline in step order across all scopes
 	// (spec → operation → response). Each item carries one of Script/Validation/Collection.
 	// Aborted is set on the validation step that caused a scope abort.
@@ -140,4 +145,33 @@ type TraceFilter struct {
 	EndTime     time.Time `json:"endTime,omitempty"`
 	Limit       int       `json:"limit,omitempty"`
 	Offset      int       `json:"offset,omitempty"`
+}
+
+// Where a schema issue was found.
+const (
+	SchemaIssueRequest  = "request"
+	SchemaIssueResponse = "response"
+)
+
+// SchemaCheck is the result of checking a traced request and response
+// against the operation's OpenAPI definition.
+type SchemaCheck struct {
+	// Request and Response say what was checked. Responses that go-virtual
+	// makes itself (errors, no matching response) are not checked.
+	Request  bool `json:"request"`
+	Response bool `json:"response"`
+	// Issues are the differences found; empty when everything matched.
+	Issues []SchemaIssue `json:"issues"`
+	// Error is set when the check could not run.
+	Error string `json:"error,omitempty"`
+}
+
+// SchemaIssue is one way a request or response does not match the spec.
+type SchemaIssue struct {
+	// In is "request" or "response".
+	In string `json:"in"`
+	// Location is where: "path.id", "query.limit", "header.X-Id", "body",
+	// "body/user/email", "status" or "header.Content-Type".
+	Location string `json:"location,omitempty"`
+	Message  string `json:"message"`
 }
