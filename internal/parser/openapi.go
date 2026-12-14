@@ -205,31 +205,30 @@ func extractExampleResponseFromOp(op *openapi3.Operation) *models.ExampleRespons
 			}
 		}
 
-		// Extract body example from JSON content
-		for mediaType, content := range response.Value.Content {
-			if strings.Contains(mediaType, "json") {
-				example.Headers["Content-Type"] = mediaType
+		// Extract body example from the first JSON content
+		if types := jsonMediaTypes(response.Value.Content); len(types) > 0 {
+			mediaType := types[0]
+			content := response.Value.Content[mediaType]
+			example.Headers["Content-Type"] = mediaType
 
-				if content.Example != nil {
-					// Direct example
-					example.Body = formatExample(content.Example)
-				} else if len(content.Examples) > 0 {
-					// Named examples - use first one
-					for _, ex := range content.Examples {
-						if ex.Value != nil && ex.Value.Value != nil {
-							example.Body = formatExample(ex.Value.Value)
-							break
-						}
+			if content.Example != nil {
+				// Direct example
+				example.Body = formatExample(content.Example)
+			} else if len(content.Examples) > 0 {
+				// Named examples - use the first by name
+				for _, name := range sortedKeys(content.Examples) {
+					if ex := content.Examples[name]; ex != nil && ex.Value != nil && ex.Value.Value != nil {
+						example.Body = formatExample(ex.Value.Value)
+						break
 					}
-				} else if content.Schema != nil && content.Schema.Value != nil {
-					// Generate from schema
-					example.Body = generateExampleFromSchema(content.Schema.Value)
 				}
+			} else if content.Schema != nil && content.Schema.Value != nil {
+				// Generate from schema
+				example.Body = generateExampleFromSchema(content.Schema.Value)
+			}
 
-				if example.Body != "" {
-					return example
-				}
-				break
+			if example.Body != "" {
+				return example
 			}
 		}
 
@@ -350,18 +349,17 @@ func (p *Parser) ExtractExampleResponse(content string, method, pathPattern stri
 			}
 		}
 
-		// Extract body example
-		for mediaType, content := range response.Value.Content {
-			if strings.Contains(mediaType, "json") {
-				if content.Example != nil {
-					body = fmt.Sprintf("%v", content.Example)
-				} else if content.Schema != nil && content.Schema.Value != nil {
-					// Try to generate example from schema
-					body = generateExampleFromSchema(content.Schema.Value)
-				}
-				headers["Content-Type"] = mediaType
-				break
+		// Extract body example from the first JSON content
+		if types := jsonMediaTypes(response.Value.Content); len(types) > 0 {
+			mediaType := types[0]
+			content := response.Value.Content[mediaType]
+			if content.Example != nil {
+				body = fmt.Sprintf("%v", content.Example)
+			} else if content.Schema != nil && content.Schema.Value != nil {
+				// Try to generate example from schema
+				body = generateExampleFromSchema(content.Schema.Value)
 			}
+			headers["Content-Type"] = mediaType
 		}
 	}
 
@@ -466,8 +464,9 @@ func extractOperationInputs(pathItem *openapi3.PathItem, op *openapi3.Operation)
 	// Request body
 	if op.RequestBody != nil && op.RequestBody.Value != nil {
 		inputs.HasBody = true
-		for mediaType, mt := range op.RequestBody.Value.Content {
-			if !strings.Contains(mediaType, "json") || mt == nil || mt.Schema == nil || mt.Schema.Value == nil {
+		for _, mediaType := range jsonMediaTypes(op.RequestBody.Value.Content) {
+			mt := op.RequestBody.Value.Content[mediaType]
+			if mt == nil || mt.Schema == nil || mt.Schema.Value == nil {
 				continue
 			}
 			inputs.BodyFields = flattenSchema(mt.Schema.Value, "", 0)
@@ -646,10 +645,8 @@ func responseDefs(op *openapi3.Operation) []SpecResponseDef {
 		// Extract body examples from the first JSON media type.
 		// When multiple named examples exist, emit one SpecResponseDef per example.
 		appended := false
-		for mediaType, mt := range rv.Content {
-			if !strings.Contains(mediaType, "json") {
-				continue
-			}
+		for _, mediaType := range jsonMediaTypes(rv.Content) {
+			mt := rv.Content[mediaType]
 			if mt == nil {
 				continue
 			}
@@ -662,14 +659,9 @@ func responseDefs(op *openapi3.Operation) []SpecResponseDef {
 				// Single inline example
 				def.BodyExample = formatExample(mt.Example)
 			} else if len(mt.Examples) > 1 {
-				// Multiple named examples — emit one entry per example
-				// Sort keys for deterministic ordering
-				names := make([]string, 0, len(mt.Examples))
-				for name := range mt.Examples {
-					names = append(names, name)
-				}
-				sort.Strings(names)
-				for _, name := range names {
+				// Multiple named examples — emit one entry per example,
+				// in name order
+				for _, name := range sortedKeys(mt.Examples) {
 					ex := mt.Examples[name]
 					if ex == nil || ex.Value == nil || ex.Value.Value == nil {
 						continue
@@ -706,6 +698,30 @@ func responseDefs(op *openapi3.Operation) []SpecResponseDef {
 	}
 
 	return defs
+}
+
+// jsonMediaTypes lists the JSON media types of content in a fixed order:
+// application/json first, then the others by name. Code that takes "the
+// first JSON media type" must use it, or the result changes between parses.
+func jsonMediaTypes(content openapi3.Content) []string {
+	var out []string
+	for _, mediaType := range sortedKeys(content) {
+		if strings.Contains(mediaType, "json") {
+			out = append(out, mediaType)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i] == "application/json" && out[j] != "application/json" })
+	return out
+}
+
+// sortedKeys returns the keys of m in order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // operationByMethod returns the openapi3.Operation for the given HTTP method.

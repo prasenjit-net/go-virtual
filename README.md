@@ -95,6 +95,8 @@ Then call the virtualized endpoint:
 curl http://localhost:8080/pets
 ```
 
+To try updating a spec, `test/` has a second version of each sample spec (`petstore-v2.yaml`, `employee-api-v2.yaml`, `openapi-spec-v2.yaml`). Load the original, open it, and use **Update spec…** with the v2 file. Each v2 file starts with a comment listing what changed, what the review should show, and what to configure first to see the warnings.
+
 ## Request Matching Model
 
 For a matched operation, Go-Virtual runs the following pipeline:
