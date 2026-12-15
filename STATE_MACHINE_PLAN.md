@@ -310,7 +310,7 @@ type StateBackend interface {
   - **A state that no longer exists** is `unknown_state` (section 5).
   - **A changed attribute type** means a stored value is converted on read; one that does not convert reads as null, and the trace says so.
 
-  Before saving, the designer calls `GET …/instances/summary` and warns: "3 instances are in state `paid`, which this change removes."
+  Before saving, the designer calls `GET …/summary` and warns: "3 instances are in state `paid`, which this change removes."
 - **Archives** carry definitions and bindings automatically, since they are catalog kinds. Global instances (and seeds) go into `states/` in the archive, with checksums in the manifest, the same way `collections/` does. Session instances are not archived. Restoring replaces the global instances. `go-virtual export` includes them.
 
 ### 9. Admin API
@@ -492,7 +492,7 @@ The inspector is a right-hand panel built from the forms the app already has:
   - **Display:** each issue names a state or a transition, and is shown as a ring on that node or edge and as a line in the lint panel.
   - **Navigation:** clicking a line in the panel selects the element.
 - **Simulate.** A bottom drawer: choose a start state and attributes, then send events. Each step calls `POST /state-machines/simulate`. The path animates on the canvas: the current node is highlighted and the traversed edges are `animated`. Every candidate transition's guard result is listed.
-- **Live counts.** React Query polls `/instances/summary` every 5 s while the page is visible. A session machine first asks which session to show.
+- **Live counts.** React Query polls `{machine}/summary` every 5 s while the page is visible. A session machine first asks which session to show.
 - **Save.**
   - `PUT` with the definition's `rev`.
   - Lint errors block saving.

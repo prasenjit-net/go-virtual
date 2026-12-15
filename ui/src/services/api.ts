@@ -993,3 +993,155 @@ export const pipelineApi = {
         return handleResponse<{ reordered: number }>(response);
     },
 };
+
+// ── State machines ───────────────────────────────────────────────────────────
+
+type SM = import('../types').StateMachine;
+type SMBinding = import('../types').StateMachineBinding;
+
+function jsonPost(body: unknown, signal?: AbortSignal): RequestInit {
+    return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
+}
+
+/** Where a machine's instances live, with the session query for session machines. */
+function instanceRoot(machineId: string, session?: string) {
+    return {
+        base: `${API_BASE}/state-machines/${encodeURIComponent(machineId)}`,
+        query: session ? `?session=${encodeURIComponent(session)}` : '',
+    };
+}
+
+export const stateMachinesApi = {
+    listBySpec: async (specId: string) => {
+        const response = await fetch(`${API_BASE}/specs/${specId}/state-machines`);
+        return handleResponse<SM[]>(response);
+    },
+
+    get: async (id: string) => {
+        const response = await fetch(`${API_BASE}/state-machines/${id}`);
+        return handleResponse<SM>(response);
+    },
+
+    create: async (specId: string, machine: Partial<SM>) => {
+        const response = await fetch(`${API_BASE}/specs/${specId}/state-machines`, jsonPost(machine));
+        return handleResponse<SM>(response);
+    },
+
+    update: async (id: string, machine: Partial<SM>, rev?: number) =>
+        writeRecord<SM>(`${API_BASE}/state-machines/${id}`, { method: 'PUT', record: ['state_machine', id], rev, body: machine }),
+
+    delete: async (id: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/state-machines/${id}`, { method: 'DELETE', record: ['state_machine', id], rev }),
+
+    /** Lints a draft; nothing is stored. */
+    lint: async (machine: SM, signal?: AbortSignal) => {
+        const response = await fetch(`${API_BASE}/state-machines/lint`, jsonPost(machine, signal));
+        return handleResponse<import('../types').LintResult>(response);
+    },
+
+    /** Runs events against a draft or a stored machine; nothing is stored. */
+    simulate: async (req: import('../types').SimulateRequest) => {
+        const response = await fetch(`${API_BASE}/state-machines/simulate`, jsonPost(req));
+        return handleResponse<import('../types').SimulateResponse>(response);
+    },
+
+    bindings: async (machineId: string) => {
+        const response = await fetch(`${API_BASE}/state-machines/${machineId}/bindings`);
+        return handleResponse<SMBinding[]>(response);
+    },
+
+    summary: async (machineId: string, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const response = await fetch(`${base}/summary${query}`);
+        return handleResponse<import('../types').StateSummary>(response);
+    },
+
+    instances: async (machineId: string, opts: { session?: string; state?: string; prefix?: string; cursor?: string; limit?: number } = {}) => {
+        const params = new URLSearchParams();
+        if (opts.session) params.set('session', opts.session);
+        if (opts.state) params.set('state', opts.state);
+        if (opts.prefix) params.set('prefix', opts.prefix);
+        if (opts.cursor) params.set('cursor', opts.cursor);
+        if (opts.limit) params.set('limit', String(opts.limit));
+        const qs = params.toString();
+        const response = await fetch(`${API_BASE}/state-machines/${encodeURIComponent(machineId)}/instances${qs ? `?${qs}` : ''}`);
+        return handleResponse<import('../types').StateInstancePage>(response);
+    },
+
+    instance: async (machineId: string, key: string, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`);
+        return handleResponse<import('../types').StateInstance>(response);
+    },
+
+    /**
+     * Sends an event. A rejection (422) still returns its result, so the
+     * caller can show why; other errors throw.
+     */
+    sendEvent: async (machineId: string, key: string, event: import('../types').StateEventInput, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const response = await fetch(`${base}/instances/${encodeURIComponent(key)}/events${query}`, jsonPost(event));
+        if (response.status === 422 || response.status === 409) {
+            const body = await response.clone().json().catch(() => null);
+            if (body && typeof body === 'object' && '_status' in body) {
+                return body as import('../types').StateResult;
+            }
+        }
+        return handleResponse<import('../types').StateResult>(response);
+    },
+
+    /** Sets an instance's state and attributes. version 0 overwrites whatever is there. */
+    setInstance: async (machineId: string, key: string, body: { state: string; attributes?: Record<string, unknown> }, version: number, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (version > 0) headers['If-Match'] = `"${version}"`;
+        const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`, {
+            method: 'PUT', headers, body: JSON.stringify(body),
+        });
+        return handleResponse<import('../types').StateInstance>(response);
+    },
+
+    deleteInstance: async (machineId: string, key: string, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`, { method: 'DELETE' });
+        return handleResponse<void>(response);
+    },
+
+    /** Deletes every instance in one scope (the global one, or one session). */
+    deleteInstances: async (machineId: string, session?: string) => {
+        const { base, query } = instanceRoot(machineId, session);
+        const response = await fetch(`${base}/instances${query}`, { method: 'DELETE' });
+        return handleResponse<{ deleted: number }>(response);
+    },
+};
+
+export type StateBindingTarget =
+    | { scope: 'spec'; specId: string }
+    | { scope: 'operation'; operationId: string }
+    | { scope: 'response'; operationId: string; responseId: string };
+
+function bindingsUrl(t: StateBindingTarget) {
+    switch (t.scope) {
+        case 'spec': return `${API_BASE}/specs/${t.specId}/state-machine-bindings`;
+        case 'operation': return `${API_BASE}/operations/${t.operationId}/state-machine-bindings`;
+        case 'response': return `${API_BASE}/operations/${t.operationId}/responses/${t.responseId}/state-machine-bindings`;
+    }
+}
+
+export const stateBindingsApi = {
+    list: async (t: StateBindingTarget) => {
+        const response = await fetch(bindingsUrl(t));
+        return handleResponse<SMBinding[]>(response);
+    },
+
+    create: async (t: StateBindingTarget, input: import('../types').StateBindingInput) => {
+        const response = await fetch(bindingsUrl(t), jsonPost(input));
+        return handleResponse<SMBinding>(response);
+    },
+
+    update: async (id: string, input: import('../types').StateBindingInput, rev?: number) =>
+        writeRecord<SMBinding>(`${API_BASE}/state-machine-bindings/${id}`, { method: 'PUT', record: ['state_machine_binding', id], rev, body: input }),
+
+    delete: async (id: string, rev?: number) =>
+        writeRecord<void>(`${API_BASE}/state-machine-bindings/${id}`, { method: 'DELETE', record: ['state_machine_binding', id], rev }),
+};

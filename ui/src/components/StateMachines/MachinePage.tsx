@@ -1,0 +1,212 @@
+/**
+ * One state machine: its definition (the table editor and the checks), its
+ * live instances and its bindings. Save sends the draft with the revision it
+ * was loaded at.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Loader2, Redo2, Save, Undo2, Workflow } from 'lucide-react'
+import clsx from 'clsx'
+import { stateMachinesApi } from '../../services/api'
+import type { StateMachine } from '../../types'
+import InstanceBrowser from './InstanceBrowser'
+import LintPanel, { useLint } from './LintPanel'
+import MachineTableEditor from './MachineTableEditor'
+import { removedLiveStates } from './model/commands'
+import { useDesigner, useDirty } from './store'
+import { Card, primaryBtn, smallBtn } from './ui'
+
+type Tab = 'definition' | 'instances' | 'bindings'
+
+function scopeLabel(b: { specId?: string; operationId?: string; responseConfigId?: string }) {
+    if (b.responseConfigId) return 'response'
+    if (b.operationId) return 'operation'
+    return 'spec'
+}
+
+function MachineBindings({ m }: { m: StateMachine }) {
+    const q = useQuery({ queryKey: ['smBindings', m.id], queryFn: () => stateMachinesApi.bindings(m.id) })
+    return (
+        <Card title="Bindings" className="mt-4">
+            {q.isLoading && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
+            {q.data && q.data.length === 0 && (
+                <p className="text-sm text-gray-400 dark:text-slate-500">
+                    Nothing uses this machine yet. Add a binding on the spec page, an operation, or a response config.
+                </p>
+            )}
+            {q.data && q.data.length > 0 && (
+                <table className="w-full text-xs">
+                    <thead>
+                        <tr className="text-left text-gray-500 dark:text-slate-400">
+                            <th className="pb-1 font-medium">Name</th>
+                            <th className="pb-1 font-medium">On</th>
+                            <th className="pb-1 font-medium">Mode</th>
+                            <th className="pb-1 font-medium">Event</th>
+                            <th className="pb-1 font-medium">Output</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                        {q.data.map((b) => (
+                            <tr key={b.id}>
+                                <td className="py-1 font-mono">{b.name}</td>
+                                <td className="py-1">
+                                    {b.operationId
+                                        ? <Link className="text-indigo-600 hover:underline" to={`/operations/${b.operationId}`}>{scopeLabel(b)}</Link>
+                                        : b.responseConfigId
+                                            ? <Link className="text-indigo-600 hover:underline" to={`/responses/${b.responseConfigId}/edit`}>{scopeLabel(b)}</Link>
+                                            : scopeLabel(b)}
+                                </td>
+                                <td className="py-1">{b.mode}</td>
+                                <td className="py-1 font-mono">{b.mode === 'event' ? (b.event?.sourceType === 'literal' ? b.event.sourceKey : `${b.event?.sourceType}:${b.event?.sourceKey}`) : '—'}</td>
+                                <td className="py-1 font-mono">{`.State.${b.outputKey}`}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </Card>
+    )
+}
+
+export default function MachinePage() {
+    const { specId, machineId } = useParams<{ specId: string; machineId: string }>()
+    const navigate = useNavigate()
+    const queryClient = useQueryClient()
+    const [tab, setTab] = useState<Tab>('definition')
+
+    const q = useQuery({ queryKey: ['stateMachine', machineId], queryFn: () => stateMachinesApi.get(machineId!) })
+    const { draft, saved, baseRev, load, reset, undo, redo, saved_, history } = useDesigner()
+    const dirty = useDirty()
+    const lint = useLint(draft)
+    const summary = useQuery({
+        queryKey: ['smSummary', machineId, ''],
+        queryFn: () => stateMachinesApi.summary(machineId!),
+        retry: false,
+        refetchInterval: () => (document.visibilityState === 'visible' ? 5000 : false),
+    })
+
+    useEffect(() => reset, [reset])
+
+    // Load the machine into the designer when it is first read (or reloaded
+    // after a conflict), not on every refetch, so edits are kept.
+    useEffect(() => {
+        if (q.data && (!saved || saved.id !== q.data.id)) load(q.data)
+    }, [q.data, saved, load])
+
+    const save = useMutation({
+        mutationFn: (m: StateMachine) => stateMachinesApi.update(m.id, m, baseRev),
+        onSuccess: (m, sent) => {
+            saved_(m, sent)
+            queryClient.setQueryData(['stateMachine', m.id], m)
+            queryClient.invalidateQueries({ queryKey: ['stateMachines', m.specId] })
+        },
+    })
+
+    const hasErrors = lint.problems.some((p) => p.severity === 'error')
+    const canSave = !!draft && dirty && !hasErrors && !lint.pending && !save.isPending
+    const doSave = useCallback(() => {
+        if (!draft || !saved || !canSave) return
+        const lost = removedLiveStates(saved, draft, summary.data?.counts ?? {})
+        if (lost.length > 0 && !window.confirm(
+            `Live instances are in states this change removes: ${lost.map((l) => `${l.state} (${l.count})`).join(', ')}. ` +
+            'They will stay there and take no more events until set to another state. Save anyway?')) return
+        save.mutate(draft)
+    }, [draft, saved, canSave, summary.data, save])
+
+    // Keyboard: undo, redo, save. Typing in a field keeps the browser's own undo.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey)) return
+            const k = e.key.toLowerCase()
+            if (k === 's') { e.preventDefault(); doSave(); return }
+            const t = e.target as HTMLElement
+            if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+            if (k === 'z' && e.shiftKey) { e.preventDefault(); redo() }
+            else if (k === 'z') { e.preventDefault(); undo() }
+            else if (k === 'y') { e.preventDefault(); redo() }
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [doSave, undo, redo])
+
+    // Leaving with unsaved changes.
+    useEffect(() => {
+        if (!dirty) return
+        const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+        window.addEventListener('beforeunload', onUnload)
+        return () => window.removeEventListener('beforeunload', onUnload)
+    }, [dirty])
+
+    const back = () => {
+        if (dirty && !window.confirm('Leave without saving your changes?')) return
+        navigate(`/specs/${specId}`)
+    }
+
+    if (q.isLoading) {
+        return <div className="p-8"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>
+    }
+    if (q.error) {
+        return (
+            <div className="p-8">
+                <p className="text-red-600">{(q.error as Error).message}</p>
+                <Link to={`/specs/${specId}`} className="text-indigo-600 hover:underline text-sm">Back to the spec</Link>
+            </div>
+        )
+    }
+    if (!draft || !saved) return null
+
+    return (
+        <div className="p-6 max-w-6xl mx-auto">
+            <button type="button" onClick={back} className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 dark:text-slate-400 mb-3">
+                <ArrowLeft className="w-4 h-4" /> Back to the spec
+            </button>
+            <div className="flex items-center gap-3 flex-wrap">
+                <Workflow className="w-6 h-6 text-indigo-500" />
+                <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100 font-mono">{saved.name}</h1>
+                {!saved.enabled && <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500">disabled</span>}
+                {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">unsaved changes</span>}
+                <div className="ml-auto flex items-center gap-2">
+                    <button type="button" className={smallBtn} onClick={undo} disabled={history.past.length === 0} title="Undo (⌘Z)">
+                        <Undo2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" className={smallBtn} onClick={redo} disabled={history.future.length === 0} title="Redo (⇧⌘Z)">
+                        <Redo2 className="w-3.5 h-3.5" />
+                    </button>
+                    {dirty && (
+                        <button type="button" className={smallBtn} onClick={() => { if (window.confirm('Discard your changes?')) load(saved) }}>
+                            Discard
+                        </button>
+                    )}
+                    <button type="button" className={primaryBtn} onClick={doSave} disabled={!canSave}
+                        title={hasErrors ? 'Fix the errors under Checks first' : 'Save (⌘S)'}>
+                        {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save
+                    </button>
+                </div>
+            </div>
+            {save.error && <p className="mt-2 text-sm text-red-600">{(save.error as Error).message}</p>}
+
+            <div className="mt-4 border-b border-gray-200 dark:border-slate-800 flex gap-4 text-sm">
+                {(['definition', 'instances', 'bindings'] as Tab[]).map((t) => (
+                    <button key={t} type="button" onClick={() => setTab(t)}
+                        className={clsx('pb-2 -mb-px border-b-2 capitalize',
+                            tab === t ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300 font-medium' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-slate-400')}>
+                        {t}
+                        {t === 'instances' && summary.data ? ` (${summary.data.total})` : ''}
+                    </button>
+                ))}
+            </div>
+
+            {tab === 'definition' && (
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem] gap-4 items-start">
+                    <MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} />
+                    <div className="lg:sticky lg:top-4 mt-4">
+                        <LintPanel lint={lint} />
+                    </div>
+                </div>
+            )}
+            {tab === 'instances' && <InstanceBrowser m={saved} />}
+            {tab === 'bindings' && <MachineBindings m={saved} />}
+        </div>
+    )
+}

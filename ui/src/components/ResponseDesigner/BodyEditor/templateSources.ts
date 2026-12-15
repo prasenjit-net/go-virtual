@@ -1,4 +1,4 @@
-import type { CollectionMapping, CollectionOpType, Operation, ScriptBinding, ValidationRule } from '../../../types'
+import type { CollectionMapping, CollectionOpType, Operation, ScriptBinding, StateMachineBinding, ValidationRule } from '../../../types'
 
 export type TemplateSourceGroup =
     | 'request'
@@ -6,6 +6,7 @@ export type TemplateSourceGroup =
     | 'script'
     | 'validation'
     | 'collection'
+    | 'state'
     | 'advanced'
 
 export interface TemplateSourceOption {
@@ -27,6 +28,8 @@ export interface TemplateSourceContext {
     operationCollectionMappings?: CollectionMapping[]
     responseCollectionMappings?: CollectionMapping[]
     validationRules?: ValidationRule[]
+    /** State machine bindings that run for this response: spec, operation and response scope. */
+    stateBindings?: StateMachineBinding[]
     responseConfigId?: string
 }
 
@@ -67,6 +70,7 @@ export function buildTemplateSourceOptions({
     operationCollectionMappings = [],
     responseCollectionMappings = [],
     validationRules = [],
+    stateBindings = [],
     responseConfigId,
 }: TemplateSourceContext): TemplateSourceOption[] {
     const request: TemplateSourceOption[] = [
@@ -123,12 +127,24 @@ export function buildTemplateSourceOptions({
         ...(!responseConfigId ? [{ id: 'response-collection-unavailable', outputKey: 'responseCollection', name: 'Save response to use response-scoped collections', disabled: true }] : []),
     ])
 
+    const seen = new Set<string>()
+    const state: TemplateSourceOption[] = stateBindings
+        .filter((b) => b.outputKey && !seen.has(b.outputKey) && seen.add(b.outputKey))
+        .flatMap((b) => [
+            { id: `state:${b.id}:state`, group: 'state' as const, label: `${b.outputKey}.state`, detail: `${b.name}: current state`, snippet: `{{.State.${b.outputKey}.state}}`, outputKey: b.outputKey },
+            { id: `state:${b.id}:status`, group: 'state' as const, label: `${b.outputKey}._status`, detail: 'applied, rejected, found, not_found, …', snippet: `{{.State.${b.outputKey}._status}}`, outputKey: b.outputKey },
+            { id: `state:${b.id}:reason`, group: 'state' as const, label: `${b.outputKey}.reason`, detail: 'Why an event was rejected', snippet: `{{.State.${b.outputKey}.reason}}`, outputKey: b.outputKey },
+            { id: `state:${b.id}:previous`, group: 'state' as const, label: `${b.outputKey}.previousState`, detail: 'State before the event', snippet: `{{.State.${b.outputKey}.previousState}}`, outputKey: b.outputKey },
+            { id: `state:${b.id}:attr`, group: 'state' as const, label: `${b.outputKey}.attributes`, detail: 'A stored attribute', snippet: `{{.State.${b.outputKey}.attributes.name}}`, outputKey: b.outputKey, needsPath: true },
+        ])
+
     return [
         ...request,
         ...runtime,
         ...script,
         ...validation,
         ...collection,
+        ...state,
         { id: 'advanced:custom', group: 'advanced', label: 'Custom expression', detail: 'Raw Go template expression', snippet: '{{.Path.id}}', needsPath: true },
     ]
 }
@@ -139,5 +155,6 @@ export const sourceGroupLabels: Record<TemplateSourceGroup, string> = {
     script: 'Script',
     validation: 'Validation',
     collection: 'Collection',
+    state: 'State machine',
     advanced: 'Advanced',
 }

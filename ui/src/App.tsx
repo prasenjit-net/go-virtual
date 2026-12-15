@@ -24,6 +24,7 @@ const StoreManager = lazy(() => import('./components/StoreManager/StoreManager')
 const SessionList = lazy(() => import('./components/SessionManager/SessionList'))
 const SessionDetail = lazy(() => import('./components/SessionManager/SessionDetail'))
 const ArchiveManager = lazy(() => import('./components/ArchiveManager/ArchiveManager'))
+const MachinePage = lazy(() => import('./components/StateMachines/MachinePage'))
 
 function RouteFallback() {
     return (
@@ -47,6 +48,7 @@ function App() {
                 <Route path="dashboard" element={<Dashboard />} />
                 <Route path="specs" element={<SpecList />} />
                 <Route path="specs/:specId" element={<SpecDetail />} />
+                <Route path="specs/:specId/state-machines/:machineId" element={<MachinePage />} />
                 <Route path="specs/:specId/ai-scenarios" element={<Navigate to="/ai-scenarios" replace />} />
                 <Route path="ai-scenarios" element={<AIScenariosPage />} />
                 <Route path="operations/:operationId" element={<OperationDetail />} />

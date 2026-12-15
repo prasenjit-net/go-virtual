@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import clsx from 'clsx'
 import { tracesApi } from '../../services/api'
+import StateMachineTraceSection from '../StateMachines/StateMachineTraceSection'
 import type {
     Trace, PipelineTraceItem, ScriptTrace, ValidationTrace, CollectionTrace, SessionTrace,
     SchemaCheck, SchemaIssue,
@@ -711,6 +712,9 @@ export default function TraceDetailPage() {
 
                     {/* Session */}
                     {trace.session && <SessionSection session={trace.session} />}
+
+                    {/* State machine bindings */}
+                    {(trace.stateMachines?.length ?? 0) > 0 && <StateMachineTraceSection traces={trace.stateMachines!} />}
 
                     {/* Unified pipeline timeline */}
                     {((trace.pipeline?.length ?? 0) > 0 ||

@@ -75,6 +75,7 @@ function describeAttached(a?: ReimportAttached): string {
     add(a.scriptBindings, 'script binding', 'script bindings')
     add(a.collectionMappings, 'collection mapping', 'collection mappings')
     add(a.validationRules, 'validation rule', 'validation rules')
+    add(a.stateMachineBindings ?? 0, 'state machine binding', 'state machine bindings')
     if (a.signatureConfig) parts.push('signature settings')
     return parts.length ? parts.join(', ') : 'no configuration'
 }

@@ -67,6 +67,7 @@ export interface ReimportAttached {
     scriptBindings: number;
     collectionMappings: number;
     validationRules: number;
+    stateMachineBindings?: number;
     signatureConfig: boolean;
     recordedResponses: number;
 }
@@ -179,6 +180,7 @@ export interface OrphanDetail {
     scriptBindings: unknown[];
     collectionMappings: unknown[];
     validationRules: unknown[];
+    stateMachineBindings?: unknown[];
 }
 
 export interface SpecInput {
@@ -475,7 +477,9 @@ export interface ValidationTrace {
 
 // Condition types
 export interface Condition {
-    source: 'path' | 'query' | 'header' | 'body' | 'signature' | 'script' | 'validation' | 'collection';
+    source: 'path' | 'query' | 'header' | 'body' | 'signature' | 'script' | 'validation' | 'collection' | 'state'
+        // Guard sources, only inside a state machine transition's guard
+        | 'event' | 'attribute' | 'instance';
     key: string;
     operator: ConditionOperator;
     value: string;
@@ -577,6 +581,8 @@ export interface Trace {
     schemaCheck?: SchemaCheck;
     // Unified pipeline execution timeline (spec → operation → response)
     pipeline?: PipelineTraceItem[];
+    // State machine bindings that ran
+    stateMachines?: StateMachineTrace[];
 }
 
 export interface TraceRequest {
@@ -772,7 +778,9 @@ export interface FieldMappingRule {
     skipWhenMissing?: boolean
     defaultValue?: string
     targetField: string
-    sourceType: 'path' | 'query' | 'header' | 'body' | 'session' | 'store' | 'literal'
+    // script, collection and validation: only in state machine bindings,
+    // which run after those steps.
+    sourceType: 'path' | 'query' | 'header' | 'body' | 'session' | 'store' | 'literal' | 'script' | 'collection' | 'validation'
     sourceKey: string
 }
 
@@ -878,4 +886,227 @@ export interface RestoreResult {
 export interface RestoreResponse {
     backupCreated?: ArchiveMeta;
     result: RestoreResult;
+}
+
+// ---- State machines ----
+
+export type MachineVisibility = 'session' | 'global'
+export type MachineOnMissing = 'create' | 'reject'
+export type MachineAttrType = 'string' | 'number' | 'boolean'
+export type MachineAttrValue = string | number | boolean | null
+
+export interface NodeLayout {
+    x: number
+    y: number
+}
+
+export interface MachineState {
+    name: string
+    description?: string
+    final?: boolean
+    /** Where the designer draws the state; the engine ignores it. */
+    layout?: NodeLayout
+}
+
+export interface MachineAttribute {
+    name: string
+    type: MachineAttrType
+    /** Read when the attribute has no stored value. */
+    default?: MachineAttrValue
+}
+
+export type StoreOp = 'set' | 'unset' | 'increment'
+export type StoreFrom = 'event' | 'attribute' | 'literal' | 'meta'
+export const STORE_META_KEYS = ['now', 'event', 'previousState', 'key', 'idempotencyKey'] as const
+
+export interface StoreRule {
+    op: StoreOp
+    attribute: string
+    from?: StoreFrom
+    key?: string
+    value?: MachineAttrValue
+    /** Reject the event when the event attribute it reads is missing. */
+    required?: boolean
+}
+
+export interface MachineTransition {
+    id: string
+    description?: string
+    /** The event name, or "*" for every event. */
+    event: string
+    /** Source states, or ["*"] for every state that is not final. */
+    from: string[]
+    to: string
+    guard?: ConditionNode
+    store?: StoreRule[]
+}
+
+export interface StateMachine {
+    id: string
+    specId: string
+    name: string
+    description?: string
+    enabled: boolean
+    visibility: MachineVisibility
+    onMissingInstance: MachineOnMissing
+    initialState: string
+    states: MachineState[]
+    attributes: MachineAttribute[]
+    transitions: MachineTransition[]
+    /** Revision; send it back on update and delete so a stale write gets a 409. */
+    rev?: number
+}
+
+export interface LintProblem {
+    severity: 'error' | 'warning'
+    code: string
+    message: string
+    state?: string
+    transition?: string
+    attribute?: string
+}
+
+export interface LintResult {
+    valid: boolean
+    problems: LintProblem[]
+    machine: StateMachine
+}
+
+export type StateBindingMode = 'event' | 'query'
+
+export interface StateMachineBinding {
+    id: string
+    specId?: string
+    operationId?: string
+    responseConfigId?: string
+    machineId: string
+    name: string
+    outputKey: string
+    mode: StateBindingMode
+    event?: FieldMappingRule
+    instanceKey: FieldMappingRule
+    idempotencyKey?: FieldMappingRule
+    attributes?: FieldMappingRule[]
+    when?: ConditionNode
+    order: number
+    enabled: boolean
+    rev?: number
+}
+
+export type StateBindingInput = Omit<StateMachineBinding, 'id' | 'specId' | 'operationId' | 'responseConfigId'>
+
+export interface StateHistoryEntry {
+    at: string
+    event: string
+    transition: string
+    from: string
+    to: string
+}
+
+export interface StateInstance {
+    key: string
+    /** "global" or "session:<id>". */
+    scope?: string
+    state: string
+    attributes: Record<string, MachineAttrValue>
+    version: number
+    eventCount: number
+    history: StateHistoryEntry[]
+    /** The machine no longer has this state. */
+    unknownState?: boolean
+    createdAt: string
+    updatedAt: string
+    expiresAt?: string
+}
+
+export interface StateInstancePage {
+    instances: StateInstance[]
+    nextCursor: string
+}
+
+export interface StateSummary {
+    counts: Record<string, number>
+    total: number
+}
+
+export type StateResultStatus = 'applied' | 'duplicate' | 'rejected' | 'found' | 'not_found' | 'skipped' | 'error'
+
+export interface StateCandidate {
+    transition: string
+    to: string
+    guardHeld: boolean
+}
+
+/** The result of an event or a query, as templates see it, plus the candidates tried. */
+export interface StateResult {
+    _status: StateResultStatus
+    reason: string
+    detail: string
+    /** Empty when it does not apply. */
+    state: string
+    previousState: string
+    event: string
+    transition: string
+    created: boolean
+    key: string
+    version: number
+    eventCount: number
+    attributes: Record<string, MachineAttrValue>
+    candidates: StateCandidate[]
+}
+
+export interface StateEventInput {
+    event: string
+    attributes?: Record<string, unknown>
+    idempotencyKey?: string
+}
+
+export interface SimulateRequest {
+    machine?: StateMachine
+    machineId?: string
+    start?: { state: string; attributes?: Record<string, unknown>; eventCount?: number }
+    key?: string
+    events: StateEventInput[]
+}
+
+export interface SimulateStep {
+    event: string
+    result: StateResult
+    instance: StateInstance | null
+}
+
+export interface SimulateResponse {
+    steps: SimulateStep[]
+    problems: LintProblem[]
+}
+
+export interface StateTraceCandidate {
+    transition: string
+    to: string
+    guardHeld: boolean
+}
+
+export interface StateMachineTrace {
+    bindingId: string
+    bindingName?: string
+    machineId: string
+    machineName?: string
+    outputKey: string
+    scope: 'spec' | 'operation' | 'response'
+    mode: StateBindingMode
+    instanceScope?: string
+    instanceKey?: string
+    event?: string
+    eventAttributes?: string[]
+    status: StateResultStatus
+    reason?: string
+    detail?: string
+    previousState?: string
+    state?: string
+    transition?: string
+    created?: boolean
+    version?: number
+    candidates?: StateTraceCandidate[]
+    missing?: string
+    durationMs: number
 }
