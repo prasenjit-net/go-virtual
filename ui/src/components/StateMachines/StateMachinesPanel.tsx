@@ -9,7 +9,8 @@ import { Copy, Loader2, Plus, ToggleLeft, ToggleRight, Trash2, Workflow, X } fro
 import clsx from 'clsx'
 import { stateMachinesApi } from '../../services/api'
 import type { MachineVisibility, StateMachine } from '../../types'
-import { duplicateMachine, newMachine } from './model/commands'
+import { duplicateMachine, freeName, newMachine } from './model/commands'
+import { importInto, parseMachine, type MachineDefinition } from './model/io'
 import { Card, inputCls, primaryBtn, smallBtn } from './ui'
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/
@@ -81,8 +82,31 @@ function NewMachineModal({ specId, taken, onClose }: { specId: string; taken: st
     const queryClient = useQueryClient()
     const [name, setName] = useState('')
     const [visibility, setVisibility] = useState<MachineVisibility>('session')
+    // A definition read from a file, to start from instead of an empty machine.
+    const [fromFile, setFromFile] = useState<{ file: string; def: MachineDefinition } | null>(null)
+    const [fileError, setFileError] = useState('')
+    const readFile = async (f: File) => {
+        let text: string
+        try {
+            text = await f.text()
+        } catch (e) {
+            setFileError(`${f.name} could not be read: ${(e as Error).message}`)
+            setFromFile(null)
+            return
+        }
+        const r = parseMachine(text)
+        if ('error' in r) { setFileError(r.error); setFromFile(null); return }
+        setFileError('')
+        setFromFile({ file: f.name, def: r.definition })
+        setVisibility(r.definition.visibility)
+        if (!name.trim() && r.definition.name) setName(freeName(r.definition.name, taken))
+    }
     const create = useMutation({
-        mutationFn: () => stateMachinesApi.create(specId, newMachine(specId, name.trim(), visibility)),
+        mutationFn: () => {
+            const base = newMachine(specId, name.trim(), visibility)
+            const m = fromFile ? { ...importInto(base, fromFile.def), visibility } : base
+            return stateMachinesApi.create(specId, m)
+        },
         onSuccess: (m) => {
             queryClient.invalidateQueries({ queryKey: ['stateMachines', specId] })
             navigate(machinePath(specId, m.id))
@@ -116,6 +140,19 @@ function NewMachineModal({ specId, taken, onClose }: { specId: string; taken: st
                                 <span><b>Global</b>: every client sees the same instances.</span>
                             </label>
                         </div>
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Start from a file (optional)</label>
+                        <input type="file" accept=".json,application/json" aria-label="Definition file"
+                            className="block w-full text-xs text-gray-600 dark:text-slate-300 file:mr-2 file:px-2 file:py-1 file:rounded file:border file:border-gray-300 dark:file:border-slate-600 file:bg-white dark:file:bg-slate-900 file:text-xs"
+                            onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); else setFromFile(null) }} />
+                        {fromFile && (
+                            <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
+                                {fromFile.def.states.length} states, {fromFile.def.transitions.length} transitions from {fromFile.file}.
+                                The checks run when the machine opens.
+                            </p>
+                        )}
+                        {fileError && <p className="text-xs text-red-500 mt-1">{fileError}</p>}
                     </div>
                     {create.error && <p className="text-sm text-red-600">{(create.error as Error).message}</p>}
                 </div>

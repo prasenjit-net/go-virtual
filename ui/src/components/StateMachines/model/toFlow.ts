@@ -162,6 +162,7 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
         nodes.push({ id: START_ID, type: 'start', position: { x: p.x - 72, y: p.y + NODE_HEIGHT / 2 - 8 }, data: {}, deletable: false, draggable: false })
         edges.push({
             id: START_ID, type: 'transition', source: START_ID, target: stateNodeId(d.initialState), deletable: false,
+            animated: activeEdges.has(START_ID),
             data: { kind: 'start', transitionId: '', from: '', label: '', guard: '', offset: 0, loopIndex: 0, self: false, lint: undefined, highlighted: false },
         })
     }

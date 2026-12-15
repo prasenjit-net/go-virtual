@@ -3,10 +3,10 @@
  * live instances and its bindings. Save sends the draft with the revision it
  * was loaded at.
  */
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Network, Redo2, Save, Table2, Undo2, Workflow } from 'lucide-react'
+import { ArrowLeft, Download, Loader2, Network, Redo2, Save, Table2, Undo2, Upload, Workflow } from 'lucide-react'
 import clsx from 'clsx'
 import { stateMachinesApi } from '../../services/api'
 import type { StateMachine } from '../../types'
@@ -14,7 +14,10 @@ import InstanceBrowser from './InstanceBrowser'
 import LintPanel, { useLint } from './LintPanel'
 import MachineTableEditor from './MachineTableEditor'
 import Inspector from './designer/Inspector'
+import SimulatorDrawer from './designer/SimulatorDrawer'
 import { removedLiveStates } from './model/commands'
+import { exportFileName, exportMachine, importInto, parseMachine } from './model/io'
+import type { Overlays } from './model/toFlow'
 import { useDesigner, useDirty } from './store'
 import { Card, primaryBtn, smallBtn } from './ui'
 
@@ -86,7 +89,12 @@ export default function MachinePage() {
     const selectionKey = useDesigner((s) => (s.selection?.kind === 'transition' ? s.selection.id : ''))
 
     const q = useQuery({ queryKey: ['stateMachine', machineId], queryFn: () => stateMachinesApi.get(machineId!) })
-    const { draft, saved, baseRev, load, reset, undo, redo, saved_, history } = useDesigner()
+    const { draft, saved, baseRev, load, reset, undo, redo, saved_, history, apply, select } = useDesigner()
+    // The simulator's current state and path, drawn on the diagram.
+    const [active, setActive] = useState<Overlays['active']>()
+    const onPath = useCallback((p: Overlays['active'] | undefined) => setActive(p), [])
+    const fileInput = useRef<HTMLInputElement>(null)
+    const [ioMessage, setIoMessage] = useState<{ error: boolean; text: string } | null>(null)
     const dirty = useDirty()
     const lint = useLint(draft)
     const summary = useQuery({
@@ -148,6 +156,30 @@ export default function MachinePage() {
         return () => window.removeEventListener('beforeunload', onUnload)
     }, [dirty])
 
+    const doExport = () => {
+        if (!draft) return
+        const url = URL.createObjectURL(new Blob([exportMachine(draft)], { type: 'application/json' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = exportFileName(draft)
+        a.click()
+        URL.revokeObjectURL(url)
+    }
+    const doImport = async (file: File) => {
+        let text: string
+        try {
+            text = await file.text()
+        } catch (e) {
+            setIoMessage({ error: true, text: `${file.name} could not be read: ${(e as Error).message}` })
+            return
+        }
+        const r = parseMachine(text)
+        if ('error' in r) { setIoMessage({ error: true, text: `${file.name}: ${r.error}` }); return }
+        apply((d) => importInto(d, r.definition))
+        select(null)
+        setIoMessage({ error: false, text: `Imported ${file.name}. Check it and save, or undo to go back.` })
+    }
+
     const back = () => {
         if (dirty && !window.confirm('Leave without saving your changes?')) return
         navigate(`/specs/${specId}`)
@@ -183,6 +215,14 @@ export default function MachinePage() {
                     <button type="button" className={smallBtn} onClick={redo} disabled={history.future.length === 0} title="Redo (⇧⌘Z)">
                         <Redo2 className="w-3.5 h-3.5" />
                     </button>
+                    <button type="button" className={smallBtn} onClick={doExport} title="Download the definition, with unsaved changes, as JSON">
+                        <Download className="w-3.5 h-3.5" /> Export
+                    </button>
+                    <button type="button" className={smallBtn} onClick={() => fileInput.current?.click()} title="Replace the definition with one from a file">
+                        <Upload className="w-3.5 h-3.5" /> Import
+                    </button>
+                    <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Import a definition"
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void doImport(f) }} />
                     {dirty && (
                         <button type="button" className={smallBtn} onClick={() => { if (window.confirm('Discard your changes?')) load(saved) }}>
                             Discard
@@ -195,6 +235,12 @@ export default function MachinePage() {
                 </div>
             </div>
             {save.error && <p className="mt-2 text-sm text-red-600">{(save.error as Error).message}</p>}
+            {ioMessage && (
+                <p className={clsx('mt-2 text-sm', ioMessage.error ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400')}>
+                    {ioMessage.text}
+                    <button type="button" className="ml-2 text-xs text-gray-400 hover:text-gray-600" onClick={() => setIoMessage(null)}>dismiss</button>
+                </p>
+            )}
 
             <div className="mt-4 border-b border-gray-200 dark:border-slate-800 flex gap-4 text-sm">
                 {(['definition', 'instances', 'bindings'] as Tab[]).map((t) => (
@@ -224,12 +270,15 @@ export default function MachinePage() {
                         ) : (
                             <div className="mt-4">
                                 <Suspense fallback={<div className="h-[70vh] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}>
-                                    <Canvas problems={lint.problems} counts={summary.data?.counts} onTransitionDrawn={setFocusFor} />
+                                    <Canvas problems={lint.problems} counts={summary.data?.counts} active={active} onTransitionDrawn={setFocusFor} />
                                 </Suspense>
                                 <p className="mt-2 text-xs text-gray-400 dark:text-slate-500">
                                     Drag from a state's edge to another state to add a transition, or onto empty canvas to add a state as well.
-                                    Drag an arrow's end to move it. Select a state or an arrow and press Delete to remove it.
+                                    Drag an arrow's end to move it. Select a state or an arrow and press Delete to remove it;
+                                    arrow keys move a selected state, Escape clears the selection.
                                 </p>
+                                <SimulatorDrawer draft={draft} onPath={onPath}
+                                    blocked={hasErrors ? 'Fix the errors under Checks to simulate.' : ''} />
                             </div>
                         )}
                         <div className="lg:sticky lg:top-4 mt-4 space-y-4">

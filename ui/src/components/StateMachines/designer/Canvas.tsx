@@ -22,7 +22,7 @@ import { useIsDark } from '../../../hooks/useIsDark'
 import type { LintProblem } from '../../../types'
 import { addState, moveStates } from '../model/commands'
 import { connect, connectToNewState, deleteSelection, isValidTarget, reconnectEdge } from '../model/canvasEdits'
-import { NODE_HEIGHT, NODE_WIDTH, parseEdgeId, snap, stateOfNode, toFlow, type FlowEdge, type FlowNode, type Overlays } from '../model/toFlow'
+import { GRID, NODE_HEIGHT, NODE_WIDTH, parseEdgeId, snap, stateNodeId, stateOfNode, toFlow, type FlowEdge, type FlowNode, type Overlays } from '../model/toFlow'
 import { useDesigner } from '../store'
 import { smallBtn } from '../ui'
 import Palette, { PALETTE_MIME } from './Palette'
@@ -35,10 +35,10 @@ const edgeTypes: EdgeTypes = { transition: TransitionEdge }
 
 function edgeColor(e: FlowEdge, dark: boolean): string {
     const d = e.data
-    if (d?.kind === 'start') return dark ? '#e2e8f0' : '#1f2937'
     if (d?.lint === 'error') return '#ef4444'
     if (e.selected || d?.highlighted) return '#6366f1'
     if (e.animated) return '#10b981'
+    if (d?.kind === 'start') return dark ? '#e2e8f0' : '#1f2937'
     if (d?.lint === 'warning') return '#f59e0b'
     return dark ? '#64748b' : '#94a3b8'
 }
@@ -50,6 +50,10 @@ export interface CanvasProps {
     readOnly?: boolean
     /** A transition was drawn: the inspector focuses its event. */
     onTransitionDrawn?: (id: string) => void
+}
+
+const NUDGE: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
 
 function typing(target: EventTarget | null) {
@@ -176,8 +180,27 @@ function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: 
         if (Object.keys(positions).length) apply((d) => moveStates(d, positions))
     }, [apply])
 
+    // Where each state is drawn now, for nudging with the arrow keys.
+    const drawnAt = useRef(new Map<string, { x: number; y: number }>())
+    drawnAt.current = new Map(flow.nodes.map((n) => [n.id, n.position]))
+
     const onKeyDown = useCallback((ev: React.KeyboardEvent) => {
-        if (readOnly || typing(ev.target) || (ev.key !== 'Delete' && ev.key !== 'Backspace')) return
+        if (typing(ev.target)) return
+        if (ev.key === 'Escape') { select(null); return }
+        if (readOnly) return
+        const step = NUDGE[ev.key]
+        if (step) {
+            const sel = useDesigner.getState().selection
+            if (sel?.kind !== 'state') return
+            const at = drawnAt.current.get(stateNodeId(sel.name))
+            if (!at) return
+            ev.preventDefault()
+            const k = ev.shiftKey ? GRID * 4 : GRID
+            const to = snap({ x: at.x + step[0] * k, y: at.y + step[1] * k })
+            apply((d) => moveStates(d, { [sel.name]: to }), `nudge:${sel.name}`)
+            return
+        }
+        if (ev.key !== 'Delete' && ev.key !== 'Backspace') return
         const d = current()
         if (!d) return
         const r = deleteSelection(d, useDesigner.getState().selection, counts)

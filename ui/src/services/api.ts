@@ -1040,8 +1040,8 @@ export const stateMachinesApi = {
     },
 
     /** Runs events against a draft or a stored machine; nothing is stored. */
-    simulate: async (req: import('../types').SimulateRequest) => {
-        const response = await fetch(`${API_BASE}/state-machines/simulate`, jsonPost(req));
+    simulate: async (req: import('../types').SimulateRequest, signal?: AbortSignal) => {
+        const response = await fetch(`${API_BASE}/state-machines/simulate`, jsonPost(req, signal));
         return handleResponse<import('../types').SimulateResponse>(response);
     },
 
