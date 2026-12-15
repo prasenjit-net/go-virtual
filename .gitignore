@@ -70,3 +70,7 @@ temp/
 # OS generated
 Thumbs.db
 ehthumbs.db
+
+# Playwright
+/ui/test-results/
+/ui/playwright-report/

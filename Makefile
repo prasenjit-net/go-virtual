@@ -27,7 +27,7 @@ LD_FLAGS   := -s -w \
 .PHONY: all build build-go build-ui \
         run run-init \
         dev dev-ui dev-all \
-        test test-coverage \
+        test test-ui test-e2e test-coverage \
         lint lint-ui fmt \
         install-deps clean clean-build \
         docker-build docker-build-local docker-push-local docker-run \
@@ -100,6 +100,14 @@ dev-all:
 test:
 	@echo "› Running tests…"
 	$(GO) test -tags unit -v -race ./...
+
+## test-ui: Run the UI unit tests (Vitest)
+test-ui:
+	cd $(UI_DIR) && npm test
+
+## test-e2e: Build the UI, then run the Playwright smoke tests against a server it starts (PW_CHANNEL=chrome uses the installed Chrome)
+test-e2e: build-ui
+	cd $(UI_DIR) && npm run e2e
 
 ## test-coverage: Run tests and produce coverage.html report
 # Uses -tags unit to exclude MongoDB backend (requires live MongoDB) from

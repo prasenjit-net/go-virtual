@@ -654,7 +654,8 @@ The React Flow canvas with drag and drop, the inspector, auto layout, the live l
 | SM6 | UI: the designer store and model commands (section 13), the spec panel, the table editor, binding panels, the instance browser, the trace section; Vitest for the UI |
 | SM7a | Designer: read-only canvas (`toFlow`, custom nodes and edges, auto layout, live counts) |
 | SM7b | Designer: editing (palette, connect, reconnect, delete, drag, inspector, undo and redo) |
-| SM7c | Designer: lint overlay, simulator, import and export, keyboard polish, Playwright tests |
+| SM7c | Designer: simulator, import and export, keyboard polish (the lint overlay came with SM7a) |
+| SM7d | Playwright smoke tests for the designer, run in CI |
 | SM8 | Phase 5 extras, possibly split further |
 
 Each PR is stacked on the previous one, with the same workflow as the storage and re-import work. SM1–SM3 can be reviewed without any UI.
