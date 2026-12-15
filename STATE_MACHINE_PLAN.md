@@ -656,7 +656,10 @@ The React Flow canvas with drag and drop, the inspector, auto layout, the live l
 | SM7b | Designer: editing (palette, connect, reconnect, delete, drag, inspector, undo and redo) |
 | SM7c | Designer: simulator, import and export, keyboard polish (the lint overlay came with SM7a) |
 | SM7d | Playwright smoke tests for the designer, run in CI |
-| SM8 | Phase 5 extras, possibly split further |
+| SM8a | The `state_machine` Starlark module |
+| SM8b | Timed transitions |
+| SM8c | Archive and export of global instances |
+| SM8d | Seeds and session copy-on-write |
 
 Each PR is stacked on the previous one, with the same workflow as the storage and re-import work. SM1–SM3 can be reviewed without any UI.
 

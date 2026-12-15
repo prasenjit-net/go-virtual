@@ -38,15 +38,22 @@ type RestoreError struct {
 	Message string `json:"message"`
 }
 
-// ApplyZIP restores an archive made by BuildZIP.
+// ApplyZIP restores an archive made by BuildZIP. cb may be nil (collections
+// are skipped). See Apply.
+func ApplyZIP(data []byte, opts RestoreOptions, cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) (*RestoreResult, error) {
+	return Apply(data, opts, cat, Data{Store: gs, Collections: cb})
+}
+
+// Apply restores an archive made by Build.
 //
 // Nothing is changed unless the whole archive is usable: the manifest
 // version and every checksum are verified, every record is decoded, and the
 // catalog validates all of them (references, spec content, tags) in one
-// transaction. Only then are the global store and the collections restored;
-// problems there are reported in Errors but do not undo the catalog.
-// cb may be nil (collections are skipped).
-func ApplyZIP(data []byte, opts RestoreOptions, cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) (*RestoreResult, error) {
+// transaction. Only then are the global store, the collections and the
+// global machine instances restored; problems there are reported in Errors
+// but do not undo the catalog.
+func Apply(data []byte, opts RestoreOptions, cat *catalog.Catalog, d Data) (*RestoreResult, error) {
+	gs, cb := d.Store, d.Collections
 	files, err := readZIP(data)
 	if err != nil {
 		return nil, err
@@ -132,6 +139,11 @@ func ApplyZIP(data []byte, opts RestoreOptions, cat *catalog.Catalog, gs store.G
 	// ── Collections ─────────────────────────────────────────────────────────
 	if cb != nil {
 		result.Errors = append(result.Errors, restoreCollections(files, opts.WipeFirst, cb, result)...)
+	}
+
+	// ── State machine instances ─────────────────────────────────────────────
+	if d.States != nil {
+		result.Errors = append(result.Errors, restoreStates(files, opts.WipeFirst, cat.View(), d.States, result)...)
 	}
 	return result, nil
 }

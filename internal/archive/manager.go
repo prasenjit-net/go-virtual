@@ -53,6 +53,7 @@ type ArchiveManager struct {
 	cat   *catalog.Catalog
 	gs    store.GlobalStoreBackend
 	cb    store.CollectionBackend
+	sb    store.StateBackend
 	mu    sync.Mutex
 	index []*ArchiveMeta
 }
@@ -69,6 +70,14 @@ func NewArchiveManager(dir string, cat *catalog.Catalog, gs store.GlobalStoreBac
 		return nil, err
 	}
 	return m, nil
+}
+
+// SetStateBackend makes archives carry the instances of global state
+// machines, and restores replace them. Without it they are left out.
+func (m *ArchiveManager) SetStateBackend(sb store.StateBackend) { m.sb = sb }
+
+func (m *ArchiveManager) data() Data {
+	return Data{Store: m.gs, Collections: m.cb, States: m.sb}
 }
 
 // ── Index management ────────────────────────────────────────────────────────
@@ -132,7 +141,7 @@ func sortIndex(idx []*ArchiveMeta) {
 
 // Create builds a new archive from the current live state and saves it to disk.
 func (m *ArchiveManager) Create(label string) (*ArchiveMeta, error) {
-	zipBytes, manifest, err := BuildZIP(label, m.cat, m.gs, m.cb)
+	zipBytes, manifest, err := Build(label, m.cat, m.data())
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +280,7 @@ func (m *ArchiveManager) Restore(id string, input RestoreInput) (*RestoreRespons
 		return nil, fmt.Errorf("archive: read zip for restore: %w", err)
 	}
 
-	result, err := ApplyZIP(zipBytes, RestoreOptions{WipeFirst: input.WipeFirst}, m.cat, m.gs, m.cb)
+	result, err := Apply(zipBytes, RestoreOptions{WipeFirst: input.WipeFirst}, m.cat, m.data())
 	if err != nil {
 		logger.Error("Archive restore failed",
 			"event", "archive_restore_failed",

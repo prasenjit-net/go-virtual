@@ -838,6 +838,8 @@ export interface ArchiveCounts {
     tags: number;
     storeEntries: number;
     collections?: number;
+    /** Instances of global state machines (session instances are not archived). */
+    stateInstances?: number;
     /** Catalog records of every kind (spec, response, script_binding, …). */
     records?: Record<string, number>;
 }

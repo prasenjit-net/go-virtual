@@ -26,6 +26,8 @@ type Counts struct {
 	Tags         int `json:"tags"`
 	StoreEntries int `json:"storeEntries"`
 	Collections  int `json:"collections"`
+	// StateInstances counts the instances of global state machines.
+	StateInstances int `json:"stateInstances,omitempty"`
 	// Records counts the catalog records of every kind.
 	Records map[models.Kind]int `json:"records,omitempty"`
 }

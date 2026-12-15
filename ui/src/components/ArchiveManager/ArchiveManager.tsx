@@ -303,6 +303,8 @@ export default function ArchiveManager() {
                                             { label: 'Scripts', value: meta.counts.scripts },
                                             { label: 'Tags', value: meta.counts.tags },
                                             { label: 'Store entries', value: meta.counts.storeEntries },
+                                            { label: 'Collections', value: meta.counts.collections ?? 0 },
+                                            { label: 'State instances', value: meta.counts.stateInstances ?? 0 },
                                             { label: 'Size', value: formatBytes(meta.sizeBytes) },
                                             { label: 'App version', value: meta.appVersion },
                                         ].map(({ label, value }) => (

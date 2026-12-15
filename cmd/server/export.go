@@ -129,6 +129,7 @@ func runExport(cmd *cobra.Command, _ []string) error {
 
 	var gs gvstore.GlobalStoreBackend
 	var cb gvstore.CollectionBackend
+	var sb gvstore.StateBackend
 	if storageType == config.StorageTypeMongo {
 		if gs, err = newMongoGlobalStoreBackend(mongoCfg); err != nil {
 			return fmt.Errorf("open global store: %w", err)
@@ -136,6 +137,12 @@ func runExport(cmd *cobra.Command, _ []string) error {
 		if cb, err = newMongoCollectionBackend(mongoCfg); err != nil {
 			return fmt.Errorf("open collections: %w", err)
 		}
+		mb, closeStates, err := newMongoStateBackend(mongoCfg)
+		if err != nil {
+			return fmt.Errorf("open state machine instances: %w", err)
+		}
+		defer closeStates()
+		sb = mb
 	} else {
 		storeFile := filepath.Join(storagePath, "store.json")
 		if _, statErr := os.Stat(storeFile); statErr == nil {
@@ -159,13 +166,18 @@ func runExport(cmd *cobra.Command, _ []string) error {
 				return fmt.Errorf("open collections: %w", err)
 			}
 		}
+		if _, statErr := os.Stat(filepath.Join(storagePath, "states")); statErr == nil {
+			if sb, err = gvstore.NewFileStateBackend(storagePath); err != nil {
+				return fmt.Errorf("open state machine instances: %w", err)
+			}
+		}
 	}
 
 	label := exportLabel
 	if label == "" {
 		label = "export-" + time.Now().UTC().Format("20060102-150405")
 	}
-	data, manifest, err := archive.BuildZIP(label, cat, gs, cb)
+	data, manifest, err := archive.Build(label, cat, archive.Data{Store: gs, Collections: cb, States: sb})
 	if err != nil {
 		return err
 	}
@@ -173,7 +185,7 @@ func runExport(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("write %s: %w", exportOut, err)
 	}
 	c := manifest.Counts
-	fmt.Fprintf(cmd.OutOrStdout(), "Wrote %s (%d bytes): %d specs, %d responses, %d scripts, %d tags, %d store entries, %d collections\n",
-		exportOut, len(data), c.Specs, c.Responses, c.Scripts, c.Tags, c.StoreEntries, c.Collections)
+	fmt.Fprintf(cmd.OutOrStdout(), "Wrote %s (%d bytes): %d specs, %d responses, %d scripts, %d tags, %d store entries, %d collections, %d state machine instances\n",
+		exportOut, len(data), c.Specs, c.Responses, c.Scripts, c.Tags, c.StoreEntries, c.Collections, c.StateInstances)
 	return nil
 }
