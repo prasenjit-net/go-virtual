@@ -3,7 +3,7 @@ package models
 // A StateMachine is a blueprint: the states an instance can be in, the events
 // that move it between them, and the attributes it keeps. It belongs to one
 // spec. What gets persisted is an instance of it (see internal/store), never
-// the machine itself. See STATE_MACHINE_PLAN.md.
+// the machine itself. See docs/state-machines.html.
 
 // State machine visibility: who sees an instance.
 const (
