@@ -44,6 +44,7 @@
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
       <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
       <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
+      <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
     </div>
@@ -382,6 +383,22 @@
       </div>
     </div>
 
+    <!-- State machines -->
+    <div class="section" id="state-machines-config">
+      <h2>stateMachines</h2>
+      <pre><code><span class="key">stateMachines</span><span class="op">:</span>
+  <span class="key">maxInstancesPerScope</span><span class="op">:</span> <span class="num">10000</span>   <span class="cm"># Instances per machine, globally or per session; -1 = no limit</span>
+</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>stateMachines.maxInstancesPerScope</td><td>integer</td><td>10000</td><td>Most <a href="state-machines.html">state machine</a> instances one machine keeps in one scope (global, or one session). An event that would create one more is rejected with <code>limit_exceeded</code>; existing instances keep working. <code>-1</code> removes the limit. Session instances expire after <code>session.inactivityTimeout</code> without use.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Proxy -->
     <div class="section" id="proxy">
       <h2>proxy</h2>
@@ -621,6 +638,7 @@
             <tr><td>GOVIRTUAL_SESSION_HEADERNAME</td><td>session.headerName</td></tr>
             <tr><td>GOVIRTUAL_SESSION_INACTIVITYTIMEOUT</td><td>session.inactivityTimeout</td></tr>
             <tr><td>GOVIRTUAL_PROXY_TIMEOUTSECONDS</td><td>proxy.timeoutSeconds</td></tr>
+            <tr><td>GOVIRTUAL_STATE_MACHINES_MAX_INSTANCES_PER_SCOPE</td><td>stateMachines.maxInstancesPerScope</td></tr>
             <tr><td>GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS</td><td>cors.admin.allowedOrigins (comma-separated)</td></tr>
             <tr><td>GOVIRTUAL_CORS_MOCK_ENABLED</td><td>cors.mock.enabled</td></tr>
             <tr><td>GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS</td><td>cors.mock.allowedOrigins (comma-separated)</td></tr>

@@ -42,6 +42,7 @@
       <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
     </div>
@@ -73,6 +74,7 @@
         <li><a href="#responses-api">Responses</a></li>
         <li><a href="#scripts-api">Scripts</a></li>
         <li><a href="#bindings-api">Script Bindings</a></li>
+        <li><a href="#state-machines-api">State Machines</a></li>
         <li><a href="#pipeline-api">Pipeline</a></li>
         <li><a href="#store-api">Global Store</a></li>
         <li><a href="#sessions-api">Sessions</a></li>
@@ -102,7 +104,7 @@
     <!-- Revisions -->
     <div class="section" id="revisions">
       <h2>Revisions and Conflicts</h2>
-      <p>Every configuration record (spec, operation settings, response, script, script binding, collection mapping, validation rule, tag, AI scenario) has a <code>rev</code> field: <code>1</code> when it is created, one higher after each update. Reads and writes return it in the body and in an <code>ETag</code> header (<code>ETag: "3"</code>).</p>
+      <p>Every configuration record (spec, operation settings, response, script, script binding, collection mapping, validation rule, state machine, state machine binding, tag, AI scenario) has a <code>rev</code> field: <code>1</code> when it is created, one higher after each update. Reads and writes return it in the body and in an <code>ETag</code> header (<code>ETag: "3"</code>).</p>
       <p>To make sure an update or delete does not overwrite someone else's change, send the revision you last read. Any of these works:</p>
       <ul>
         <li>An <code>If-Match</code> header: <code>If-Match: "3"</code> (also <code>3</code> or <code>W/"3"</code>). <code>If-Match: *</code> skips the check.</li>
@@ -125,7 +127,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
   -H 'Content-Type: application/json' -H 'If-Match: "3"' \
   -d '{"name":"OK","statusCode":200,"body":"{}"}'
 </code></pre>
-      <p>Deletes cascade: deleting a spec also deletes its responses, operation settings, script bindings, collection mappings and validation rules; deleting a response deletes its bindings and mappings; deleting a script deletes its bindings; deleting a tag removes it from every spec's enabled tags and moves the responses that had it to the <code>default</code> tag. All of it is one change.</p>
+      <p>Deletes cascade: deleting a spec also deletes its responses, operation settings, script bindings, collection mappings, validation rules, state machines and state machine bindings; deleting a response deletes its bindings and mappings; deleting a state machine deletes its bindings; deleting a script deletes its bindings; deleting a tag removes it from every spec's enabled tags and moves the responses that had it to the <code>default</code> tag. All of it is one change.</p>
     </div>
 
     <!-- Specs API -->
@@ -263,7 +265,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
       <span class="key">"old"</span>: { <span class="key">"id"</span>: <span class="str">"…"</span>, <span class="key">"method"</span>: <span class="str">"GET"</span>, <span class="key">"path"</span>: <span class="str">"/pets/{id}"</span> },
       <span class="key">"new"</span>: { <span class="key">"id"</span>: <span class="str">"…"</span>, <span class="key">"method"</span>: <span class="str">"GET"</span>, <span class="key">"path"</span>: <span class="str">"/pets/{petId}"</span> },
       <span class="key">"changes"</span>: [<span class="str">"path"</span>, <span class="str">"declaredPathParams"</span>], <span class="key">"paramRenames"</span>: { <span class="key">"id"</span>: <span class="str">"petId"</span> },
-      <span class="key">"attached"</span>: { <span class="key">"responses"</span>: <span class="num">2</span>, <span class="key">"scriptBindings"</span>: <span class="num">1</span>, <span class="key">"collectionMappings"</span>: <span class="num">0</span>, <span class="key">"validationRules"</span>: <span class="num">0</span>, <span class="key">"signatureConfig"</span>: <span class="kw">true</span>, <span class="key">"recordedResponses"</span>: <span class="num">0</span> } }
+      <span class="key">"attached"</span>: { <span class="key">"responses"</span>: <span class="num">2</span>, <span class="key">"scriptBindings"</span>: <span class="num">1</span>, <span class="key">"collectionMappings"</span>: <span class="num">0</span>, <span class="key">"validationRules"</span>: <span class="num">0</span>, <span class="key">"stateMachineBindings"</span>: <span class="num">0</span>, <span class="key">"signatureConfig"</span>: <span class="kw">true</span>, <span class="key">"recordedResponses"</span>: <span class="num">0</span> } }
   ],
   <span class="key">"ambiguous"</span>: [],                  <span class="cm">// Groups no rule could pair: { by, old: [...], new: [...] }</span>
   <span class="key">"keptOrphans"</span>: [],                <span class="cm">// Existing orphans that stay orphaned</span>
@@ -290,7 +292,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
           </tbody>
         </table>
       </div>
-      <p>Reference <code>type</code>s: <code>responseCondition</code>, <code>responseTemplate</code>, <code>collectionResponse</code>, <code>collectionMapping</code> (with <code>responseId</code> for a response-level one), <code>validationRule</code>, <code>signatureConfig</code>, <code>modePolicy</code> (<code>id</code> is <code>ai</code> or <code>proxy</code>) and <code>recordedResponse</code>. <code>spec: true</code> marks spec-level configuration. Templates are matched as text (<code>.Path.id</code>, <code>path "id"</code>, <code>index .Path "id"</code>, <code>path.id</code>), so there may be false positives. Script source is not scanned. The plan hash covers the warnings.</p>
+      <p>Reference <code>type</code>s: <code>responseCondition</code>, <code>responseTemplate</code>, <code>collectionResponse</code>, <code>collectionMapping</code> (with <code>responseId</code> for a response-level one), <code>validationRule</code>, <code>signatureConfig</code>, <code>stateMachineBinding</code>, <code>modePolicy</code> (<code>id</code> is <code>ai</code> or <code>proxy</code>) and <code>recordedResponse</code>. <code>spec: true</code> marks spec-level configuration. Templates are matched as text (<code>.Path.id</code>, <code>path "id"</code>, <code>index .Path "id"</code>, <code>path.id</code>), so there may be false positives. Script source is not scanned. The plan hash covers the warnings.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
@@ -603,6 +605,124 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div>
           <div class="path">/_api/operations/:operationId/scripts/:bindingId</div>
           <div class="desc">Remove a specific script binding.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- State machines API -->
+    <div class="section" id="state-machines-api">
+      <h2>State Machines</h2>
+      <p>Machines, their bindings and their instances. See <a href="state-machines.html">State Machines</a> for the model. Session machines take <code>?session=&lt;id&gt;</code> on instance routes.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/specs/:specId/state-machines</div>
+          <div class="desc">List a spec's state machines, by name.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/specs/:specId/state-machines</div>
+          <div class="desc">Create a machine. A definition with lint errors answers 400 with <code>problems</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id</div>
+          <div class="desc">Get a machine.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id</div>
+          <div class="desc">Replace a machine's definition (<code>If-Match</code> revision). Instances keep their state and attributes.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id</div>
+          <div class="desc">Delete a machine, its bindings and its instances.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/bindings</div>
+          <div class="desc">Every binding of a machine.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/state-machines/lint</div>
+          <div class="desc">Lint a draft: <code>{valid, problems, machine}</code>. Stores nothing.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/state-machines/simulate</div>
+          <div class="desc">Run <code>events</code> against a draft (<code>machine</code>) or a stored machine (<code>machineId</code>), from an optional <code>start</code>. Stores nothing.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/specs/:specId/state-machine-bindings</div>
+          <div class="desc">List spec-level bindings. Also <code>/_api/operations/:id/state-machine-bindings</code> and <code>/_api/operations/:id/responses/:respId/state-machine-bindings</code>; POST to the same paths creates one.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machine-bindings/:id</div>
+          <div class="desc">Get a binding; PUT updates and DELETE deletes it.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/summary</div>
+          <div class="desc">Instances per state: <code>{counts, total}</code>. Every instance route also exists under <code>/_api/specs/:specId/state-machines/:idOrName</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances</div>
+          <div class="desc">List instances; <code>state</code>, <code>prefix</code>, <code>limit</code>, <code>cursor</code> and <code>session</code> parameters.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances/:key</div>
+          <div class="desc">One instance, with its version as ETag.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances/:key/events</div>
+          <div class="desc">Send an event: 200 when applied or duplicate, 422 when rejected, 409 when the machine or spec is disabled.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances/:key</div>
+          <div class="desc">Set state and attributes directly; <code>If-Match</code> takes the instance version.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances/:key</div>
+          <div class="desc">Delete one instance; <code>DELETE …/instances</code> deletes every instance in the scope.</div>
         </div>
       </div>
     </div>

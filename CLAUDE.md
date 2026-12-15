@@ -38,9 +38,10 @@ internal/
   proxy/              — Core proxy engine: request routing, response matching, recording
   scripting/          — Starlark script engine
   specdiff/           — Spec re-import planner: matches old and new operations (pure, no storage)
+  statemachine/       — State machine lint, pure engine (Apply/Simulate) and the instance Service
   stats/              — In-memory request stats collector
   storage/            — storage.Backend + 3 backends (memory, file, mongo), the data-folder codec, storagetest/ suite
-  store/              — Global key/value store + session management
+  store/              — Global key/value store, session management, state machine instance backends (StateBackend)
   sync/               — Watchers that keep the Mongo global store in step across instances
   template/           — Go-template engine for response bodies/headers
   tlsutil/            — TLS cert generation helpers
@@ -64,6 +65,8 @@ ui/                   — React + Vite frontend (TypeScript, Tailwind, Zustand, 
 | `ScriptBinding` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `ScriptID`, `OutputKey`, `Order` | Exactly one of the three target IDs is set. |
 | `CollectionMapping` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `CollectionName`, `Operation`, `FilterRules`, `DataRules`, `OutputKey`, `Order` | Exactly one scope ID is set. `Scope()` returns `"spec"/"operation"/"response"`. Result always has `_status`. |
 | `ValidationRule` | `ID`, `SpecID`/`OperationID`, `Name`, `ConditionTree`, `OnSuccess`, `OnFailure`, `Order` | Exactly one scope ID. `ConditionTree` is `ConditionNode` (AND/OR/NOT). Result always has `_status: "pass"/"fail"`. |
+| `StateMachine` | `ID`, `SpecID`, `Name`, `Visibility`, `OnMissingInstance`, `InitialState`, `States`, `Attributes`, `Transitions`, `Enabled` | Belongs to one spec. Definition is linted by `statemachine.Lint`. `Visibility` is `session` (default) or `global`. |
+| `StateMachineBinding` | `ID`, `SpecID`/`OperationID`/`ResponseConfigID`, `MachineID`, `Mode` (event/query), `Event`, `InstanceKey`, `IdempotencyKey`, `Attributes`, `When`, `OutputKey`, `Order` | Exactly one scope ID. Result goes to `.State.<outputKey>` (always has `_status`). |
 | `AIScenario` | `ID`, `Name`, `Instructions`, `StatusCode`, `Enabled` | Global (not per-spec). Selected via `X-Virtual-AI-Scenario` request header. |
 | `Tag` | `Name` | Simple label applied to ResponseConfigs for filtering. |
 
@@ -98,7 +101,7 @@ The only MongoDB index is `kind` on the config collection, created by `go-virtua
 
 Writes in the admin API take an optional revision (`If-Match` header, a `rev` field in the body, or `?rev=` on DELETE). A stale one returns `409` with `{error, kind, id, rev}`; a read-only catalog returns `403`. Responses carry an `ETag`. `GET /_api/system/integrity` lists records skipped at load (`storage.allowInvalidOnLoad`).
 
-The global key/value store and collection documents are separate from the catalog (`internal/store`), stored in `data/store.json` and `data/collections/`, or in MongoDB.
+The global key/value store and collection documents are separate from the catalog (`internal/store`), stored in `data/store.json` and `data/collections/`, or in MongoDB. State machine instances (`models.StateInstance`) are runtime data too: `store.StateBackend`, stored in `data/states/` or the `<prefix>states` collection, written with compare-and-set on `Version`. They are not in archives.
 
 ### Archives and `export`
 
@@ -142,7 +145,7 @@ Version info is injected at build time:
 
 Loaded from `config.yaml` (current directory) or `--config` flag. All keys also available as env vars with prefix `GOVIRTUAL_` and `_` separators (e.g. `GOVIRTUAL_STORAGE_TYPE`). CamelCase viper keys need explicit `BindEnv` calls — see `serve.go`.
 
-Top-level sections: `server`, `storage`, `tracing`, `logging`, `branding`, `scripting`, `session`, `proxy`, `ai`, `cors`.
+Top-level sections: `server`, `storage`, `tracing`, `logging`, `branding`, `scripting`, `session`, `stateMachines`, `proxy`, `ai`, `cors`.
 
 Storage types: `file` (default), `memory`, `mongo`.
 AI providers: `openai`, `claude`, `copilot`.
@@ -175,6 +178,15 @@ Session stores: `memory` (default), `redis`.
 | GET/POST | `/specs/:id/validations` | list / create spec-level validation rules |
 | GET/POST | `/operations/:id/validations` | list / create operation-level validation rules |
 | GET/PUT/DELETE | `/validations/:id` | get / update / delete validation rule |
+| GET/POST | `/specs/:id/state-machines` | list / create state machines |
+| GET/PUT/DELETE | `/state-machines/:id` | get / update / delete state machine |
+| POST | `/state-machines/lint`, `/state-machines/simulate` | lint / dry-run a definition (nothing stored) |
+| GET/POST | `/specs/:id/state-machine-bindings`, `/operations/:id/state-machine-bindings`, `/operations/:id/responses/:respId/state-machine-bindings` | state machine bindings |
+| GET/PUT/DELETE | `/state-machine-bindings/:id` | get / update / delete binding |
+| GET/DELETE | `/state-machines/:id/instances` (also `/specs/:id/state-machines/:machine/...`) | list / delete instances (`?session=` for session machines) |
+| GET | `/state-machines/:id/summary` | instance counts per state |
+| GET/PUT/DELETE | `/state-machines/:id/instances/:key` | get / set (If-Match = version) / delete instance |
+| POST | `/state-machines/:id/instances/:key/events` | send an event |
 | GET/POST | `/scripts` | list / create scripts |
 | GET/PUT/DELETE | `/scripts/:id` | get / update / delete script |
 | GET/POST | `/ai-scenarios` | list / create AI scenarios |
@@ -195,13 +207,13 @@ CORS (`internal/api/cors.go`): the admin API is same-origin only. It sends no CO
 
 ## Request pipeline (ServeHTTP)
 
-① Route match → ② Session resolve → ③ Recorded-response check → ④ Scripts (spec/op/response) → ⑤ Proxy mode check → ⑥ Validation rules (spec then op) → ⑥.5 Collection mappings (spec then op) → ⑦ Response config matching (conditions can use script/validation/collection output) → ⑦.5 Response-level collection mappings → ⑧ Template render.
+① Route match → ② Session resolve → ③ Recorded-response check → ④ Scripts (spec/op/response) → ⑤ Proxy mode check → ⑥ Validation rules (spec then op) → ⑥.5 Collection mappings (spec then op) → ⑥.7 State machine bindings (spec then op) → ⑦ Response config matching (conditions can use script/validation/collection/state output) → ⑦.5 Response-level collection mappings → ⑦.7 Response-level state machine bindings → ⑧ Template render.
 
 On a traced spec, `recordTrace` then checks the request and the response against the spec (`internal/contract`), stores the issues on the trace as `schemaCheck` and logs one WARN line when there are any. The response has already been written: never let this check change it. go-virtual's own error responses get only the request checked.
 
-Condition sources available at step ⑦: `path`, `query`, `header`, `body`, `signature`, `script` (outputKey.field), `collection` (outputKey.field), `validation` (ruleName.field or ruleName._status).
+Condition sources available at step ⑦: `path`, `query`, `header`, `body`, `signature`, `script` (outputKey.field), `collection` (outputKey.field), `validation` (ruleName.field or ruleName._status), `state` (outputKey.field, e.g. `order.state`).
 
-Template variables: `.Script.<outputKey>.*`, `.Collection.<outputKey>.*` (always has `_status`), `.Validation.<ruleName>.*` (always has `_status`).
+Template variables: `.Script.<outputKey>.*`, `.Collection.<outputKey>.*` (always has `_status`), `.Validation.<ruleName>.*` (always has `_status`), `.State.<outputKey>.*` (always has `_status`, `state`, `reason`, …).
 
 ---
 

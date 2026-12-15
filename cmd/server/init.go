@@ -426,6 +426,12 @@ cfg.Session.Redis.KeyPrefix)
 }
 b.WriteString("\n")
 
+b.WriteString(`stateMachines:
+  maxInstancesPerScope: 10000  # Most instances of one machine in one scope (a session, or global).
+                               # An event that would create one more is rejected. -1 means no limit.
+
+`)
+
 fmt.Fprintf(&b, `proxy:
   timeoutSeconds: %d       # Timeout for outbound backend requests in proxy mode.
   insecureSkipVerify: %t   # Skip backend TLS certificate verification (local dev only).

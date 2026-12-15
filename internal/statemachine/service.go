@@ -2,6 +2,7 @@ package statemachine
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/prasenjit/go-virtual/internal/models"
@@ -207,4 +208,122 @@ func (c *sessionCleanup) Invalidate(sessionID string) error {
 		c.log(sessionID, cerr)
 	}
 	return err
+}
+
+// ErrInvalidInstance means Set was given a state or attributes the machine
+// does not allow.
+var ErrInvalidInstance = errors.New("invalid instance")
+
+// AnyVersion makes Set overwrite whatever version is stored.
+const AnyVersion = -1
+
+// Set writes the state and attributes of an instance directly, without a
+// transition: for seeding and repair. The state must be one of the
+// machine's; attributes must be declared and convert to their type, and nil
+// leaves the stored ones as they are. expected is the version the caller
+// read, 0 when the instance must not exist, or AnyVersion. A wrong version
+// returns store.ErrVersionConflict.
+func (s *Service) Set(m *models.StateMachine, scope, key, state string, attrs map[string]any, expected int64) (*models.StateInstance, error) {
+	if key == "" || len(key) > MaxKeyBytes {
+		return nil, fmt.Errorf("%w: the key must have 1 to %d bytes", ErrInvalidInstance, MaxKeyBytes)
+	}
+	if m.State(state) == nil {
+		return nil, fmt.Errorf("%w: the machine has no state %q", ErrInvalidInstance, state)
+	}
+	var stored map[string]any
+	if attrs != nil {
+		if len(attrs) > MaxAttributes {
+			return nil, fmt.Errorf("%w: at most %d attributes", ErrInvalidInstance, MaxAttributes)
+		}
+		stored = make(map[string]any, len(attrs))
+		for name, v := range attrs {
+			a := m.Attribute(name)
+			if a == nil {
+				return nil, fmt.Errorf("%w: the machine has no attribute %q", ErrInvalidInstance, name)
+			}
+			c, err := Convert(a.Type, v)
+			if err != nil {
+				return nil, fmt.Errorf("%w: attribute %q must be a %s", ErrInvalidInstance, name, a.Type)
+			}
+			if str, ok := c.(string); ok && len(str) > MaxStringBytes {
+				return nil, fmt.Errorf("%w: attribute %q is longer than %d bytes", ErrInvalidInstance, name, MaxStringBytes)
+			}
+			stored[name] = c
+		}
+	}
+
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		cur, ok, err := s.backend.Get(m.ID, scope, key)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			cur = nil
+		}
+		var version int64
+		if cur != nil {
+			version = cur.Version
+		}
+		if expected != AnyVersion && expected != version {
+			return nil, store.ErrVersionConflict
+		}
+		now := s.now()
+		next := &models.StateInstance{MachineID: m.ID, Scope: scope, Key: key, CreatedAt: now}
+		if cur != nil {
+			next = cur.Clone()
+		} else if full, err := s.full(m, scope); err != nil {
+			return nil, err
+		} else if full {
+			return nil, fmt.Errorf("%w: the scope already holds %d instances", ErrInvalidInstance, s.max)
+		}
+		if stored != nil {
+			next.Attributes = stored
+		} else if next.Attributes == nil {
+			next.Attributes = map[string]any{}
+		}
+		if next.State != state {
+			next.History = appendBounded(next.History, models.StateHistoryEntry{
+				At: now, Event: "(set)", From: next.State, To: state,
+			}, MaxHistory)
+		}
+		next.State = state
+		next.Version = version + 1
+		next.MachineRev = m.Rev
+		next.UpdatedAt = now
+		next.ExpiresAt = nil
+		if isSessionScope(scope) {
+			exp := now.Add(s.ttl)
+			next.ExpiresAt = &exp
+		}
+		err = s.backend.CompareAndSwap(next, version)
+		if err == nil {
+			return next, nil
+		}
+		if !errors.Is(err, store.ErrVersionConflict) || expected != AnyVersion {
+			return nil, err
+		}
+	}
+	return nil, store.ErrVersionConflict
+}
+
+// DeleteAll removes every instance of m in scope.
+func (s *Service) DeleteAll(m *models.StateMachine, scope string) (int, error) {
+	n := 0
+	cursor := ""
+	for {
+		page, next, err := s.backend.List(m.ID, store.StateFilter{Scope: scope}, cursor, store.MaxStateListLimit)
+		if err != nil {
+			return n, err
+		}
+		for _, inst := range page {
+			if err := s.backend.Delete(m.ID, inst.Scope, inst.Key); err != nil {
+				return n, err
+			}
+			n++
+		}
+		if next == "" {
+			return n, nil
+		}
+		cursor = next
+	}
 }
