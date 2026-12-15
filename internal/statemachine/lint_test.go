@@ -12,7 +12,7 @@ func cond(source, key, op, value string) *models.ConditionNode {
 	return &models.ConditionNode{Condition: &models.Condition{Source: source, Key: key, Operator: op, Value: value}}
 }
 
-// orderMachine is the order machine of STATE_MACHINE_PLAN.md, with no
+// orderMachine is the order machine of docs/state-machines.html, with no
 // problems.
 func orderMachine() *models.StateMachine {
 	return &models.StateMachine{
