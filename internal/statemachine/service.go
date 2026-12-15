@@ -74,7 +74,33 @@ func Scope(m *models.StateMachine, sessionID string) (scope string, ok bool) {
 	return models.SessionStateScope(sessionID), true
 }
 
-func isSessionScope(scope string) bool { return scope != models.StateScopeGlobal }
+func isSessionScope(scope string) bool { return models.IsSessionStateScope(scope) }
+
+// load reads the instance key of m in scope. In a session scope without the
+// instance, it returns a copy of the key's seed, if there is one, with
+// seeded true: stored, the copy creates the session's instance. expected is
+// the version a compare-and-set must name: 0 for a missing or seeded one.
+func (s *Service) load(m *models.StateMachine, scope, key string) (cur *models.StateInstance, expected int64, seeded bool, err error) {
+	inst, ok, err := s.backend.Get(m.ID, scope, key)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if ok {
+		return inst, inst.Version, false, nil
+	}
+	if !isSessionScope(scope) {
+		return nil, 0, false, nil
+	}
+	seed, ok, err := s.backend.Get(m.ID, models.StateScopeSeed, key)
+	if err != nil || !ok {
+		return nil, 0, false, err
+	}
+	cp := seed.Clone()
+	cp.Scope = scope
+	// The seed's idempotency keys were spent seeding it, not by this session.
+	cp.Idempotency = nil
+	return cp, 0, true, nil
+}
 
 // Send applies event ev to the instance key of machine m in scope. The
 // error, when not nil, is the store's, and the result says storage_error.
@@ -86,12 +112,9 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 		return Result{Status: StatusError, Reason: ReasonNoKey, Event: ev.Name}, nil, nil
 	}
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		cur, ok, err := s.backend.Get(m.ID, scope, key)
+		cur, expected, seeded, err := s.load(m, scope, key)
 		if err != nil {
 			return storageError(key, ev), nil, err
-		}
-		if !ok {
-			cur = nil
 		}
 		now := s.now()
 		// Timed transitions that fell due come first; the event applies to
@@ -99,12 +122,14 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 		advanced, timed := Advance(m, cur, now)
 		next, res := Apply(m, advanced, key, ev, now)
 		if next == nil {
-			if len(timed) == 0 {
-				return res, cur, nil
+			if len(timed) == 0 || seeded {
+				// A rejected event leaves a seed where it is: only an applied
+				// one copies it into the session.
+				return res, advanced, nil
 			}
 			// The event is rejected, but the timers moved the instance: keep that.
 			next = s.refresh(advanced, scope, now)
-			if err := s.backend.CompareAndSwap(next, cur.Version); err != nil {
+			if err := s.backend.CompareAndSwap(next, expected); err != nil {
 				if errors.Is(err, store.ErrVersionConflict) {
 					continue
 				}
@@ -112,8 +137,9 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 			}
 			return res, next, nil
 		}
-		if cur == nil {
-			// The event creates an instance: the scope must have room.
+		if expected == 0 {
+			// The event creates an instance, maybe from a seed: the scope
+			// must have room.
 			full, err := s.full(m, scope)
 			if err != nil {
 				return storageError(key, ev), nil, err
@@ -124,10 +150,6 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 			}
 		}
 		next = s.refresh(next, scope, now)
-		var expected int64
-		if cur != nil {
-			expected = cur.Version
-		}
 		err = s.backend.CompareAndSwap(next, expected)
 		if err == nil {
 			return res, next, nil
@@ -168,17 +190,22 @@ func (s *Service) full(m *models.StateMachine, scope string) (bool, error) {
 }
 
 // Query reads the instance key of machine m in scope. Reading a session
-// instance keeps it alive.
+// instance keeps it alive. A session without the instance reads the key's
+// seed, if there is one, and stores nothing.
 func (s *Service) Query(m *models.StateMachine, scope, key string) (Result, *models.StateInstance, error) {
 	if key == "" {
 		return Result{Status: StatusError, Reason: ReasonNoKey}, nil, nil
 	}
-	inst, ok, err := s.backend.Get(m.ID, scope, key)
+	inst, _, seeded, err := s.load(m, scope, key)
 	if err != nil {
 		return Result{Status: StatusError, Reason: ReasonStorage, Key: key}, nil, err
 	}
-	if !ok {
+	if inst == nil {
 		return Query(m, nil, key), nil, nil
+	}
+	if seeded {
+		inst, _ = Advance(m, inst, s.now())
+		return Query(m, inst, key), inst, nil
 	}
 	// Timed transitions that fell due are taken now and stored. If another
 	// writer got there first, the reader still sees the advanced instance.

@@ -15,7 +15,8 @@ import (
 // Instances are runtime data, read and changed through the state machine
 // service. A machine is addressed by ID (/state-machines/:id/...) or, within
 // a spec, by ID or name (/specs/:id/state-machines/:machine/...). The
-// session query parameter selects a session machine's scope.
+// session query parameter selects a session machine's scope, and seed=true
+// its seeds.
 
 // instanceMachine resolves the machine of an instance route and checks that
 // instances are available. On failure it writes the response.
@@ -40,21 +41,37 @@ func (h *Handler) instanceMachine(c *gin.Context) (*models.StateMachine, bool) {
 	return nil, false
 }
 
-// instanceScope returns the scope the session parameter selects. A global
-// machine takes none. A session machine needs one when required; otherwise
-// "" means every session.
+// instanceScope returns the scope the session and seed parameters select. A
+// global machine takes neither. A session machine needs one when required;
+// otherwise "" means every session and the seeds.
 func instanceScope(c *gin.Context, m *models.StateMachine, required bool) (string, bool) {
 	session := c.Query("session")
+	seed := false
+	if v := c.Query("seed"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "seed must be true or false"})
+			return "", false
+		}
+		seed = b
+	}
 	if m.Visibility == models.StateMachineGlobal {
-		if session != "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "this machine is global: its instances have no session"})
+		if session != "" || seed {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "this machine is global: its instances have no session and no seeds"})
 			return "", false
 		}
 		return models.StateScopeGlobal, true
 	}
+	if seed {
+		if session != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "give either session or seed, not both"})
+			return "", false
+		}
+		return models.StateScopeSeed, true
+	}
 	if session == "" {
 		if required {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "this machine keeps instances per session: give the session parameter"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "this machine keeps instances per session: give the session parameter, or seed=true"})
 			return "", false
 		}
 		return "", true

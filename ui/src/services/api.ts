@@ -1004,11 +1004,23 @@ function jsonPost(body: unknown, signal?: AbortSignal): RequestInit {
     return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
 }
 
-/** Where a machine's instances live, with the session query for session machines. */
-function instanceRoot(machineId: string, session?: string) {
+/**
+ * The query that selects an instance scope, named as the server names it:
+ * 'seed' for a session machine's seeds, 'session:<id>' for a session. Any
+ * other scope ('global', or none for every scope) needs no query.
+ */
+function scopeQuery(scope?: string): string {
+    if (scope === 'seed') return 'seed=true';
+    if (scope?.startsWith('session:')) return `session=${encodeURIComponent(scope.slice('session:'.length))}`;
+    return '';
+}
+
+/** Where a machine's instances live, with the query that selects the scope. */
+function instanceRoot(machineId: string, scope?: string) {
+    const q = scopeQuery(scope);
     return {
         base: `${API_BASE}/state-machines/${encodeURIComponent(machineId)}`,
-        query: session ? `?session=${encodeURIComponent(session)}` : '',
+        query: q ? `?${q}` : '',
     };
 }
 
@@ -1051,15 +1063,14 @@ export const stateMachinesApi = {
         return handleResponse<SMBinding[]>(response);
     },
 
-    summary: async (machineId: string, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    summary: async (machineId: string, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const response = await fetch(`${base}/summary${query}`);
         return handleResponse<import('../types').StateSummary>(response);
     },
 
-    instances: async (machineId: string, opts: { session?: string; state?: string; prefix?: string; cursor?: string; limit?: number } = {}) => {
-        const params = new URLSearchParams();
-        if (opts.session) params.set('session', opts.session);
+    instances: async (machineId: string, opts: { scope?: string; state?: string; prefix?: string; cursor?: string; limit?: number } = {}) => {
+        const params = new URLSearchParams(scopeQuery(opts.scope));
         if (opts.state) params.set('state', opts.state);
         if (opts.prefix) params.set('prefix', opts.prefix);
         if (opts.cursor) params.set('cursor', opts.cursor);
@@ -1069,8 +1080,8 @@ export const stateMachinesApi = {
         return handleResponse<import('../types').StateInstancePage>(response);
     },
 
-    instance: async (machineId: string, key: string, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    instance: async (machineId: string, key: string, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`);
         return handleResponse<import('../types').StateInstance>(response);
     },
@@ -1079,8 +1090,8 @@ export const stateMachinesApi = {
      * Sends an event. A rejection (422) still returns its result, so the
      * caller can show why; other errors throw.
      */
-    sendEvent: async (machineId: string, key: string, event: import('../types').StateEventInput, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    sendEvent: async (machineId: string, key: string, event: import('../types').StateEventInput, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const response = await fetch(`${base}/instances/${encodeURIComponent(key)}/events${query}`, jsonPost(event));
         if (response.status === 422 || response.status === 409) {
             const body = await response.clone().json().catch(() => null);
@@ -1092,8 +1103,8 @@ export const stateMachinesApi = {
     },
 
     /** Sets an instance's state and attributes. version 0 overwrites whatever is there. */
-    setInstance: async (machineId: string, key: string, body: { state: string; attributes?: Record<string, unknown> }, version: number, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    setInstance: async (machineId: string, key: string, body: { state: string; attributes?: Record<string, unknown> }, version: number, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (version > 0) headers['If-Match'] = `"${version}"`;
         const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`, {
@@ -1102,15 +1113,15 @@ export const stateMachinesApi = {
         return handleResponse<import('../types').StateInstance>(response);
     },
 
-    deleteInstance: async (machineId: string, key: string, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    deleteInstance: async (machineId: string, key: string, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const response = await fetch(`${base}/instances/${encodeURIComponent(key)}${query}`, { method: 'DELETE' });
         return handleResponse<void>(response);
     },
 
-    /** Deletes every instance in one scope (the global one, or one session). */
-    deleteInstances: async (machineId: string, session?: string) => {
-        const { base, query } = instanceRoot(machineId, session);
+    /** Deletes every instance in one scope (the global one, one session, or the seeds). */
+    deleteInstances: async (machineId: string, scope?: string) => {
+        const { base, query } = instanceRoot(machineId, scope);
         const response = await fetch(`${base}/instances${query}`, { method: 'DELETE' });
         return handleResponse<{ deleted: number }>(response);
     },

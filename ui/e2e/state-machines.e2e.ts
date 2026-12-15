@@ -213,3 +213,47 @@ test('make a transition timed and simulate a wait', async ({ page, request }) =>
     await expect(node(page, 'done').locator('.border-emerald-500')).toBeVisible()
     await expect(page.locator('.react-flow__edge.animated[data-id="finish@running"]')).toHaveCount(1)
 })
+
+test('seed an instance that every session sees', async ({ page, request }) => {
+    const specId = await createSpec(request, 'e2e-seed')
+    const r = await request.post(`/_api/specs/${specId}/state-machines`, {
+        data: {
+            name: 'order', enabled: true, visibility: 'session', onMissingInstance: 'create', initialState: 'created',
+            states: [{ name: 'created' }, { name: 'paid' }, { name: 'shipped', final: true }],
+            attributes: [],
+            transitions: [
+                { id: 'pay', event: 'pay', from: ['created'], to: 'paid' },
+                { id: 'ship', event: 'ship', from: ['paid'], to: 'shipped' },
+            ],
+        },
+    })
+    expect(r.ok(), await r.text()).toBeTruthy()
+    const machine = await r.json()
+    await page.goto(`/_ui/specs/${specId}/state-machines/${machine.id}`)
+    await page.getByRole('button', { name: /^instances/ }).click()
+
+    // Seed o-1 as paid.
+    await page.getByLabel('Seeds').check()
+    await expect(page.getByLabel('Session')).toBeDisabled()
+    await page.getByLabel('Instance key').fill('o-1')
+    await page.getByRole('button', { name: 'Open', exact: true }).click()
+    await expect(page.getByText('No seed with this key yet.')).toBeVisible()
+    await page.getByLabel('State to set').selectOption('paid')
+    await page.getByRole('button', { name: 'Set', exact: true }).click()
+    const rows = page.locator('table tbody tr')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('seed')
+    await expect(rows.first()).toContainText('paid')
+
+    // A session sees the seed, and its first event copies it.
+    const seen = await request.post(`/_api/state-machines/${machine.id}/instances/o-1/events?session=s1`, { data: { event: 'ship' } })
+    expect(seen.ok(), await seen.text()).toBeTruthy()
+    expect((await seen.json()).state).toBe('shipped')
+
+    // Every scope: the seed, still paid, and the session's copy.
+    await page.getByLabel('Seeds').uncheck()
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.filter({ hasText: 's1' })).toContainText('shipped')
+    await expect(rows.filter({ hasText: 'seed' })).toContainText('paid')
+})

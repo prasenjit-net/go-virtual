@@ -105,8 +105,9 @@ func checkMissing(t *testing.T, sb store.StateBackend, machineID, scope, key str
 	}
 }
 
-// Global instances go into states/ with checksums; session instances stay out.
-// A wiping restore replaces every global instance and leaves sessions alone.
+// Global instances and seeds go into states/ with checksums; session
+// instances stay out. A wiping restore replaces every global instance and
+// seed, and leaves sessions alone.
 func TestArchiveGlobalInstances(t *testing.T) {
 	src := catalogtest.NewCatalog(t)
 	fillMachines(t, src)
@@ -114,17 +115,18 @@ func TestArchiveGlobalInstances(t *testing.T) {
 	a := instance("g1", models.StateScopeGlobal, "o-1", "closed")
 	b := instance("g1", models.StateScopeGlobal, "o-2", "open")
 	c := instance("g2", models.StateScopeGlobal, "o-1", "open")
-	putInstances(t, srcStates, a, b, c, instance("s1", sessionScope, "o-1", "open"))
+	seed := instance("s1", models.StateScopeSeed, "o-1", "closed")
+	putInstances(t, srcStates, a, b, c, seed, instance("s1", sessionScope, "o-1", "open"))
 
 	data, manifest, err := archive.Build("states", src, archive.Data{Store: newTestStore(t), States: srcStates})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if manifest.Counts.StateInstances != 3 {
-		t.Errorf("StateInstances = %d, want 3", manifest.Counts.StateInstances)
+	if manifest.Counts.StateInstances != 4 {
+		t.Errorf("StateInstances = %d, want 4", manifest.Counts.StateInstances)
 	}
 	files := zipNames(t, data)
-	for _, inst := range []*models.StateInstance{a, b, c} {
+	for _, inst := range []*models.StateInstance{a, b, c, seed} {
 		p := store.StateFilePath(inst.MachineID, inst.Scope, inst.Key)
 		if _, ok := files[p]; !ok {
 			t.Errorf("%s is not in the archive", p)
@@ -141,6 +143,7 @@ func TestArchiveGlobalInstances(t *testing.T) {
 	dstStates := store.NewMemoryStateBackend()
 	putInstances(t, dstStates,
 		instance("g1", models.StateScopeGlobal, "stale", "open"),
+		instance("s1", models.StateScopeSeed, "stale-seed", "open"),
 		instance("s1", sessionScope, "kept", "open"))
 	result, err := archive.Apply(data, archive.RestoreOptions{WipeFirst: true}, dst, archive.Data{Store: newTestStore(t), States: dstStates})
 	if err != nil {
@@ -149,13 +152,14 @@ func TestArchiveGlobalInstances(t *testing.T) {
 	if len(result.Errors) > 0 {
 		t.Errorf("restore errors: %+v", result.Errors)
 	}
-	if result.Created["stateInstances"] != 3 {
-		t.Errorf("Created[stateInstances] = %d, want 3", result.Created["stateInstances"])
+	if result.Created["stateInstances"] != 4 {
+		t.Errorf("Created[stateInstances] = %d, want 4", result.Created["stateInstances"])
 	}
-	for _, inst := range []*models.StateInstance{a, b, c} {
+	for _, inst := range []*models.StateInstance{a, b, c, seed} {
 		checkInstance(t, dstStates, inst)
 	}
 	checkMissing(t, dstStates, "g1", models.StateScopeGlobal, "stale")
+	checkMissing(t, dstStates, "s1", models.StateScopeSeed, "stale-seed")
 	if _, ok, _ := dstStates.Get("s1", sessionScope, "kept"); !ok {
 		t.Error("a session instance was removed by the restore")
 	}

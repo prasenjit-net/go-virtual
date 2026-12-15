@@ -9,10 +9,19 @@ const (
 	// StateScopeSessionPrefix starts the scope of a session machine's
 	// instance: "session:<session id>".
 	StateScopeSessionPrefix = "session:"
+	// StateScopeSeed holds the seeds of a session machine: instances every
+	// session sees until its first event on the key copies the seed into
+	// the session.
+	StateScopeSeed = "seed"
 )
 
 // SessionStateScope returns the instance scope of a session.
 func SessionStateScope(sessionID string) string { return StateScopeSessionPrefix + sessionID }
+
+// IsSessionStateScope reports whether scope belongs to a session.
+func IsSessionStateScope(scope string) bool {
+	return len(scope) > len(StateScopeSessionPrefix) && scope[:len(StateScopeSessionPrefix)] == StateScopeSessionPrefix
+}
 
 // A StateInstance is one persisted run of a state machine, identified by
 // machine, scope and key. It is runtime data, like the global store, and is
