@@ -161,6 +161,7 @@
       <div class="nav-section-label">Reference</div>
       <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
       <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
     </div>
   </nav>
 
@@ -622,10 +623,10 @@
       <h4>Monaco Code Editor (Python/Starlark)</h4>
       <p>Full-featured editor with Python syntax highlighting, line numbers, and inline hints. The default template explains the available context:</p>
       <pre><code><span class="cm"># Available context:
-# req["path"]   — path params dict
-# req["query"]  — query params dict
-# req["header"] — headers dict
-# req["body"]   — parsed JSON body
+# req.path("id", "")      — a path parameter
+# req.query("page", "1")  — a query parameter
+# req.header("x-api", "") — a header
+# req.body("a.b", None)   — a body field; req.body() is the whole body
 # store         — session store object
 # log(msg)      — emit a log line</span>
 

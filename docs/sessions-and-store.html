@@ -56,6 +56,7 @@
       <div class="nav-section-label">Reference</div>
       <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
       <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
     </div>
   </nav>
 
@@ -224,7 +225,7 @@ curl -X PUT http://localhost:8080/_api/store/products \
     cart = <span class="fn">json_parse</span>(cart_raw) <span class="kw">if</span> cart_raw <span class="kw">else</span> []
 
     <span class="cm"># Add item from request body</span>
-    new_item = req[<span class="str">"body"</span>].get(<span class="str">"item"</span>)
+    new_item = req.body(<span class="str">"item"</span>, None)
     <span class="kw">if</span> new_item:
         cart.append(new_item)
         store.set(<span class="str">"cart"</span>, <span class="fn">json_stringify</span>(cart))
@@ -324,7 +325,7 @@ curl -X DELETE "http://localhost:8080/_api/sessions?confirm=true"
       <pre><code><span class="cm">## POST /cart/items — bound script</span>
 <span class="kw">def</span> <span class="fn">run</span>(req):
     cart = <span class="fn">json_parse</span>(store.get(<span class="str">"cart"</span>) <span class="kw">or</span> <span class="str">"[]"</span>)
-    item = req[<span class="str">"body"</span>]
+    item = req.body() <span class="kw">or</span> {}
     cart.append({<span class="str">"id"</span>: <span class="fn">uuid</span>(), <span class="str">"name"</span>: item[<span class="str">"name"</span>], <span class="str">"price"</span>: item[<span class="str">"price"</span>]})
     store.set(<span class="str">"cart"</span>, <span class="fn">json_stringify</span>(cart))
     <span class="kw">return</span> {<span class="str">"count"</span>: <span class="fn">len</span>(cart)}
@@ -339,8 +340,8 @@ curl -X DELETE "http://localhost:8080/_api/sessions?confirm=true"
       <h3>Login flow simulation</h3>
       <pre><code><span class="cm">## POST /auth/login — bound script</span>
 <span class="kw">def</span> <span class="fn">run</span>(req):
-    email = req[<span class="str">"body"</span>].get(<span class="str">"email"</span>, <span class="str">""</span>)
-    password = req[<span class="str">"body"</span>].get(<span class="str">"password"</span>, <span class="str">""</span>)
+    email = req.body(<span class="str">"email"</span>, <span class="str">""</span>)
+    password = req.body(<span class="str">"password"</span>, <span class="str">""</span>)
 
     <span class="cm"># Simple mock auth check</span>
     <span class="kw">if</span> email == <span class="str">"admin@example.com"</span> <span class="kw">and</span> password == <span class="str">"secret"</span>:

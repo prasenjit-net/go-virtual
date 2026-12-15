@@ -1,6 +1,6 @@
 # MCP Server Plan
 
-Status: in progress (PR 1: MCP1; PR 2: MCP2 + MCP3; PR 3: MCP4 + MCP5).
+Status: done (PR 1: MCP1; PR 2: MCP2 + MCP3; PR 3: MCP4 + MCP5; PR 4: MCP6).
 
 ## Goal
 
@@ -313,6 +313,8 @@ As built (MCP4 + MCP5): the step, script, state machine, AI scenario, reimport a
 ### MCP6: prompts, evals and docs
 
 The four prompts, the eval suite, the code-generated reference tables with their tests, the docs merged into one source. A page in `docs/` on connecting Claude Code and Codex. CLAUDE.md updated (package map, config section, routes).
+
+As built (MCP6): prompts in `internal/mcp/prompts.go` (write servers only). The `reference` guide is generated from documented registries next to the code (`internal/template/reference.go`, `internal/condition/reference.go`, `internal/scripting/reference.go`), each with a completeness test. `internal/mcp/docs_test.go` checks `docs/` against the code, which found the docs missing the date operators, `negate`, condition trees, six template functions and the `datetime`/`validate` modules, and showing scripts that index `req` (which fails at run time); all fixed. Templates now get `.Validation.<rule>._status` as documented (`status` kept). `docs/mcp.html` covers connecting Claude Code and Codex; `mcp` is in `docs/configuration.html`. Evals: ten tasks in `test/mcp-evals/` with `run.sh` (Claude Code against a fresh memory server per task) and a checker; the checker was tried by hand, the full run needs a model.
 
 ---
 

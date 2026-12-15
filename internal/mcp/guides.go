@@ -25,10 +25,11 @@ type topic struct {
 	name        string
 	title       string
 	description string
-	preface     string   // guides/<preface>.md, or ""
-	doc         string   // docs/<doc>, or ""
-	only        []string // keep only doc sections whose heading starts with one of these
-	skip        []string // drop doc sections whose heading starts with one of these
+	preface     string        // guides/<preface>.md, or ""
+	doc         string        // docs/<doc>, or ""
+	only        []string      // keep only doc sections whose heading starts with one of these
+	skip        []string      // drop doc sections whose heading starts with one of these
+	generate    func() string // the whole guide, made from code
 }
 
 var topics = []topic{
@@ -56,6 +57,8 @@ var topics = []topic{
 		description: "Per-client sessions and the global key/value store."},
 	{name: "tracing", title: "Tracing", doc: "tracing-and-metrics.html",
 		description: "Traces, schema checks and metrics."},
+	{name: "reference", title: "Reference tables", generate: referenceGuide,
+		description: "Every template field and function, condition source and operator, regex token and Starlark builtin this server supports, generated from its code."},
 }
 
 type guides struct {
@@ -148,6 +151,9 @@ func (g *guides) read(name string) (string, error) {
 		return "", admin.NotFound("No guide " + name + "; topics: " + strings.Join(names, ", "))
 	}
 	var b strings.Builder
+	if t.generate != nil {
+		b.WriteString(t.generate())
+	}
 	if t.preface != "" {
 		data, err := prefaces.ReadFile("guides/" + t.preface + ".md")
 		if err != nil {

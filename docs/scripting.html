@@ -56,6 +56,7 @@
       <div class="nav-section-label">Reference</div>
       <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
       <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
     </div>
   </nav>
 
@@ -75,6 +76,7 @@
         <li><a href="#bindings">Script Bindings</a></li>
         <li><a href="#output-in-templates">Using Output in Templates</a></li>
         <li><a href="#builtins">Standard Builtins</a></li>
+        <li><a href="#modules">datetime and validate</a></li>
         <li><a href="#store-builtin">Store Builtin</a></li>
         <li><a href="#state-machine-module">State Machine Module</a></li>
         <li><a href="#lifecycle">Script Lifecycle</a></li>
@@ -110,7 +112,7 @@
       <p>Every script must define a <code>run(req)</code> function that accepts the request context and returns a dictionary (or <code>None</code>).</p>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
     <span class="cm"># req is a dict with path, query, header, body fields</span>
-    user_id = req[<span class="str">"path"</span>].get(<span class="str">"id"</span>, <span class="str">"unknown"</span>)
+    user_id = req.path(<span class="str">"id"</span>, <span class="str">"unknown"</span>)
 
     <span class="kw">return</span> {
         <span class="str">"greeting"</span>: <span class="str">"Hello, user "</span> + user_id,
@@ -123,7 +125,7 @@
   -H <span class="str">"Content-Type: application/json"</span> \
   -d <span class="str">'{
     "name": "Order Calculator",
-    "source": "def run(req):\n  qty = req[\"body\"].get(\"quantity\", 0)\n  price = req[\"body\"].get(\"unitPrice\", 0)\n  return {\"total\": qty * price, \"currency\": \"USD\"}",
+    "source": "def run(req):\n  qty = req.body(\"quantity\", 0)\n  price = req.body(\"unitPrice\", 0)\n  return {\"total\": qty * price, \"currency\": \"USD\"}",
     "timeoutMs": 100
   }'</span>
 </code></pre>
@@ -144,25 +146,25 @@
     <!-- Request context -->
     <div class="section" id="request-context">
       <h2>Request Context</h2>
-      <p>The <code>req</code> dictionary passed to <code>run()</code> contains all request data:</p>
-      <pre><code>req = {
-    <span class="str">"path"</span>:   { <span class="str">"id"</span>: <span class="str">"42"</span>, ... },          <span class="cm"># URL path parameters</span>
-    <span class="str">"query"</span>:  { <span class="str">"page"</span>: <span class="str">"1"</span>, ... },         <span class="cm"># Query string parameters</span>
-    <span class="str">"header"</span>: { <span class="str">"Authorization"</span>: <span class="str">"..."</span> },  <span class="cm"># HTTP headers (lowercased keys)</span>
-    <span class="str">"body"</span>:   { <span class="str">"user"</span>: { ... } }           <span class="cm"># Parsed JSON body (dict/list)</span>
-}
+      <p>The <code>req</code> object passed to <code>run()</code> is not a dict: it has four methods that read the request. Indexing it, as in <code>req[&quot;path&quot;]</code>, fails with "unhandled index operation".</p>
+      <pre><code>req.path(<span class="str">"id"</span>)                  <span class="cm"># a path parameter; fails if missing</span>
+req.path(<span class="str">"id"</span>, <span class="str">""</span>)              <span class="cm"># ... or the default</span>
+req.query(<span class="str">"page"</span>, <span class="str">"1"</span>)           <span class="cm"># a query parameter, or the default</span>
+req.header(<span class="str">"authorization"</span>, <span class="str">""</span>)  <span class="cm"># a header (any case), or the default</span>
+req.body()                        <span class="cm"># the whole JSON body: dict, list or None</span>
+req.body(<span class="str">"user.name"</span>, <span class="str">""</span>)       <span class="cm"># a gjson path into the body, or the default</span>
 </code></pre>
 
       <h3>Accessing request data</h3>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
-    <span class="cm"># Safe access with .get() and default values</span>
-    page = req[<span class="str">"query"</span>].get(<span class="str">"page"</span>, <span class="str">"1"</span>)
-    per_page = req[<span class="str">"query"</span>].get(<span class="str">"per_page"</span>, <span class="str">"20"</span>)
+    <span class="cm"># Give a default so a missing value does not fail the script</span>
+    page = req.query(<span class="str">"page"</span>, <span class="str">"1"</span>)
+    per_page = req.query(<span class="str">"per_page"</span>, <span class="str">"20"</span>)
 
-    auth = req[<span class="str">"header"</span>].get(<span class="str">"authorization"</span>, <span class="str">""</span>)
+    auth = req.header(<span class="str">"authorization"</span>, <span class="str">""</span>)
     is_admin = auth.startswith(<span class="str">"Bearer admin-"</span>)
 
-    user_name = req[<span class="str">"body"</span>].get(<span class="str">"name"</span>, <span class="str">"anonymous"</span>)
+    user_name = req.body(<span class="str">"name"</span>, <span class="str">"anonymous"</span>)
 
     <span class="kw">return</span> {
         <span class="str">"page"</span>: <span class="fn">int</span>(page),
@@ -175,7 +177,7 @@
         <span class="callout-icon">⚠️</span>
         <div class="callout-body">
           <strong>Body may be None</strong>
-          If the request has no JSON body (e.g., a GET request), <code>req["body"]</code> will be an empty dict. Always use <code>.get(key, default)</code> to avoid key errors.
+          If the request has no JSON body (e.g., a GET request), <code>req.body()</code> is <code>None</code>. Read fields with <code>req.body("field", default)</code>, or use <code>req.body() or {}</code>.
         </div>
       </div>
     </div>
@@ -234,7 +236,7 @@ curl -X DELETE http://localhost:8080/_api/operations/&lt;op-id&gt;/scripts/&lt;b
     <!-- Builtins -->
     <div class="section" id="builtins">
       <h2>Standard Builtins</h2>
-      <p>go-virtual injects 14 built-in functions into every script's global scope:</p>
+      <p>go-virtual puts these functions and modules in every script's global scope. The MCP <code>reference</code> guide lists every name, generated from the code.</p>
 
       <div class="builtin-grid">
 
@@ -344,10 +346,19 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
 
         <div class="builtin-card">
           <div class="bf-sig">regex_find(pattern, str)</div>
-          <div class="bf-desc">Returns the first match substring, or empty string.</div>
+          <div class="bf-desc">Returns the first match substring, or <code>None</code>.</div>
           <div class="bf-example">
             <pre><code>m = <span class="fn">regex_find</span>(<span class="str">r"\d+"</span>, <span class="str">"abc123"</span>)
 <span class="cm"># "123"</span></code></pre>
+          </div>
+        </div>
+
+        <div class="builtin-card">
+          <div class="bf-sig">regex_find_all(pattern, str)</div>
+          <div class="bf-desc">Returns every non-overlapping match, as a list (empty when none).</div>
+          <div class="bf-example">
+            <pre><code>ids = <span class="fn">regex_find_all</span>(<span class="str">r"\d+"</span>, <span class="str">"a1 b22 c333"</span>)
+<span class="cm"># ["1", "22", "333"]</span></code></pre>
           </div>
         </div>
 
@@ -362,6 +373,37 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
       </div>
     </div>
 
+    <!-- Modules -->
+    <div class="section" id="modules">
+      <h2>datetime and validate Modules</h2>
+      <h3>datetime</h3>
+      <p>Dates, times and durations, much like Python's <code>datetime</code>. One difference: <code>strftime</code> takes a Go layout such as <code>"02 Jan 2006"</code> or <code>"2006-01-02 15:04"</code>, not <code>%</code> codes.</p>
+      <pre><code>d = datetime.date(<span class="num">2024</span>, <span class="num">1</span>, <span class="num">31</span>)              <span class="cm"># also datetime.date.today(), date.fromisoformat("2024-01-31")</span>
+t = datetime.datetime.now()                 <span class="cm"># also utcnow(), fromisoformat(s), fromtimestamp(n)</span>
+due = t + datetime.timedelta(days=<span class="num">7</span>, hours=<span class="num">2</span>)
+<span class="kw">return</span> {<span class="str">"due"</span>: due.isoformat(), <span class="str">"weekday"</span>: due.weekday(), <span class="str">"day"</span>: d.strftime(<span class="str">"02 Jan 2006"</span>)}
+</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Value</th><th>Attributes and methods</th></tr></thead>
+          <tbody>
+            <tr><td>date</td><td>year, month, day, weekday(), isoformat(), strftime(fmt)</td></tr>
+            <tr><td>datetime</td><td>year, month, day, hour, minute, second, weekday(), date(), isoformat(), strftime(fmt), timestamp()</td></tr>
+            <tr><td>timedelta</td><td>days, hours, minutes, seconds, total_seconds(); add it to or subtract it from a date or datetime</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>validate</h3>
+      <p>Pattern checks backed by the same named tokens as the <code>regex</code> condition operator:</p>
+      <pre><code>ok = validate.is_email(req.body(<span class="str">"email"</span>, <span class="str">""</span>))
+ok = validate.matches(value, <span class="str">"uuid"</span>)      <span class="cm"># a token name or a raw regex</span>
+ok = validate.regex(value, <span class="str">r"^[A-Z]{3}$"</span>) <span class="cm"># a raw regex</span>
+names = validate.pattern_names()            <span class="cm"># every token name</span>
+</code></pre>
+      <p>Each token has an <code>is_&lt;token&gt;</code> helper, with dashes as underscores: <code>is_uuid</code>, <code>is_uuid4</code>, <code>is_email</code>, <code>is_url</code>, <code>is_ip</code>, <code>is_ipv4</code>, <code>is_ipv6</code>, <code>is_us_phone</code>, <code>is_us_zip</code>, <code>is_ssn</code>, <code>is_date_iso</code>, <code>is_datetime_iso</code>, <code>is_time_hms</code>, <code>is_integer</code>, <code>is_decimal</code>, <code>is_alpha</code>, <code>is_alphanumeric</code>, <code>is_slug</code>, <code>is_hex_color</code>, <code>is_base64</code>, <code>is_jwt</code>, <code>is_credit_card</code>, <code>is_iban</code>, <code>is_semver</code>. Each takes a string and returns a bool.</p>
+    </div>
+
     <!-- Store builtin -->
     <div class="section" id="store-builtin">
       <h2>Store Builtin</h2>
@@ -373,7 +415,7 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
     cart = <span class="fn">json_parse</span>(cart_json) <span class="kw">if</span> cart_json <span class="kw">else</span> []
 
     <span class="cm"># Add item to cart</span>
-    item = req[<span class="str">"body"</span>].get(<span class="str">"item"</span>)
+    item = req.body(<span class="str">"item"</span>, None)
     <span class="kw">if</span> item:
         cart.append(item)
         store.set(<span class="str">"cart"</span>, <span class="fn">json_stringify</span>(cart))
@@ -385,10 +427,12 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
         <table>
           <thead><tr><th>Method</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>store.get(key)</td><td>Read a value by key. Returns the value or <code>None</code>.</td></tr>
+            <tr><td>store.get(key, default)</td><td>Read a value by key. Returns the value, or the default (<code>None</code>).</td></tr>
             <tr><td>store.set(key, value)</td><td>Write a value by key.</td></tr>
             <tr><td>store.delete(key)</td><td>Remove a key.</td></tr>
             <tr><td>store.keys()</td><td>List all keys in the current session store.</td></tr>
+            <tr><td>store.has(key)</td><td>Whether the key is set.</td></tr>
+            <tr><td>store.collection(name)</td><td>A session collection: <code>col.insert(doc)</code>, <code>col.findAll(filter)</code>, <code>col.findOne(filter)</code>, <code>col.update(filter, changes)</code>, <code>col.remove(filter)</code>, <code>col.count(filter)</code>, <code>col.clear()</code>. The same collections collection mappings use.</td></tr>
           </tbody>
         </table>
       </div>
@@ -529,7 +573,7 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
 
       <h3>Order total calculator</h3>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
-    body = req[<span class="str">"body"</span>]
+    body = req.body() <span class="kw">or</span> {}
     items = body.get(<span class="str">"items"</span>, [])
 
     subtotal = <span class="num">0</span>
@@ -553,7 +597,7 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
       <h3>Request signature / fingerprint</h3>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
     <span class="cm"># Create a unique fingerprint for this request</span>
-    user_id = req[<span class="str">"path"</span>].get(<span class="str">"id"</span>, <span class="str">""</span>)
+    user_id = req.path(<span class="str">"id"</span>, <span class="str">""</span>)
     ts = <span class="fn">now</span>(<span class="str">"unix"</span>)
     raw = user_id + <span class="str">":"</span> + <span class="fn">str</span>(ts)
 
@@ -565,7 +609,7 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
 
       <h3>Rate limiter simulation</h3>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
-    user_id = req[<span class="str">"path"</span>].get(<span class="str">"id"</span>, <span class="str">"anonymous"</span>)
+    user_id = req.path(<span class="str">"id"</span>, <span class="str">"anonymous"</span>)
     key = <span class="str">"ratelimit:"</span> + user_id
 
     <span class="cm"># Increment request counter</span>
@@ -582,7 +626,7 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
 
       <h3>JWT-like token decoder (base64)</h3>
       <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
-    auth = req[<span class="str">"header"</span>].get(<span class="str">"authorization"</span>, <span class="str">""</span>)
+    auth = req.header(<span class="str">"authorization"</span>, <span class="str">""</span>)
     <span class="kw">if</span> <span class="kw">not</span> auth.startswith(<span class="str">"Bearer "</span>):
         <span class="kw">return</span> {<span class="str">"valid"</span>: <span class="kw">False</span>}
 

@@ -168,10 +168,11 @@ func (e *Engine) buildBodyTemplateContext(ctx *Context) (TemplateData, texttmpl.
 		_ = json.Unmarshal([]byte(ctx.Body), &parsedBody)
 	}
 
-	// Build validation data map: name -> {status: "pass"|"fail", ...properties}
+	// Build validation data map: name -> {_status: "pass"|"fail", ...properties}.
+	// "status" is kept for templates written before _status.
 	validationData := make(map[string]map[string]string)
 	for name, result := range ctx.ValidationOutput {
-		entry := map[string]string{"status": result.Status}
+		entry := map[string]string{"_status": result.Status, "status": result.Status}
 		for k, v := range result.Properties {
 			entry[k] = v
 		}

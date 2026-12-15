@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const shopSpec = `openapi: 3.0.0
@@ -155,4 +158,47 @@ func between(s, start, end string) string {
 		return s[:j]
 	}
 	return s
+}
+
+func TestPrompts(t *testing.T) {
+	f := newFixture(t, Options{})
+	ctx := context.Background()
+	list, err := f.session.ListPrompts(ctx, nil)
+	if err != nil || len(list.Prompts) != 4 {
+		t.Fatalf("prompts: %v %+v", err, list)
+	}
+	res, err := f.session.GetPrompt(ctx, &sdk.GetPromptParams{Name: "crud-with-collections", Arguments: map[string]string{"specId": "s1", "resource": "pets"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := res.Messages[0].Content.(*sdk.TextContent).Text
+	for _, want := range []string{"spec s1", "collection named pets", `outputKey "pet"`, "send_test_request"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, text)
+		}
+	}
+	// Every tool a prompt names exists.
+	tools, _ := f.session.ListTools(ctx, nil)
+	names := map[string]bool{}
+	for _, tool := range tools.Tools {
+		names[tool.Name] = true
+	}
+	for _, p := range prompts {
+		args := map[string]string{}
+		for _, a := range p.args {
+			args[a.name] = "x"
+		}
+		for _, word := range strings.FieldsFunc(p.text(args), func(r rune) bool { return !(r == '_' || r >= 'a' && r <= 'z') }) {
+			if strings.Contains(word, "_") && (strings.HasPrefix(word, "get_") || strings.HasPrefix(word, "upsert_") || strings.HasPrefix(word, "send_") || strings.HasPrefix(word, "configure_") || strings.HasPrefix(word, "create_") || strings.HasPrefix(word, "simulate_")) && !names[word] {
+				t.Errorf("prompt %s names unknown tool %s", p.name, word)
+			}
+		}
+	}
+	if _, err := f.session.GetPrompt(ctx, &sdk.GetPromptParams{Name: "stateful-flow", Arguments: map[string]string{"specId": "s1"}}); err == nil {
+		t.Error("missing required argument accepted")
+	}
+	ro := newFixture(t, Options{ReadOnly: true})
+	if list, _ := ro.session.ListPrompts(ctx, nil); list != nil && len(list.Prompts) != 0 {
+		t.Errorf("read-only server offers prompts: %+v", list.Prompts)
+	}
 }

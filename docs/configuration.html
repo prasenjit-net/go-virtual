@@ -56,6 +56,7 @@
       <div class="nav-section-label">Reference</div>
       <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
       <a href="configuration.html" class="active"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
     </div>
   </nav>
 
@@ -83,6 +84,7 @@
         <li><a href="#cors">cors</a></li>
         <li><a href="#ai">ai</a></li>
         <li><a href="#branding">branding</a></li>
+        <li><a href="#mcp-config">mcp</a></li>
         <li><a href="#full-example">Full Example</a></li>
         <li><a href="#env-vars">Environment Variables</a></li>
         <li><a href="#precedence">Config Precedence</a></li>
@@ -534,6 +536,32 @@
       </div>
     </div>
 
+    <!-- MCP -->
+    <div class="section" id="mcp-config">
+      <h2>mcp</h2>
+      <p>The MCP server at <code>/_mcp</code> lets AI agents such as Claude Code and Codex read and change the configuration. It is off by default, and never mounted in headless mode. See <a href="mcp.html">MCP Server</a> for connecting an agent.</p>
+      <pre><code><span class="key">mcp</span><span class="op">:</span>
+  <span class="key">enabled</span><span class="op">:</span> <span class="num">false</span>
+  <span class="key">token</span><span class="op">:</span> <span class="str">""</span>                <span class="cm"># required when enabled; clients send Authorization: Bearer &lt;token&gt;</span>
+  <span class="key">readOnly</span><span class="op">:</span> <span class="num">false</span>          <span class="cm"># register only the tools that change nothing</span>
+  <span class="key">allowedOrigins</span><span class="op">:</span> []         <span class="cm"># browser origins allowed besides the server's own</span>
+  <span class="key">allowProxyRequests</span><span class="op">:</span> <span class="num">false</span> <span class="cm"># let send_test_request reach real backends</span>
+</code></pre>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>mcp.enabled</td><td>bool</td><td>false</td><td>Serve the MCP endpoint at <code>/_mcp</code>.</td></tr>
+            <tr><td>mcp.token</td><td>string</td><td>""</td><td>Bearer token every MCP request must carry. The server refuses to start with MCP enabled and no token.</td></tr>
+            <tr><td>mcp.readOnly</td><td>bool</td><td>false</td><td>Offer only the tools that change nothing (reads, guides, test requests, script tests, simulations). A read-only catalog implies it.</td></tr>
+            <tr><td>mcp.allowedOrigins</td><td>list</td><td>[]</td><td>Origins (<code>scheme://host[:port]</code>) allowed to call <code>/_mcp</code> from a browser. Requests with any other <code>Origin</code> get 403; requests without one (CLI agents) are not affected.</td></tr>
+            <tr><td>mcp.allowProxyRequests</td><td>bool</td><td>false</td><td>Let <code>send_test_request</code> forward to a spec's real backend. Off, a request that would be proxied answers 502 and says why.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Full example -->
     <div class="section" id="full-example">
       <h2>Full Example</h2>
@@ -638,6 +666,11 @@
             <tr><td>GOVIRTUAL_SESSION_HEADERNAME</td><td>session.headerName</td></tr>
             <tr><td>GOVIRTUAL_SESSION_INACTIVITYTIMEOUT</td><td>session.inactivityTimeout</td></tr>
             <tr><td>GOVIRTUAL_PROXY_TIMEOUTSECONDS</td><td>proxy.timeoutSeconds</td></tr>
+            <tr><td>GOVIRTUAL_MCP_ENABLED</td><td>mcp.enabled</td></tr>
+            <tr><td>GOVIRTUAL_MCP_TOKEN</td><td>mcp.token</td></tr>
+            <tr><td>GOVIRTUAL_MCP_READ_ONLY</td><td>mcp.readOnly</td></tr>
+            <tr><td>GOVIRTUAL_MCP_ALLOWED_ORIGINS</td><td>mcp.allowedOrigins (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_MCP_ALLOW_PROXY_REQUESTS</td><td>mcp.allowProxyRequests</td></tr>
             <tr><td>GOVIRTUAL_STATE_MACHINES_MAX_INSTANCES_PER_SCOPE</td><td>stateMachines.maxInstancesPerScope</td></tr>
             <tr><td>GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS</td><td>cors.admin.allowedOrigins (comma-separated)</td></tr>
             <tr><td>GOVIRTUAL_CORS_MOCK_ENABLED</td><td>cors.mock.enabled</td></tr>

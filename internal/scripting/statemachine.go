@@ -18,7 +18,7 @@ type Machines interface {
 
 // newStateMachineModule returns the "state_machine" module:
 //
-//	r = state_machine.send("order", key=req["path"]["id"], event="pay", attributes={"amount": 42})
+//	r = state_machine.send("order", key=req.path("id"), event="pay", attributes={"amount": 42})
 //	if r["_status"] == "rejected": ...
 //	o = state_machine.get("order", key="o-123")
 //
