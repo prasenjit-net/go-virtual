@@ -50,14 +50,28 @@ func (e *Evaluator) EvaluateAll(conditions []models.Condition, data *RequestData
 
 // Evaluate evaluates a single condition against request data
 func (e *Evaluator) Evaluate(cond models.Condition, data *RequestData) bool {
+	return e.EvaluateFunc(cond, e.requestValues(data))
+}
+
+// ValueFunc returns the actual value a condition compares: the value at key
+// in source, or "" when there is none.
+type ValueFunc func(source, key string) string
+
+// EvaluateFunc evaluates a single condition, reading its value from value.
+// It lets callers with their own sources, such as state machine guards, use
+// the same operators as request conditions.
+func (e *Evaluator) EvaluateFunc(cond models.Condition, value ValueFunc) bool {
 	// Normalise deprecated negative operators before evaluating.
 	cond = models.NormaliseDeprecatedOperator(cond)
-	value := e.extractValue(cond.Source, cond.Key, data)
-	result := e.compare(value, cond.Operator, cond.Value, cond.Format)
+	result := e.compare(value(cond.Source, cond.Key), cond.Operator, cond.Value, cond.Format)
 	if cond.Negate {
 		return !result
 	}
 	return result
+}
+
+func (e *Evaluator) requestValues(data *RequestData) ValueFunc {
+	return func(source, key string) string { return e.extractValue(source, key, data) }
 }
 
 // extractValue extracts a value from request data based on source and key
@@ -141,23 +155,29 @@ func (e *Evaluator) extractValue(source, key string, data *RequestData) string {
 // EvaluateTree evaluates a ConditionNode tree against request data.
 // A nil root always returns true.
 func (e *Evaluator) EvaluateTree(node *models.ConditionNode, data *RequestData) bool {
+	return e.EvaluateTreeFunc(node, e.requestValues(data))
+}
+
+// EvaluateTreeFunc evaluates a ConditionNode tree, reading each condition's
+// value from value. A nil root always returns true.
+func (e *Evaluator) EvaluateTreeFunc(node *models.ConditionNode, value ValueFunc) bool {
 	if node == nil {
 		return true
 	}
 	if node.Condition != nil {
-		return e.Evaluate(*node.Condition, data)
+		return e.EvaluateFunc(*node.Condition, value)
 	}
 	switch strings.ToUpper(node.Operator) {
 	case "AND":
 		for _, child := range node.Children {
-			if !e.EvaluateTree(child, data) {
+			if !e.EvaluateTreeFunc(child, value) {
 				return false
 			}
 		}
 		return true
 	case "OR":
 		for _, child := range node.Children {
-			if e.EvaluateTree(child, data) {
+			if e.EvaluateTreeFunc(child, value) {
 				return true
 			}
 		}
@@ -166,7 +186,7 @@ func (e *Evaluator) EvaluateTree(node *models.ConditionNode, data *RequestData) 
 		if len(node.Children) != 1 {
 			return false
 		}
-		return !e.EvaluateTree(node.Children[0], data)
+		return !e.EvaluateTreeFunc(node.Children[0], value)
 	}
 	return false
 }
