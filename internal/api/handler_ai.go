@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -154,13 +153,6 @@ func (h *Handler) aiUnavailableMessage() string {
 		return "AI generation is not configured — set ai.provider and the selected provider credentials in config.yaml"
 	}
 	return h.aiGenerator.MissingConfigMessage()
-}
-
-func (h *Handler) aiModeConfigurationError() error {
-	if h.aiGenerator == nil {
-		return fmt.Errorf("the selected AI provider must be configured before enabling AI mode")
-	}
-	return fmt.Errorf("%s must be configured before enabling AI mode", h.aiGenerator.ProviderDisplayName())
 }
 
 // operation's path+method. Returns nil (non-fatal) on any error.

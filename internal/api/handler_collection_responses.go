@@ -71,7 +71,7 @@ func (h *Handler) PreviewCollectionResponse(c *gin.Context) {
 		statusCode = 200
 	}
 
-	if errs := h.validateResponseKind(op, statusCode, models.ResponseKindCollection, "", input.CollectionResponse); len(errs) > 0 {
+	if errs := h.admin.ValidateResponseKind(op, statusCode, models.ResponseKindCollection, "", input.CollectionResponse); len(errs) > 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": strings.Join(errs, "; "), "fieldErrors": errs})
 		return
 	}

@@ -22,6 +22,7 @@ go-virtual is an OpenAPI 3 API virtualisation server. It lets developers load Op
 ```
 cmd/server/           — CLI entry point (Cobra). Commands: serve, init, export, reimport, healthcheck
 internal/
+  admin/              — Config writes shared by the admin API and the MCP server (parse, defaults, mode policy, cross-checks); typed errors, no HTTP
   api/                — Admin REST API handlers + Gin router (all routes at /_api/*)
   archive/            — Archive ZIPs (backup/restore) built from the catalog snapshot
   catalog/            — In-memory config store: validation, cascades, revisions, reads; catalogtest/ holds test helpers

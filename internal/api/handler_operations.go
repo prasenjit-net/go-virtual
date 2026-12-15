@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 	"sort"
 
@@ -92,63 +91,6 @@ func (h *Handler) GetSignatureConfig(c *gin.Context) {
 			"hasBody":      op.HasRequestBody,
 		},
 	})
-}
-
-func (h *Handler) validateModePolicy(spec *models.Spec, policy models.ModePolicy) error {
-	policy.Normalize()
-
-	if err := validateConditions(policy.AI.Conditions); err != nil {
-		return fmt.Errorf("invalid ai conditions: %w", err)
-	}
-	if hasSignatureCondition(policy.AI.Conditions) {
-		return fmt.Errorf("invalid ai conditions: signature conditions are only supported on operation responses")
-	}
-	if err := validateConditions(policy.Proxy.Conditions); err != nil {
-		return fmt.Errorf("invalid proxy conditions: %w", err)
-	}
-	if hasSignatureCondition(policy.Proxy.Conditions) {
-		return fmt.Errorf("invalid proxy conditions: signature conditions are only supported on operation responses")
-	}
-	if policy.AI.Enabled && (h.aiGenerator == nil || !h.aiGenerator.IsConfigured()) {
-		return h.aiModeConfigurationError()
-	}
-	if policy.Proxy.Enabled && (spec == nil || spec.BackendURI == "") {
-		return fmt.Errorf("backendUri must be set before enabling proxy mode")
-	}
-	return nil
-}
-
-func hasSignatureCondition(conditions []models.Condition) bool {
-	for _, cond := range conditions {
-		if cond.Source == models.SourceSignature {
-			return true
-		}
-	}
-	return false
-}
-
-func validateConditions(conditions []models.Condition) error {
-	validSources := make(map[string]struct{}, len(models.ValidSources()))
-	for _, source := range models.ValidSources() {
-		validSources[source] = struct{}{}
-	}
-	validOperators := make(map[string]struct{}, len(models.ValidOperators()))
-	for _, operator := range models.ValidOperators() {
-		validOperators[operator] = struct{}{}
-	}
-
-	for i, cond := range conditions {
-		if _, ok := validSources[cond.Source]; !ok {
-			return fmt.Errorf("condition %d has invalid source %q", i, cond.Source)
-		}
-		if _, ok := validOperators[cond.Operator]; !ok {
-			return fmt.Errorf("condition %d has invalid operator %q", i, cond.Operator)
-		}
-		if cond.Source != models.SourceSignature && cond.Key == "" {
-			return fmt.Errorf("condition %d key is required", i)
-		}
-	}
-	return nil
 }
 
 // UpdateSignatureConfig updates the signature configuration for an operation
