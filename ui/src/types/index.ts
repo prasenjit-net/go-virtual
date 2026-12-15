@@ -932,8 +932,13 @@ export interface StoreRule {
 export interface MachineTransition {
     id: string
     description?: string
-    /** The event name, or "*" for every event. */
+    /** The event name, or "*" for every event; empty for a timed transition. */
     event: string
+    /**
+     * Makes the transition timed: taken on its own once the instance has been
+     * in a source state this long (a duration such as "30s", "5m" or "1h30m").
+     */
+    after?: string
     /** Source states, or ["*"] for every state that is not final. */
     from: string[]
     to: string
@@ -1017,6 +1022,8 @@ export interface StateInstance {
     createdAt: string
     updatedAt: string
     expiresAt?: string
+    /** When the instance entered its state: timed transitions count from here. */
+    stateSince?: string
 }
 
 export interface StateInstancePage {
@@ -1061,18 +1068,33 @@ export interface StateEventInput {
     idempotencyKey?: string
 }
 
+/** One step to simulate: an event, or time passing (a duration such as "30s"). */
+export type SimulateInput = StateEventInput | { wait: string }
+
 export interface SimulateRequest {
     machine?: StateMachine
     machineId?: string
     start?: { state: string; attributes?: Record<string, unknown>; eventCount?: number }
     key?: string
-    events: StateEventInput[]
+    events: SimulateInput[]
+}
+
+/** A timed transition taken in a step. */
+export interface TimedStep {
+    transition: string
+    from: string
+    to: string
+    at: string
 }
 
 export interface SimulateStep {
     event: string
+    /** Set for a wait. */
+    wait?: string
     result: StateResult
     instance: StateInstance | null
+    /** Timed transitions taken in the step. */
+    timed?: TimedStep[]
 }
 
 export interface SimulateResponse {

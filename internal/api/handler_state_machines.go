@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -186,6 +187,9 @@ func (h *Handler) LintStateMachine(c *gin.Context) {
 // maxSimulatedEvents bounds one simulation.
 const maxSimulatedEvents = 200
 
+// maxSimulatedWait bounds one wait in a simulation.
+const maxSimulatedWait = 10 * 366 * 24 * time.Hour
+
 type simulateInput struct {
 	// MachineID simulates a stored machine; Machine a draft. One is needed.
 	MachineID string               `json:"machineId"`
@@ -196,11 +200,15 @@ type simulateInput struct {
 		Attributes map[string]any `json:"attributes"`
 		EventCount int64          `json:"eventCount"`
 	} `json:"start"`
-	Key    string `json:"key"`
+	Key string `json:"key"`
+	// Events are sent in order. An entry with wait (a duration such as
+	// "30s") lets that much time pass instead, taking the timed transitions
+	// that fall due.
 	Events []struct {
 		Event          string         `json:"event"`
 		Attributes     map[string]any `json:"attributes"`
 		IdempotencyKey string         `json:"idempotencyKey"`
+		Wait           string         `json:"wait"`
 	} `json:"events"`
 }
 
@@ -265,19 +273,34 @@ func (h *Handler) SimulateStateMachine(c *gin.Context) {
 			Version: 1, EventCount: in.Start.EventCount, CreatedAt: now, UpdatedAt: now,
 		}
 	}
-	events := make([]statemachine.Event, len(in.Events))
+	inputs := make([]statemachine.SimInput, len(in.Events))
 	for i, e := range in.Events {
-		events[i] = statemachine.Event{Name: e.Event, Attributes: e.Attributes, IdempotencyKey: e.IdempotencyKey}
+		if e.Wait != "" {
+			d, err := time.ParseDuration(e.Wait)
+			if err != nil || d <= 0 || d > maxSimulatedWait {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("events[%d].wait %q must be a duration such as 30s or 5m, up to %v", i, e.Wait, maxSimulatedWait)})
+				return
+			}
+			inputs[i] = statemachine.SimInput{Wait: d}
+			continue
+		}
+		inputs[i] = statemachine.SimInput{Event: statemachine.Event{Name: e.Event, Attributes: e.Attributes, IdempotencyKey: e.IdempotencyKey}}
 	}
 
 	type step struct {
-		Event    string         `json:"event"`
-		Result   map[string]any `json:"result"`
-		Instance *instanceView  `json:"instance"`
+		Event    string                   `json:"event"`
+		Wait     string                   `json:"wait,omitempty"`
+		Result   map[string]any           `json:"result"`
+		Instance *instanceView            `json:"instance"`
+		Timed    []statemachine.TimedStep `json:"timed,omitempty"`
 	}
 	steps := []step{}
-	for _, s := range statemachine.Simulate(m, start, key, events, now) {
-		steps = append(steps, step{Event: s.Event.Name, Result: resultBody(s.Result), Instance: newInstanceView(m, s.Instance)})
+	for _, s := range statemachine.SimulateSteps(m, start, key, inputs, now) {
+		st := step{Event: s.Event.Name, Result: resultBody(s.Result), Instance: newInstanceView(m, s.Instance), Timed: s.Timed}
+		if s.Wait > 0 {
+			st.Wait = s.Wait.String()
+		}
+		steps = append(steps, st)
 	}
 	c.JSON(http.StatusOK, gin.H{"steps": steps, "problems": statemachine.Lint(m)})
 }
@@ -309,6 +332,8 @@ type instanceView struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
 	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	// StateSince is when the instance entered its state.
+	StateSince time.Time `json:"stateSince"`
 }
 
 func newInstanceView(m *models.StateMachine, inst *models.StateInstance) *instanceView {
@@ -325,6 +350,7 @@ func newInstanceView(m *models.StateMachine, inst *models.StateInstance) *instan
 		Version:    inst.Version, EventCount: inst.EventCount, History: history,
 		UnknownState: m.State(inst.State) == nil,
 		CreatedAt:    inst.CreatedAt, UpdatedAt: inst.UpdatedAt, ExpiresAt: inst.ExpiresAt,
+		StateSince: inst.EnteredAt(),
 	}
 }
 

@@ -37,6 +37,22 @@ type StateInstance struct {
 	UpdatedAt   time.Time           `json:"updatedAt"`
 	// ExpiresAt is set on session-scoped instances only.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// StateSince is when the instance entered its state, for timed
+	// transitions. Instances stored before it existed have none: see
+	// EnteredAt.
+	StateSince *time.Time `json:"stateSince,omitempty"`
+}
+
+// EnteredAt is when the instance entered its current state: StateSince,
+// else the last history entry into the state, else when it was created.
+func (i *StateInstance) EnteredAt() time.Time {
+	if i.StateSince != nil {
+		return *i.StateSince
+	}
+	if n := len(i.History); n > 0 && i.History[n-1].To == i.State {
+		return i.History[n-1].At
+	}
+	return i.CreatedAt
 }
 
 // A StateHistoryEntry records one applied event.
@@ -78,6 +94,10 @@ func (i *StateInstance) Clone() *StateInstance {
 	if i.ExpiresAt != nil {
 		t := *i.ExpiresAt
 		c.ExpiresAt = &t
+	}
+	if i.StateSince != nil {
+		t := *i.StateSince
+		c.StateSince = &t
 	}
 	return &c
 }

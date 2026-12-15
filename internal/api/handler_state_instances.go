@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/prasenjit/go-virtual/internal/models"
@@ -91,8 +92,12 @@ func (h *Handler) ListStateInstances(c *gin.Context) {
 		writeStoreError(c, err)
 		return
 	}
+	// The list shows instances as they are now, with timed transitions that
+	// fell due taken, but stores nothing: reading one instance stores it.
+	now := time.Now()
 	views := make([]*instanceView, 0, len(list))
 	for _, inst := range list {
+		inst, _ = statemachine.Advance(m, inst, now)
 		views = append(views, newInstanceView(m, inst))
 	}
 	c.JSON(http.StatusOK, gin.H{"instances": views, "nextCursor": next})
@@ -130,7 +135,9 @@ func (h *Handler) GetStateInstance(c *gin.Context) {
 	if !ok {
 		return
 	}
-	inst, found, err := h.stateService.Backend().Get(m.ID, scope, c.Param("key"))
+	// Timed transitions that fell due are taken and stored, so the version
+	// sent back is one a PUT can match.
+	inst, found, err := h.stateService.Current(m, scope, c.Param("key"))
 	if err != nil {
 		writeStoreError(c, err)
 		return

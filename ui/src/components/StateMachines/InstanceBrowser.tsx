@@ -96,6 +96,7 @@ function InstanceDetail({ m, key_, session, onClose }: {
                             </table>
                         )}
                         <p className="mt-2 text-gray-500">version {inst.version} · {inst.eventCount} event{inst.eventCount === 1 ? '' : 's'}</p>
+                        {inst.stateSince && <p className="text-gray-500">in <span className="font-mono">{inst.state}</span> since {new Date(inst.stateSince).toLocaleString()}</p>}
                         <p className="text-gray-500">updated {new Date(inst.updatedAt).toLocaleString()}</p>
                         {inst.expiresAt && <p className="text-gray-500">expires {new Date(inst.expiresAt).toLocaleString()}</p>}
                     </div>
@@ -105,7 +106,7 @@ function InstanceDetail({ m, key_, session, onClose }: {
                             <ol className="space-y-0.5 font-mono max-h-48 overflow-y-auto">
                                 {inst.history.map((h, i) => (
                                     <li key={i} className="text-gray-700 dark:text-slate-300">
-                                        <span className="text-gray-400">{new Date(h.at).toLocaleTimeString()}</span> {h.from || '∅'} → {h.to} <span className="text-gray-500">({h.event})</span>
+                                        <span className="text-gray-400">{new Date(h.at).toLocaleTimeString()}</span> {h.from || '∅'} → {h.to} <span className="text-gray-500">({h.event || 'timer'})</span>
                                     </li>
                                 ))}
                             </ol>

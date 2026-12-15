@@ -2,7 +2,7 @@
  * The form and table view of a machine: settings, states, attributes and
  * transitions. Every change goes through a command on the designer store.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import {
     ArrowDown, ArrowUp, ChevronDown, ChevronRight, Flag, Plus, Trash2, X,
 } from 'lucide-react'
@@ -444,6 +444,43 @@ export function StoreRules({ d, t, readOnly }: { d: StateMachine; t: MachineTran
     )
 }
 
+/**
+ * What takes a transition: an event name, or a delay for a timed transition.
+ * The select switches between the two.
+ */
+export function TriggerInput({ t, readOnly, list, className, inputRef }: {
+    t: MachineTransition
+    readOnly: boolean
+    list: string
+    className?: string
+    inputRef?: Ref<HTMLInputElement>
+}) {
+    const apply = useDesigner((s) => s.apply)
+    const seal = useDesigner((s) => s.seal)
+    const timed = !!t.after
+    return (
+        <span className="inline-flex items-center gap-1">
+            <select value={timed ? 'after' : 'on'} disabled={readOnly} aria-label="Taken by"
+                title="Taken by an event, or on its own after a delay"
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => apply((x) => cmd.setTimed(x, t.id, e.target.value === 'after'))}
+                className={clsx(inputCls, 'px-1 text-xs')}>
+                <option value="on">on</option>
+                <option value="after">after</option>
+            </select>
+            {timed ? (
+                <input ref={inputRef} value={t.after ?? ''} disabled={readOnly} onBlur={seal} aria-label="Delay"
+                    onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { after: e.target.value }), `t:${t.id}:after`)}
+                    className={clsx(inputCls, 'font-mono', className)} placeholder="30s" title="A duration such as 30s, 5m or 1h30m" />
+            ) : (
+                <input ref={inputRef} value={t.event} disabled={readOnly} list={list} onBlur={seal} aria-label="Event"
+                    onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { event: e.target.value }), `t:${t.id}:event`)}
+                    className={clsx(inputCls, 'font-mono', className)} placeholder="event" />
+            )}
+        </span>
+    )
+}
+
 function TransitionRow({ d, t, index, readOnly, problems, events }: {
     d: StateMachine; t: MachineTransition; index: number; readOnly: boolean; problems: Problems; events: string[]
 }) {
@@ -465,9 +502,7 @@ function TransitionRow({ d, t, index, readOnly, problems, events }: {
                 </button>
                 <div className="w-40"><FromPicker d={d} t={t} readOnly={readOnly} /></div>
                 <span className="text-gray-400">—</span>
-                <input value={t.event} disabled={readOnly} list="sm-events" onBlur={seal}
-                    onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { event: e.target.value }), `t:${t.id}:event`)}
-                    className={clsx(inputCls, 'w-36 font-mono')} placeholder="event" />
+                <TriggerInput t={t} readOnly={readOnly} list="sm-events" className="w-24" />
                 <span className="text-gray-400">→</span>
                 <select value={t.to} disabled={readOnly} className={clsx(inputCls, 'w-36 font-mono')}
                     onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { to: e.target.value }))}>

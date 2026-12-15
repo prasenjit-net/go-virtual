@@ -94,9 +94,23 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 			cur = nil
 		}
 		now := s.now()
-		next, res := Apply(m, cur, key, ev, now)
+		// Timed transitions that fell due come first; the event applies to
+		// where they lead.
+		advanced, timed := Advance(m, cur, now)
+		next, res := Apply(m, advanced, key, ev, now)
 		if next == nil {
-			return res, cur, nil
+			if len(timed) == 0 {
+				return res, cur, nil
+			}
+			// The event is rejected, but the timers moved the instance: keep that.
+			next = s.refresh(advanced, scope, now)
+			if err := s.backend.CompareAndSwap(next, cur.Version); err != nil {
+				if errors.Is(err, store.ErrVersionConflict) {
+					continue
+				}
+				return storageError(key, ev), nil, err
+			}
+			return res, next, nil
 		}
 		if cur == nil {
 			// The event creates an instance: the scope must have room.
@@ -109,12 +123,7 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 					State: m.InitialState, Key: key, Event: ev.Name}, nil, nil
 			}
 		}
-		next.Scope = scope
-		next.ExpiresAt = nil
-		if isSessionScope(scope) {
-			exp := now.Add(s.ttl)
-			next.ExpiresAt = &exp
-		}
+		next = s.refresh(next, scope, now)
 		var expected int64
 		if cur != nil {
 			expected = cur.Version
@@ -128,6 +137,18 @@ func (s *Service) Send(m *models.StateMachine, scope, key string, ev Event) (Res
 		}
 	}
 	return Result{Status: StatusError, Reason: ReasonConflict, Key: key, Event: ev.Name}, nil, nil
+}
+
+// refresh sets an instance's scope and, in a session scope, its expiry, before
+// it is stored.
+func (s *Service) refresh(inst *models.StateInstance, scope string, now time.Time) *models.StateInstance {
+	inst.Scope = scope
+	inst.ExpiresAt = nil
+	if isSessionScope(scope) {
+		exp := now.Add(s.ttl)
+		inst.ExpiresAt = &exp
+	}
+	return inst
 }
 
 // full reports whether scope already holds the most instances of m allowed.
@@ -159,6 +180,15 @@ func (s *Service) Query(m *models.StateMachine, scope, key string) (Result, *mod
 	if !ok {
 		return Query(m, nil, key), nil, nil
 	}
+	// Timed transitions that fell due are taken now and stored. If another
+	// writer got there first, the reader still sees the advanced instance.
+	if advanced, timed := Advance(m, inst, s.now()); len(timed) > 0 {
+		next := s.refresh(advanced, scope, s.now())
+		if err := s.backend.CompareAndSwap(next, inst.Version); err != nil && !errors.Is(err, store.ErrVersionConflict) {
+			return Result{Status: StatusError, Reason: ReasonStorage, Key: key}, nil, err
+		}
+		return Query(m, next, key), next, nil
+	}
 	if isSessionScope(scope) {
 		// Touch only once half the lifetime is gone, to spare the store a
 		// write on every read.
@@ -171,6 +201,32 @@ func (s *Service) Query(m *models.StateMachine, scope, key string) (Result, *mod
 		}
 	}
 	return Query(m, inst, key), inst, nil
+}
+
+// Current reads an instance as it is now: timed transitions that fell due
+// are taken and stored, so its version is the stored one. Unlike Query, it
+// does not keep a session instance alive.
+func (s *Service) Current(m *models.StateMachine, scope, key string) (*models.StateInstance, bool, error) {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		inst, ok, err := s.backend.Get(m.ID, scope, key)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		now := s.now()
+		advanced, timed := Advance(m, inst, now)
+		if len(timed) == 0 {
+			return inst, true, nil
+		}
+		advanced.Scope = scope
+		err = s.backend.CompareAndSwap(advanced, inst.Version)
+		if err == nil {
+			return advanced, true, nil
+		}
+		if !errors.Is(err, store.ErrVersionConflict) {
+			return nil, false, err
+		}
+	}
+	return nil, false, store.ErrVersionConflict
 }
 
 func storageError(key string, ev Event) Result {
@@ -281,10 +337,15 @@ func (s *Service) Set(m *models.StateMachine, scope, key, state string, attrs ma
 		} else if next.Attributes == nil {
 			next.Attributes = map[string]any{}
 		}
-		if next.State != state {
-			next.History = appendBounded(next.History, models.StateHistoryEntry{
-				At: now, Event: "(set)", From: next.State, To: state,
-			}, MaxHistory)
+		if next.State != state || cur == nil {
+			if next.State != state {
+				next.History = appendBounded(next.History, models.StateHistoryEntry{
+					At: now, Event: "(set)", From: next.State, To: state,
+				}, MaxHistory)
+			}
+			// Entering a state starts its timed transitions' clock.
+			entered := now
+			next.StateSince = &entered
 		}
 		next.State = state
 		next.Version = version + 1

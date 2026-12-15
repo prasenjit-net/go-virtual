@@ -37,6 +37,7 @@ function TransitionEdge({ id, source, target, data, selected, markerEnd, style }
                         className={clsx(
                             'nodrag nopan absolute px-1.5 py-0.5 rounded text-[11px] font-mono whitespace-nowrap pointer-events-auto cursor-pointer',
                             'bg-white/90 dark:bg-slate-900/90 border',
+                            data.timed && 'italic',
                             selected || data.highlighted
                                 ? 'border-indigo-500 text-indigo-700 dark:text-indigo-300'
                                 : data.lint === 'error'

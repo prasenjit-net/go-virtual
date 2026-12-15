@@ -67,7 +67,7 @@ test('build a machine on the canvas, save it and simulate it', async ({ page, re
 
     // A transition: drag from created's right handle onto state1.
     await drag(page, await centre(node(page, 'created').locator('.react-flow__handle-right')), await centre(node(page, 'state1')))
-    const eventInput = page.locator('#sm-inspector-events').locator('xpath=preceding-sibling::input')
+    const eventInput = page.getByLabel('Event', { exact: true })
     await expect(eventInput).toBeFocused()
     await eventInput.fill('pay')
     await eventInput.blur()
@@ -168,4 +168,48 @@ test('export a machine and import it into another', async ({ page, request }, in
     await page.getByLabel('Import a definition').setInputFiles(bad)
     await expect(page.getByText(/states must be a list/)).toBeVisible()
     await expect(page.getByText('unsaved changes')).toBeHidden()
+})
+
+test('make a transition timed and simulate a wait', async ({ page, request }) => {
+    const specId = await createSpec(request, 'e2e-timed')
+    const r = await request.post(`/_api/specs/${specId}/state-machines`, {
+        data: {
+            name: 'job', enabled: true, visibility: 'global', onMissingInstance: 'create', initialState: 'queued',
+            states: [
+                { name: 'queued', layout: { x: 0, y: 0 } },
+                { name: 'running', layout: { x: 260, y: 0 } },
+                { name: 'done', final: true, layout: { x: 520, y: 0 } },
+            ],
+            attributes: [],
+            transitions: [
+                { id: 'go', event: 'go', from: ['queued'], to: 'running' },
+                { id: 'finish', event: 'finish', from: ['running'], to: 'done' },
+            ],
+        },
+    })
+    expect(r.ok(), await r.text()).toBeTruthy()
+    const machine = await r.json()
+    await page.goto(`/_ui/specs/${specId}/state-machines/${machine.id}`)
+
+    // Select the finish arrow and make it timed.
+    await page.locator('[data-edge-id="finish@running"]').click()
+    await page.getByLabel('Taken by').selectOption('after')
+    await page.getByLabel('Delay').fill('45s')
+    await page.getByLabel('Delay').blur()
+    await expect(page.locator('[data-edge-id="finish@running"]')).toHaveText('after 45s')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('unsaved changes')).toBeHidden()
+    const saved = await (await request.get(`/_api/state-machines/${machine.id}`)).json()
+    expect(saved.transitions[1]).toMatchObject({ id: 'finish', event: '', after: '45s' })
+
+    // Simulate: go, then wait for the timer.
+    const sim = simulator(page)
+    await sim.getByRole('button', { name: /Simulate/ }).click()
+    await sim.getByRole('button', { name: 'go', exact: true }).click()
+    await expect(sim.locator('ol li').nth(1)).toContainText('queued → running')
+    await sim.getByRole('button', { name: 'wait 45s' }).click()
+    await expect(sim.locator('ol li').nth(2)).toContainText('wait 45s')
+    await expect(sim.locator('ol li').nth(2)).toContainText('running → done')
+    await expect(node(page, 'done').locator('.border-emerald-500')).toBeVisible()
+    await expect(page.locator('.react-flow__edge.animated[data-id="finish@running"]')).toHaveCount(1)
 })

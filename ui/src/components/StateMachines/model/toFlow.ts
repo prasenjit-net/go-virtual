@@ -9,7 +9,7 @@
  */
 import type { Edge, Node } from '@xyflow/react'
 import type { LintProblem, NodeLayout } from '../../../types'
-import { ANY, guardSummary, type Draft } from './commands'
+import { ANY, guardSummary, transitionTrigger, type Draft } from './commands'
 import { parallelOffset } from './geometry'
 
 export const START_ID = '__start'
@@ -67,6 +67,8 @@ export type TransitionEdgeData = {
     lint: Lint
     /** Another edge of the same transition is selected. */
     highlighted: boolean
+    /** Taken after a delay rather than by an event: drawn dashed. */
+    timed?: boolean
 }
 
 export type StateFlowNode = Node<StateNodeData, 'state'>
@@ -177,6 +179,8 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
     // Order labels: transitions from one source on one event are tried in order.
     const sameEvent = new Map<string, string[]>()
     for (const t of d.transitions) {
+        // Timed transitions are taken by delay, not in order.
+        if (t.after) continue
         for (const f of t.from) {
             const k = `${f}|${t.event}`
             sameEvent.set(k, [...(sameEvent.get(k) ?? []), t.id])
@@ -194,9 +198,9 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
             const source = f === ANY ? ANY_ID : stateNodeId(f)
             const target = stateNodeId(t.to)
             if ((f !== ANY && !known.has(f)) || !known.has(t.to)) continue
-            const siblings = sameEvent.get(`${f}|${t.event}`) ?? []
+            const siblings = t.after ? [] : sameEvent.get(`${f}|${t.event}`) ?? []
             const order = siblings.length > 1 ? `${siblings.indexOf(t.id) + 1}. ` : ''
-            const event = t.event === ANY ? 'any event' : t.event
+            const event = transitionTrigger(t)
             const self = source === target
             const loopIndex = self ? loops.get(source) ?? 0 : 0
             if (self) loops.set(source, loopIndex + 1)
@@ -208,7 +212,7 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
                 data: {
                     kind: 'transition', transitionId: t.id, from: f,
                     label: `${order}${event}${guard ? ` [${guard.length > 40 ? `${guard.slice(0, 39)}…` : guard}]` : ''}`,
-                    guard, offset: 0, loopIndex, self, lint, highlighted,
+                    guard, offset: 0, loopIndex, self, lint, highlighted, timed: !!t.after,
                 },
             }
             const [a, b] = [source, target].sort()
