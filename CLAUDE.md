@@ -120,6 +120,8 @@ make dev-all         # both above in parallel (requires 'concurrently')
 make test            # go test -tags unit ./...   (no MongoDB needed)
 make test-coverage   # same, produces coverage.html
 make test-coverage-integration  # includes Mongo integration tests (needs $MONGO_URI)
+make test-ui         # UI unit tests (Vitest: ui/src/**/*.test.ts)
+make test-e2e        # build the UI, then Playwright smoke tests (ui/e2e/*.e2e.ts) against a memory-storage server
 
 make compose-up-build  # docker-compose build + run (file storage, :8080)
 make compose-down
