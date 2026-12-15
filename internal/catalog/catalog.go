@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -337,10 +338,18 @@ func (c *Catalog) notify(cs ChangeSet) {
 	if len(cs.Refs) == 0 {
 		return
 	}
+	// Listeners run in the order they were registered, so one registered
+	// early (the proxy engine rebuilding its routes) has finished before a
+	// later one (a caller waiting for the change) sees it.
 	c.listenMu.Lock()
-	fns := make([]func(ChangeSet), 0, len(c.listeners))
-	for _, fn := range c.listeners {
-		fns = append(fns, fn)
+	ids := make([]int, 0, len(c.listeners))
+	for id := range c.listeners {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	fns := make([]func(ChangeSet), 0, len(ids))
+	for _, id := range ids {
+		fns = append(fns, c.listeners[id])
 	}
 	c.listenMu.Unlock()
 	for _, fn := range fns {
