@@ -162,12 +162,13 @@
       <div class="table-wrap"><table>
         <thead><tr><th>Attached to</th><th>Runs</th><th>Use it for</th></tr></thead>
         <tbody>
-          <tr><td>Spec</td><td>For every request to the spec (⑥.7), before the operation's bindings</td><td>Service-wide state: a global <code>service</code> machine (<code>up</code>/<code>down</code>) queried by every operation, or counting requests</td></tr>
-          <tr><td>Operation</td><td>Before response matching (⑥.7)</td><td>Its result decides the response, e.g. 409 when the event was rejected</td></tr>
-          <tr><td>Response config</td><td>Only when that response is chosen (⑦.7)</td><td>"Only a 201 creates the order; a 400 changes nothing"</td></tr>
+          <tr><td>Spec</td><td>In the spec pipeline, on every request to the spec, before the proxy check and the operation's pipeline</td><td>Service-wide state: a global <code>service</code> machine (<code>up</code>/<code>down</code>) queried by every operation, or counting requests</td></tr>
+          <tr><td>Operation</td><td>In the operation's pipeline, before response matching</td><td>Its result decides the response, e.g. 409 when the event was rejected</td></tr>
+          <tr><td>Response config</td><td>In that response's pipeline, only when it is chosen</td><td>"Only a 201 creates the order; a 400 changes nothing"</td></tr>
         </tbody>
       </table></div>
-      <p>Bindings run in <code>order</code>, each loading the instance fresh, so two bindings on one instance see each other's changes. A binding never fails the request: every outcome is in its result. Output keys must be unique among bindings that run in the same request.</p>
+      <p>A binding is a <strong>step of its scope's processing pipeline</strong>, with the scripts, validation rules and collection mappings there: all of them run together by <code>order</code> (ties: scripts, validations, collections, then state machines). A binding sees the results of the steps before it, in its <code>when</code> condition and its values, and the steps after it see its result (condition source <code>state</code>). A validation rule that fails skips the rest of its scope's pipeline, bindings included, so "send <code>pay</code> only when the payment is valid" is a validation step followed by a binding. Spec-scope bindings run before the proxy check, so they also run on requests that are then proxied.</p>
+      <p>Each binding loads the instance fresh, so two bindings on one instance see each other's changes. A binding never fails the request: every outcome is in its result. Output keys must be unique among bindings that run in the same request.</p>
       <p>Where a binding is not enough, a <a href="scripting.html#state-machine-module">script</a> can send events and read instances with <code>state_machine.send</code> and <code>state_machine.get</code>, on the same instances and with the same results.</p>
     </div>
 

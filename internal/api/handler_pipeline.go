@@ -9,8 +9,9 @@ import (
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
-// A pipeline is the scripts, validation rules and collection mappings of one
-// scope, run in Order. Response scopes have no validation rules.
+// A pipeline is the scripts, validation rules, collection mappings and state
+// machine bindings of one scope, run in Order. Response scopes have no
+// validation rules.
 
 func specPipeline(c *gin.Context) scopeTarget      { return specTarget(c.Param("id")) }
 func operationPipeline(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
@@ -48,9 +49,9 @@ func (h *Handler) listPipeline(c *gin.Context, t scopeTarget) {
 	c.JSON(http.StatusOK, gin.H{"steps": buildPipelineSteps(view, t)})
 }
 
-// buildPipelineSteps merges the scope's bindings, rules and mappings in the
-// order the proxy runs them: by Order, then scripts, validations,
-// collections, then by ID.
+// buildPipelineSteps merges the scope's bindings, rules, mappings and state
+// machine bindings in the order the proxy runs them: by Order, then
+// models.PipelineStepRank, then by ID.
 func buildPipelineSteps(r catalog.Reader, t scopeTarget) []models.PipelineStep {
 	steps := []models.PipelineStep{}
 	for _, b := range r.Bindings(t.scope) {
@@ -64,11 +65,14 @@ func buildPipelineSteps(r catalog.Reader, t scopeTarget) []models.PipelineStep {
 	for _, m := range r.Mappings(t.scope) {
 		steps = append(steps, models.PipelineStep{Type: models.PipelineStepCollection, Order: m.Order, Collection: m})
 	}
+	for _, b := range r.StateMachineBindings(t.scope) {
+		steps = append(steps, models.PipelineStep{Type: models.PipelineStepState, Order: b.Order, State: b})
+	}
 	sort.SliceStable(steps, func(i, j int) bool {
 		if steps[i].Order != steps[j].Order {
 			return steps[i].Order < steps[j].Order
 		}
-		if ri, rj := pipelineTypeRank(steps[i].Type), pipelineTypeRank(steps[j].Type); ri != rj {
+		if ri, rj := models.PipelineStepRank(steps[i].Type), models.PipelineStepRank(steps[j].Type); ri != rj {
 			return ri < rj
 		}
 		return stepID(steps[i]) < stepID(steps[j])
@@ -84,19 +88,10 @@ func stepID(s models.PipelineStep) string {
 		return s.Validation.ID
 	case s.Collection != nil:
 		return s.Collection.ID
+	case s.State != nil:
+		return s.State.ID
 	}
 	return ""
-}
-
-func pipelineTypeRank(t models.PipelineStepType) int {
-	switch t {
-	case models.PipelineStepScript:
-		return 0
-	case models.PipelineStepValidation:
-		return 1
-	default:
-		return 2
-	}
 }
 
 // reorderPipeline reads a []PipelineReorderItem from the request body and
@@ -141,6 +136,15 @@ func (h *Handler) reorderPipeline(c *gin.Context, t scopeTarget) {
 				}
 				m.Order = order
 				if err := tx.Put(m); err != nil {
+					return err
+				}
+			case models.PipelineStepState:
+				b, ok := tx.StateMachineBinding(item.ID)
+				if !ok || b.Scope() != t.scope {
+					return notFoundErr("state machine binding not found: " + item.ID)
+				}
+				b.Order = order
+				if err := tx.Put(b); err != nil {
 					return err
 				}
 			default:

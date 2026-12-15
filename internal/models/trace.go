@@ -115,6 +115,8 @@ type PipelineTraceItem struct {
 	Script     *ScriptTrace     `json:"script,omitempty"`
 	Validation *ValidationTrace `json:"validation,omitempty"`
 	Collection *CollectionTrace `json:"collection,omitempty"`
+	// State is a state machine binding's trace; Trace.StateMachines has it too.
+	State *StateMachineTrace `json:"state,omitempty"`
 	// Aborted is true when this validation step caused the remaining scope steps to be skipped.
 	Aborted bool `json:"aborted,omitempty"`
 }

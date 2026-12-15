@@ -390,7 +390,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// ④ + ⑥ + ⑥.5 — Spec and operation scope pipelines (scripts, validations, collections in user-defined order)
+	// ④ + ⑥ — Spec and operation scope pipelines (scripts, validations, collections, state machines in user-defined order)
 	scriptInput := scripting.BuildInput(pathParams, r, requestBody)
 	scriptInput.Machines = e.scriptMachines(view, matchedRoute.spec.ID, sess)
 
@@ -409,7 +409,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ScriptOutput:     scriptOutput,
 		ValidationOutput: validationOutput,
 		CollectionOutput: earlyCollectionOutput,
+		StateOutput:      smRun.output,
 	}
+	// State machine bindings run as pipeline steps; their results feed later
+	// steps, response matching (source "state") and templates (.State).
+	machines := &machineContext{specID: matchedRoute.spec.ID, run: smRun,
+		vals: &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody}}
 
 	var scriptTraces []models.ScriptTrace
 	var validationTraces []models.ValidationTrace
@@ -431,13 +436,13 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Spec-scope pipeline: scripts, validations, collections interleaved by Order.
+	// Spec-scope pipeline: scripts, validations, collections, state machines interleaved by Order.
 	var pipelineTrace []models.PipelineTraceItem
 	{
 		scope := models.SpecScope(matchedRoute.spec.ID)
 		sTraces, vTraces, cTraces, pItems, _ := e.runScopePipeline(
 			r.Context(), view, "spec", view.Bindings(scope), view.Validations(scope), view.Mappings(scope),
-			scriptInput, collReqCtxEarly, collSessEarly, reqData,
+			view.StateMachineBindings(scope), scriptInput, collReqCtxEarly, collSessEarly, reqData, machines,
 		)
 		scriptTraces = append(scriptTraces, sTraces...)
 		validationTraces = append(validationTraces, vTraces...)
@@ -569,12 +574,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Operation-scope pipeline: scripts, validations, collections interleaved by Order.
+	// Operation-scope pipeline: scripts, validations, collections, state machines interleaved by Order.
 	{
 		scope := models.OperationScope(matchedRoute.operation.ID)
 		sTraces, vTraces, cTraces, pItems, _ := e.runScopePipeline(
 			r.Context(), view, "operation", view.Bindings(scope), view.Validations(scope), view.Mappings(scope),
-			scriptInput, collReqCtxEarly, collSessEarly, reqData,
+			view.StateMachineBindings(scope), scriptInput, collReqCtxEarly, collSessEarly, reqData, machines,
 		)
 		scriptTraces = append(scriptTraces, sTraces...)
 		validationTraces = append(validationTraces, vTraces...)
@@ -598,16 +603,6 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"event", "op_pipeline_executed",
 		"step_count", len(scriptTraces)+len(validationTraces)+len(earlyCollectionTraces),
 	)
-
-	// ⑥.7 State machine bindings: spec, then operation. Their results feed
-	// response matching (source "state") and templates (.State).
-	{
-		vals := &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody, reqData: reqData}
-		e.runMachineBindings(view, matchedRoute.spec.ID, "spec",
-			view.StateMachineBindings(models.SpecScope(matchedRoute.spec.ID)), vals, sess, smRun)
-		e.runMachineBindings(view, matchedRoute.spec.ID, "operation",
-			view.StateMachineBindings(models.OperationScope(matchedRoute.operation.ID)), vals, sess, smRun)
-	}
 
 	// ⑦ Configured response matching — non-recorded configs only; uses ScriptOutput + ValidationOutput + CollectionOutput.
 	// Collection Responses run their primary query inline here: a non-empty
@@ -982,8 +977,8 @@ func (e *Engine) serveMatchedConfig(
 		sessionIsNew = *sessionIsNewPtr
 	}
 
-	// Response-scope pipeline: scripts and collections interleaved by Order
-	// (no validation rules at response scope).
+	// Response-scope pipeline: scripts, collections and state machines
+	// interleaved by Order (no validation rules at response scope).
 	collectionOutput := make(map[string]any)
 	for k, v := range earlyCollectionOutput {
 		collectionOutput[k] = v
@@ -1019,16 +1014,18 @@ func (e *Engine) serveMatchedConfig(
 			CollectionOutput: collectionOutput,
 		}
 
+		// State machine bindings here run only for the chosen response.
+		var machines *machineContext
+		if run := machineRunFrom(r.Context()); run != nil {
+			respReqData.StateOutput = run.output
+			machines = &machineContext{specID: matchedRoute.spec.ID, run: run,
+				vals: &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody}}
+		}
 		scope := models.ResponseScope(matchedConfig.ID)
 		respScriptTraces, _, respCollTraces, respPipelineItems, _ := e.runScopePipeline(
 			r.Context(), view, "response", view.Bindings(scope), nil, view.Mappings(scope),
-			scriptInput, respCollReq, sessForResp, respReqData,
+			view.StateMachineBindings(scope), scriptInput, respCollReq, sessForResp, respReqData, machines,
 		)
-		// ⑦.7 Response state machine bindings: only for the chosen response.
-		if run := machineRunFrom(r.Context()); run != nil {
-			vals := &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody, reqData: respReqData}
-			e.runMachineBindings(view, matchedRoute.spec.ID, "response", view.StateMachineBindings(scope), vals, sessForResp, run)
-		}
 		scriptTraces = append(scriptTraces, respScriptTraces...)
 		collectionTraces = append(collectionTraces, respCollTraces...)
 		pipelineTrace = append(pipelineTrace, respPipelineItems...)
@@ -1836,24 +1833,25 @@ type pipelineItem struct {
 	binding  *models.ScriptBinding
 	rule     *models.ValidationRule
 	mapping  *models.CollectionMapping
+	machine  *models.StateMachineBinding
 }
 
-func stepTypeOrder(t models.PipelineStepType) int {
-	switch t {
-	case models.PipelineStepScript:
-		return 0
-	case models.PipelineStepValidation:
-		return 1
-	default:
-		return 2
-	}
+// machineContext is what a pipeline's state machine steps need: the spec
+// whose machines they drive, the request values their rules read, and the
+// request's results so far.
+type machineContext struct {
+	specID string
+	vals   *requestValues
+	run    *machineRun
 }
 
-// runScopePipeline executes scripts, validation rules, and collection mappings in
-// their user-defined Order sequence; ties run scripts, then validations, then
-// collections, and then by ID, so the order is the same on every backend. reqData is updated in-place so that later
-// steps in the same scope see the outputs of earlier steps. On validation failure,
-// the remaining steps are skipped and aborted=true is returned.
+// runScopePipeline executes scripts, validation rules, collection mappings and
+// state machine bindings in their user-defined Order sequence; ties go by
+// models.PipelineStepRank, then by ID, so the order is the same on every
+// backend. reqData is updated in-place so that later steps in the same scope
+// see the outputs of earlier steps. On validation failure, the remaining
+// steps are skipped and aborted=true is returned. machines run only when mc
+// is set and the engine has a state service.
 // scope ("spec", "operation", "response") is stamped on each trace for observability.
 // The returned pipelineItems slice records all steps in execution order for the
 // unified pipeline timeline in the trace.
@@ -1864,10 +1862,12 @@ func (e *Engine) runScopePipeline(
 	bindings []*models.ScriptBinding,
 	rules []*models.ValidationRule,
 	mappings []*models.CollectionMapping,
+	machines []*models.StateMachineBinding,
 	scriptInput *scripting.ScriptInput,
 	collReq *collection.RequestContext,
 	sess store.SessionState,
 	reqData *condition.RequestData,
+	mc *machineContext,
 ) (scriptTraces []models.ScriptTrace, valTraces []models.ValidationTrace, collTraces []models.CollectionTrace, pipelineItems []models.PipelineTraceItem, aborted bool) {
 	var items []pipelineItem
 	for _, b := range bindings {
@@ -1885,12 +1885,19 @@ func (e *Engine) runScopePipeline(
 			items = append(items, pipelineItem{order: m.Order, id: m.ID, stepType: models.PipelineStepCollection, mapping: m})
 		}
 	}
+	if mc != nil && e.stateService != nil {
+		for _, b := range machines {
+			if b != nil && b.Enabled {
+				items = append(items, pipelineItem{order: b.Order, id: b.ID, stepType: models.PipelineStepState, machine: b})
+			}
+		}
+	}
 
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].order != items[j].order {
 			return items[i].order < items[j].order
 		}
-		if ti, tj := stepTypeOrder(items[i].stepType), stepTypeOrder(items[j].stepType); ti != tj {
+		if ti, tj := models.PipelineStepRank(items[i].stepType), models.PipelineStepRank(items[j].stepType); ti != tj {
 			return ti < tj
 		}
 		return items[i].id < items[j].id
@@ -1951,6 +1958,17 @@ func (e *Engine) runScopePipeline(
 			for k, v := range out {
 				reqData.CollectionOutput[k] = v
 			}
+
+		case models.PipelineStepState:
+			// The session is read at each step: an earlier collection
+			// step may have created it.
+			mc.vals.reqData = reqData
+			reqData.StateOutput = mc.run.output
+			tr := e.runOneMachineBinding(view, mc.specID, scope, item.machine, mc.vals, sess, mc.run)
+			pipelineItems = append(pipelineItems, models.PipelineTraceItem{
+				Type:  models.PipelineStepState,
+				State: &tr,
+			})
 		}
 	}
 	return

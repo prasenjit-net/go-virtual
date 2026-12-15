@@ -30,7 +30,7 @@ type RequestData struct {
 	ScriptOutput     map[string]any                      // Operation-level script output, available as source=script conditions
 	ValidationOutput map[string]*models.ValidationResult // Populated at step ⑥ after validation rules run
 	CollectionOutput map[string]any                      // Spec/operation-level collection output, populated at step ⑥.5
-	StateOutput      map[string]any                      // State machine binding results, populated at step ⑥.7
+	StateOutput      map[string]any                      // State machine binding results, filled in as pipeline steps run
 }
 
 // EvaluateAll evaluates all conditions against request data

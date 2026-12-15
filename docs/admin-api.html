@@ -730,14 +730,14 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- Pipeline API -->
     <div class="section" id="pipeline-api">
       <h2>Pipeline</h2>
-      <p>The pipeline endpoints expose the unified, mixed-order step sequence for each scope. A pipeline step is one of: a script binding (<code>type: "script"</code>), a validation rule (<code>type: "validation"</code>), or a collection mapping (<code>type: "collection"</code>). Steps are ordered by their <code>order</code> field, and within the same order value, scripts run before validations, validations before collections.</p>
+      <p>The pipeline endpoints expose the unified, mixed-order step sequence for each scope. A pipeline step is one of: a script binding (<code>type: "script"</code>), a validation rule (<code>type: "validation"</code>), a collection mapping (<code>type: "collection"</code>) or a state machine binding (<code>type: "state"</code>, the binding in <code>state</code>). Steps are ordered by their <code>order</code> field, and within the same order value, scripts run before validations, validations before collections, and collections before state machine bindings.</p>
       <p>Use the reorder endpoint to drag-and-drop reorder steps from the Admin UI, or to programmatically reassign execution order across all step types at once.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs/:specId/pipeline</div>
-          <div class="desc">List all pipeline steps for a spec scope (scripts, validation rules, and collection mappings), sorted by order.</div>
+          <div class="desc">List all pipeline steps for a spec scope (scripts, validation rules, collection mappings and state machine bindings), sorted by order.</div>
         </div>
       </div>
       <pre><code>{
@@ -787,7 +787,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/responses/:responseId/pipeline</div>
-          <div class="desc">List all pipeline steps for a response config scope (scripts and collection mappings only — validation rules are not supported at response scope), sorted by order.</div>
+          <div class="desc">List all pipeline steps for a response config scope (scripts, collection mappings and state machine bindings — validation rules are not supported at response scope), sorted by order.</div>
         </div>
       </div>
 

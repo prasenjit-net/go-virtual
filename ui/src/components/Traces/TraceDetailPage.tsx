@@ -4,14 +4,14 @@ import { useQuery } from '@tanstack/react-query'
 import {
     ArrowLeft, ArrowDownUp, Bot, Radio, Globe, Fingerprint, Copy, Check,
     Clock, Activity, ChevronDown, ChevronRight as ChevronRightIcon,
-    Code2, ShieldCheck, Database, Terminal, Users, Layers, FileCheck2,
+    Code2, ShieldCheck, Database, Terminal, Users, Layers, FileCheck2, Workflow,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { tracesApi } from '../../services/api'
-import StateMachineTraceSection from '../StateMachines/StateMachineTraceSection'
+import StateMachineTraceSection, { StateTraceBody } from '../StateMachines/StateMachineTraceSection'
 import type {
     Trace, PipelineTraceItem, ScriptTrace, ValidationTrace, CollectionTrace, SessionTrace,
-    SchemaCheck, SchemaIssue,
+    SchemaCheck, SchemaIssue, StateMachineTrace,
 } from '../../types'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -113,6 +113,11 @@ function TypeBadge({ type }: { type: string }) {
     if (type === 'validation') return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 whitespace-nowrap shrink-0">
             <ShieldCheck className="w-3 h-3" />VALIDATION
+        </span>
+    )
+    if (type === 'state') return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 whitespace-nowrap shrink-0">
+            <Workflow className="w-3 h-3" />STATE MACHINE
         </span>
     )
     return (
@@ -244,6 +249,17 @@ function CollectionStepRow({ ct, idx, aborted }: { ct: CollectionTrace; idx: num
     )
 }
 
+function StateStepRow({ tr, idx, aborted }: { tr: StateMachineTrace; idx: number; aborted?: boolean }) {
+    return (
+        <div className={clsx('bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-800 px-4 py-3 flex items-start gap-3',
+            aborted && 'opacity-50')}>
+            <span className="text-xs text-gray-400 dark:text-slate-500 font-mono w-6 shrink-0 text-right pt-0.5">#{idx}</span>
+            <TypeBadge type="state" />
+            <div className="flex-1 min-w-0"><StateTraceBody t={tr} showScope={false} /></div>
+        </div>
+    )
+}
+
 // ── Pipeline Timeline ─────────────────────────────────────────────────────────
 
 function scopeHeaderClass(scope: string): string {
@@ -272,6 +288,9 @@ function buildFallbackPipeline(trace: Trace): PipelineTraceItem[] {
         for (const c of trace.collections ?? []) {
             if ((c.scope ?? 'spec') === scope) result.push({ type: 'collection', collection: c })
         }
+        for (const st of trace.stateMachines ?? []) {
+            if (st.scope === scope) result.push({ type: 'state', state: st })
+        }
     }
     return result
 }
@@ -288,7 +307,7 @@ function PipelineTimeline({ trace }: { trace: Trace }) {
     let currentScope = ''
     items.forEach((item, i) => {
         const scope =
-            item.script?.scope ?? item.validation?.scope ?? item.collection?.scope ?? 'spec'
+            item.script?.scope ?? item.validation?.scope ?? item.collection?.scope ?? item.state?.scope ?? 'spec'
         if (scope !== currentScope) {
             currentScope = scope
             segments.push({ scope, items: [] })
@@ -336,6 +355,16 @@ function PipelineTimeline({ trace }: { trace: Trace }) {
                                         <ValidationStepRow
                                             key={`v-${globalIdx}`}
                                             vt={item.validation}
+                                            idx={globalIdx}
+                                            aborted={item.aborted}
+                                        />
+                                    )
+                                }
+                                if (item.type === 'state' && item.state) {
+                                    return (
+                                        <StateStepRow
+                                            key={`m-${globalIdx}`}
+                                            tr={item.state}
                                             idx={globalIdx}
                                             aborted={item.aborted}
                                         />
@@ -713,14 +742,17 @@ export default function TraceDetailPage() {
                     {/* Session */}
                     {trace.session && <SessionSection session={trace.session} />}
 
-                    {/* State machine bindings */}
-                    {(trace.stateMachines?.length ?? 0) > 0 && <StateMachineTraceSection traces={trace.stateMachines!} />}
+                    {/* State machine bindings, for traces recorded before they were
+                        pipeline steps: newer ones are in the timeline below. */}
+                    {(trace.stateMachines?.length ?? 0) > 0 && (trace.pipeline?.length ?? 0) > 0 &&
+                        !trace.pipeline!.some((i) => i.type === 'state') && <StateMachineTraceSection traces={trace.stateMachines!} />}
 
                     {/* Unified pipeline timeline */}
                     {((trace.pipeline?.length ?? 0) > 0 ||
                       (trace.scripts?.length ?? 0) > 0 ||
                       (trace.validations?.length ?? 0) > 0 ||
-                      (trace.collections?.length ?? 0) > 0) && (
+                      (trace.collections?.length ?? 0) > 0 ||
+                      (trace.stateMachines?.length ?? 0) > 0) && (
                         <PipelineTimeline trace={trace} />
                     )}
                 </div>

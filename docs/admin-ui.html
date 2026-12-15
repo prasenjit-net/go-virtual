@@ -845,10 +845,10 @@
         <table>
           <thead><tr><th>Location</th><th>What is there</th></tr></thead>
           <tbody>
-            <tr><td>Spec Detail page</td><td>The <strong>State Machines</strong> panel (the spec's machines, with state, binding and live instance counts) and the spec-level <strong>State Machine Bindings</strong> panel</td></tr>
-            <tr><td>Operation Detail page</td><td>Operation-level bindings, below the pipeline</td></tr>
-            <tr><td>Response Config editor</td><td>Response-level bindings, which run only when that response is chosen</td></tr>
-            <tr><td>Trace detail</td><td>A <strong>State machines</strong> section: what each binding did, such as <code>order o-1: created → paid (pay)</code>, or why an event was rejected, with the transitions tried</td></tr>
+            <tr><td>Spec Detail page</td><td>The <strong>State Machines</strong> panel (the spec's machines, with state, binding and live instance counts), and spec-level bindings as steps of the <strong>Processing Pipeline</strong></td></tr>
+            <tr><td>Operation Detail page</td><td>Operation-level bindings, as steps of the <strong>Processing Pipeline</strong></td></tr>
+            <tr><td>Response Config editor</td><td>Response-level bindings, in the response's pipeline: they run only when that response is chosen</td></tr>
+            <tr><td>Trace detail</td><td>Each binding in the <strong>Pipeline Execution</strong> timeline, where it ran: what it did, such as <code>order o-1: created → paid (pay)</code>, or why an event was rejected, with the transitions tried</td></tr>
           </tbody>
         </table>
       </div>

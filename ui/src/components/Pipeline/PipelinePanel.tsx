@@ -21,7 +21,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
     GripVertical, Plus, Trash2, ToggleLeft, ToggleRight,
     ChevronDown, Code2, ShieldCheck, Database,
-    Layers, X, Loader2, ExternalLink,
+    Layers, X, Loader2, ExternalLink, Workflow,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { Link } from 'react-router-dom'
@@ -33,8 +33,14 @@ import {
     responseScriptBindingsApi,
     validationRulesApi,
     collectionMappingsApi,
+    operationsApi,
+    stateBindingsApi,
+    stateMachinesApi,
+    type StateBindingTarget,
 } from '../../services/api'
 import ConditionEditor from '../shared/ConditionEditor'
+import { BindingModal, describe as describeBinding, hintsOf, toInput } from '../StateMachines/StateBindingModal'
+import PipelineFlow from './PipelineFlow'
 import type {
     PipelineStep,
     PipelineScope,
@@ -47,6 +53,8 @@ import type {
     CollectionOpType,
     FieldMappingRule,
     ConditionNode,
+    StateBindingInput,
+    StateMachine,
 } from '../../types'
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -90,6 +98,11 @@ function TypeBadge({ type }: { type: PipelineStepType }) {
             <ShieldCheck className="w-3 h-3" />VALIDATION
         </span>
     )
+    if (type === 'state') return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 whitespace-nowrap flex-shrink-0">
+            <Workflow className="w-3 h-3" />STATE MACHINE
+        </span>
+    )
     return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300 whitespace-nowrap flex-shrink-0">
             <Database className="w-3 h-3" />COLLECTION
@@ -101,10 +114,20 @@ function stepLabel(step: PipelineStep): string {
     if (step.type === 'script' && step.script) return step.script.scriptName || step.script.scriptId
     if (step.type === 'validation' && step.validation) return step.validation.name
     if (step.type === 'collection' && step.collection) return step.collection.name || step.collection.collectionName
+    if (step.type === 'state' && step.state) return step.state.name || step.state.outputKey
     return '—'
 }
 
-function stepSubtext(step: PipelineStep): string {
+function stepEnabled(step: PipelineStep): boolean {
+    return !!(step.script?.enabled || step.validation?.enabled || step.collection?.enabled || step.state?.enabled)
+}
+
+function stepSubtext(step: PipelineStep, machines: StateMachine[]): string {
+    if (step.type === 'state' && step.state) {
+        const b = step.state
+        const m = machines.find((x) => x.id === b.machineId)
+        return `${describeBinding(b, m)} → .State.${b.outputKey}${b.when ? ' (when …)' : ''}`
+    }
     if (step.type === 'script' && step.script) return `→ .script.${step.script.outputKey}`
     if (step.type === 'validation' && step.validation) return 'condition rule'
     if (step.type === 'collection' && step.collection) {
@@ -225,6 +248,7 @@ function PropertyMapEditor({ label, value, onChange }: {
 
 interface StepCardProps {
     step: PipelineStep
+    machines: StateMachine[]
     index: number
     total: number
     scope: PipelineScope
@@ -239,7 +263,7 @@ interface StepCardProps {
 }
 
 function StepCard({
-    step, index, total: _total, scope: _scope,
+    step, machines, index, total: _total, scope: _scope,
     onToggle, onDelete, onEdit,
     isDragOverlay = false,
     dragHandleListeners, dragHandleAttributes,
@@ -252,7 +276,7 @@ function StepCard({
             className={clsx(
                 'flex items-center gap-3 px-4 py-3',
                 isDragOverlay && 'shadow-xl rounded-lg bg-white dark:bg-slate-900 border border-primary-200 dark:border-primary-700 opacity-95',
-                !step.script?.enabled && !step.validation?.enabled && !step.collection?.enabled && 'opacity-60',
+                !stepEnabled(step) && 'opacity-60',
             )}
         >
             {/* Drag handle */}
@@ -261,6 +285,7 @@ function StepCard({
                 {...dragHandleAttributes}
                 className="flex-shrink-0 cursor-grab text-gray-300 dark:text-slate-600 hover:text-gray-500 dark:hover:text-slate-400 transition-colors"
                 tabIndex={-1}
+                aria-label={`Drag ${stepLabel(step)}`}
             >
                 <GripVertical className="w-4 h-4" />
             </button>
@@ -290,7 +315,7 @@ function StepCard({
                     )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-slate-400 font-mono truncate">
-                    {stepSubtext(step)}
+                    {stepSubtext(step, machines)}
                 </p>
             </div>
 
@@ -307,13 +332,13 @@ function StepCard({
                     onClick={onToggle}
                     className={clsx(
                         'p-1.5 rounded-lg transition-colors',
-                        (step.script?.enabled || step.validation?.enabled || step.collection?.enabled)
+                        stepEnabled(step)
                             ? 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
                             : 'text-gray-400 dark:text-slate-500 hover:bg-gray-100 dark:hover:bg-slate-800',
                     )}
                     title="Toggle enabled"
                 >
-                    {(step.script?.enabled || step.validation?.enabled || step.collection?.enabled)
+                    {stepEnabled(step)
                         ? <ToggleRight className="w-4 h-4" />
                         : <ToggleLeft className="w-4 h-4" />
                     }
@@ -352,11 +377,12 @@ function stepId(step: PipelineStep): string {
     if (step.script) return `script:${step.script.id}`
     if (step.validation) return `validation:${step.validation.id}`
     if (step.collection) return `collection:${step.collection.id}`
+    if (step.state) return `state:${step.state.id}`
     return `unknown:${step.order}`
 }
 
 function stepEntityId(step: PipelineStep): string {
-    return step.script?.id ?? step.validation?.id ?? step.collection?.id ?? ''
+    return step.script?.id ?? step.validation?.id ?? step.collection?.id ?? step.state?.id ?? ''
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -368,7 +394,7 @@ interface Props {
     operationId?: string
 }
 
-type AddModalType = 'script' | 'validation' | 'collection' | null
+type AddModalType = 'script' | 'validation' | 'collection' | 'state' | null
 
 interface ScriptForm {
     scriptId: string
@@ -420,13 +446,42 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         enabled: !!scopeId,
     })
     const steps = data?.steps ?? []
+    // A new step goes after the last one.
+    const nextOrder = steps.length ? Math.max(...steps.map((s) => s.order)) + 10 : 0
 
     const { data: allScripts } = useQuery<Script[]>({
         queryKey: ['scripts'],
         queryFn: scriptsApi.list,
     })
 
-    const invalidate = () => queryClient.invalidateQueries({ queryKey })
+    // State machine steps need the spec's machines, and the operation's
+    // parameters for the binding editor's hints.
+    const opId = scope === 'operation' ? scopeId : operationId
+    const { data: operation } = useQuery({
+        queryKey: ['operation', opId],
+        queryFn: () => operationsApi.get(opId!),
+        enabled: !!opId,
+    })
+    const specId = scope === 'spec' ? scopeId : operation?.specId
+    const { data: machinesData } = useQuery({
+        queryKey: ['stateMachines', specId],
+        queryFn: () => stateMachinesApi.listBySpec(specId!),
+        enabled: !!specId,
+    })
+    const machines: StateMachine[] = machinesData ?? []
+    const bindingTarget: StateBindingTarget = scope === 'spec'
+        ? { scope: 'spec', specId: scopeId }
+        : scope === 'operation'
+            ? { scope: 'operation', operationId: scopeId }
+            : { scope: 'response', operationId: operationId!, responseId: scopeId }
+    const [stateError, setStateError] = useState<string | null>(null)
+
+    const invalidate = () => {
+        queryClient.invalidateQueries({ queryKey })
+        // The machine page lists a machine's bindings too.
+        queryClient.invalidateQueries({ queryKey: ['stateBindings'] })
+        queryClient.invalidateQueries({ queryKey: ['smBindings'] })
+    }
 
     // ── Reorder ──
     const reorderMutation = useMutation({
@@ -489,6 +544,9 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                     order: m.order,
                     enabled: !m.enabled,
                 }, m.rev)
+            } else if (step.type === 'state' && step.state) {
+                const b = step.state
+                await stateBindingsApi.update(b.id, { ...toInput(b), enabled: !b.enabled }, b.rev)
             }
         },
         onSuccess: invalidate,
@@ -505,6 +563,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
             }
             if (step.type === 'validation' && step.validation) return validationRulesApi.delete(step.validation.id, step.validation.rev)
             if (step.type === 'collection' && step.collection) return collectionMappingsApi.delete(step.collection.id, step.collection.rev)
+            if (step.type === 'state' && step.state) return stateBindingsApi.delete(step.state.id, step.state.rev)
             return Promise.resolve()
         },
         onSuccess: invalidate,
@@ -520,7 +579,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         onSuccess: () => {
             invalidate()
             setAddModal(null)
-            setScriptForm({ scriptId: '', outputKey: '', order: steps.length * 10, enabled: true })
+            setScriptForm({ scriptId: '', outputKey: '', order: nextOrder, enabled: true })
             setScriptError(null)
         },
         onError: (e) => setScriptError((e as Error).message),
@@ -543,7 +602,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         onSuccess: () => {
             invalidate()
             setAddModal(null)
-            setValForm({ ...EMPTY_VALIDATION_FORM, order: steps.length * 10 })
+            setValForm({ ...EMPTY_VALIDATION_FORM, order: nextOrder })
             setValError(null)
         },
         onError: (e) => setValError((e as Error).message),
@@ -581,7 +640,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         onSuccess: () => {
             invalidate()
             setAddModal(null)
-            setCollForm({ ...EMPTY_COLL_FORM, order: steps.length * 10 })
+            setCollForm({ ...EMPTY_COLL_FORM, order: nextOrder })
             setCollError(null)
         },
         onError: (e) => setCollError((e as Error).message),
@@ -602,24 +661,44 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
         onError: (e) => setCollError((e as Error).message),
     })
 
+    // ── Add / edit state machine binding ──
+    const saveStateMutation = useMutation({
+        mutationFn: (input: StateBindingInput) => editingStep?.state
+            ? stateBindingsApi.update(editingStep.state.id, input, editingStep.state.rev)
+            : stateBindingsApi.create(bindingTarget, input),
+        onSuccess: () => {
+            invalidate()
+            setAddModal(null)
+            setEditingStep(null)
+            setStateError(null)
+        },
+        onError: (e) => setStateError((e as Error).message),
+    })
+
     // ── Modal openers ──
+    const openAddState = () => {
+        setEditingStep(null)
+        setStateError(null)
+        setAddModal('state')
+    }
+
     const openAddScript = () => {
         setEditingStep(null)
-        setScriptForm({ scriptId: allScripts?.[0]?.id ?? '', outputKey: '', order: steps.length * 10, enabled: true })
+        setScriptForm({ scriptId: allScripts?.[0]?.id ?? '', outputKey: '', order: nextOrder, enabled: true })
         setScriptError(null)
         setAddModal('script')
     }
 
     const openAddValidation = () => {
         setEditingStep(null)
-        setValForm({ ...EMPTY_VALIDATION_FORM, order: steps.length * 10 })
+        setValForm({ ...EMPTY_VALIDATION_FORM, order: nextOrder })
         setValError(null)
         setAddModal('validation')
     }
 
     const openAddCollection = () => {
         setEditingStep(null)
-        setCollForm({ ...EMPTY_COLL_FORM, order: steps.length * 10 })
+        setCollForm({ ...EMPTY_COLL_FORM, order: nextOrder })
         setCollError(null)
         setAddModal('collection')
     }
@@ -651,6 +730,9 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
             })
             setCollError(null)
             setAddModal('collection')
+        } else if (step.type === 'state' && step.state) {
+            setStateError(null)
+            setAddModal('state')
         }
     }
 
@@ -669,7 +751,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
             {steps.map((step, idx) => (
                 <SortableStepCard
                     key={stepId(step)}
-                    step={step} index={idx} total={steps.length}
+                    step={step} machines={machines} index={idx} total={steps.length}
                     scope={scope}
                     onToggle={() => toggleMutation.mutate(step)}
                     onDelete={() => { if (confirm('Remove this step?')) deleteMutation.mutate(step) }}
@@ -681,7 +763,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
 
     return (
         <>
-            <div className="mt-6 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">
+            <div role="region" aria-label="Processing pipeline" className="mt-6 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">
                 {/* Header */}
                 <div className="p-5 border-b border-gray-200 dark:border-slate-800 flex flex-wrap gap-3 items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -691,9 +773,10 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                         <div>
                             <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">Processing Pipeline</h2>
                             <p className="text-sm text-gray-500 dark:text-slate-400 mt-0.5">
-                                Scripts, validations, and collection mappings run in the order shown.
+                                Scripts, validations, collection mappings and state machine bindings run in the order shown;
+                                each step sees the results of the steps before it.
                                 {' '}Drag rows to reorder.
-                                {scope !== 'response' && ' A failing validation aborts remaining steps at this scope.'}
+                                {scope !== 'response' && ' A failing validation skips the remaining steps at this scope.'}
                             </p>
                         </div>
                     </div>
@@ -718,7 +801,16 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                         >
                             <Plus className="w-3.5 h-3.5" /><Database className="w-3.5 h-3.5" /> Collection
                         </button>
+                        <button
+                            onClick={openAddState}
+                            disabled={machines.length === 0}
+                            title={machines.length === 0 ? 'The spec has no state machines yet: create one in the State Machines panel of the spec page' : 'Send an event to a state machine instance, or read one'}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 rounded-lg hover:bg-violet-50 dark:hover:bg-violet-900/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                            <Plus className="w-3.5 h-3.5" /><Workflow className="w-3.5 h-3.5" /> State machine
+                        </button>
                     </div>
+                    <PipelineFlow scope={scope} className="w-full" />
                 </div>
 
                 {/* Step list */}
@@ -734,7 +826,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                         <Layers className="w-8 h-8 text-gray-300 dark:text-slate-700 mx-auto mb-3" />
                         <p className="text-sm text-gray-500 dark:text-slate-400 mb-1">No pipeline steps configured</p>
                         <p className="text-xs text-gray-400 dark:text-slate-500">
-                            Add scripts, validations, or collection mappings using the buttons above.
+                            Add scripts, validations, collection mappings or state machine bindings using the buttons above.
                         </p>
                     </div>
                 ) : (
@@ -751,6 +843,7 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                             {activeStep && (
                                 <StepCard
                                     step={activeStep}
+                                    machines={machines}
                                     index={steps.findIndex((s) => stepId(s) === stepId(activeStep))}
                                     total={steps.length}
                                     scope={scope}
@@ -991,6 +1084,21 @@ export default function PipelinePanel({ scope, scopeId, operationId }: Props) {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* ── State machine binding modal ── */}
+            {addModal === 'state' && (
+                <BindingModal
+                    binding={editingStep?.state}
+                    machines={machines}
+                    hints={hintsOf(operation)}
+                    scope={scope}
+                    order={nextOrder}
+                    onSave={(input) => saveStateMutation.mutate(input)}
+                    onClose={closeModal}
+                    saving={saveStateMutation.isPending}
+                    error={stateError}
+                />
             )}
         </>
     )

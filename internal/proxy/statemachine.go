@@ -73,29 +73,20 @@ func sessionOf(sess store.SessionState) (store.SessionState, string) {
 	return sess, sess.Info(false).ID
 }
 
-// runMachineBindings runs the enabled bindings of one scope in order. Each
-// result is visible to the next binding's conditions and values.
-func (e *Engine) runMachineBindings(view catalog.Reader, specID, scope string, bindings []*models.StateMachineBinding,
-	vals *requestValues, sess store.SessionState, run *machineRun) {
-	if e.stateService == nil || len(bindings) == 0 {
-		return
-	}
+// runOneMachineBinding runs one binding of a pipeline step, records its
+// result in run (visible to later steps' conditions and values) and returns
+// its trace.
+func (e *Engine) runOneMachineBinding(view catalog.Reader, specID, scope string, b *models.StateMachineBinding,
+	vals *requestValues, sess store.SessionState, run *machineRun) models.StateMachineTrace {
 	session, sessionID := sessionOf(sess)
 	vals.session = session
-	if vals.reqData != nil {
-		vals.reqData.StateOutput = run.output
-	}
-	for _, b := range bindings {
-		if b == nil || !b.Enabled {
-			continue
-		}
-		start := time.Now()
-		res, tr := e.runMachineBinding(view, specID, b, vals, sessionID)
-		tr.Scope = scope
-		tr.DurationMs = float64(time.Since(start).Microseconds()) / 1000
-		run.output[b.OutputKey] = res.Output()
-		run.traces = append(run.traces, tr)
-	}
+	start := time.Now()
+	res, tr := e.runMachineBinding(view, specID, b, vals, sessionID)
+	tr.Scope = scope
+	tr.DurationMs = float64(time.Since(start).Microseconds()) / 1000
+	run.output[b.OutputKey] = res.Output()
+	run.traces = append(run.traces, tr)
+	return tr
 }
 
 func (e *Engine) runMachineBinding(view catalog.Reader, specID string, b *models.StateMachineBinding, vals *requestValues, sessionID string) (statemachine.Result, models.StateMachineTrace) {
