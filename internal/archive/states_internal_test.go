@@ -71,9 +71,9 @@ func TestRestoreStatesChecks(t *testing.T) {
 	want := map[string]string{
 		"states/a/bad.json":     "unexpected end of JSON input",
 		"states/a/empty.json":   "not a state machine instance",
-		"states/a/session.json": "only global instances",
-		"states/a/unknown.json": "no global machine nope",
-		"states/a/smach.json":   "no global machine s",
+		"states/a/session.json": "machine g keeps global instances here",
+		"states/a/unknown.json": "no machine nope",
+		"states/a/smach.json":   "machine s keeps seed instances here",
 	}
 	for path, msg := range want {
 		if !strings.Contains(got[path], msg) {
@@ -92,8 +92,8 @@ func TestRestoreStatesChecks(t *testing.T) {
 	}
 }
 
-// deleteGlobal empties a machine's global scope across several pages.
-func TestDeleteGlobalPages(t *testing.T) {
+// deleteScope empties a machine's scope across several pages.
+func TestDeleteScopePages(t *testing.T) {
 	sb := store.NewMemoryStateBackend()
 	for i := 0; i < store.MaxStateListLimit+5; i++ {
 		inst := &models.StateInstance{MachineID: "g", Scope: models.StateScopeGlobal, Key: "k" + strconv.Itoa(i), State: "a", Version: 1}
@@ -105,7 +105,7 @@ func TestDeleteGlobalPages(t *testing.T) {
 	if err := sb.CompareAndSwap(session, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteGlobal(sb, "g"); err != nil {
+	if err := deleteScope(sb, "g", models.StateScopeGlobal); err != nil {
 		t.Fatal(err)
 	}
 	counts, err := sb.CountByState("g", models.StateScopeGlobal)

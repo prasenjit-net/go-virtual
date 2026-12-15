@@ -16,25 +16,31 @@ import (
 // the file backend's layout (store.StateFilePath).
 const statesDir = "states/"
 
-// globalMachines returns the global machines of every spec in the catalog,
-// by ID.
-func globalMachines(view catalog.Reader) map[string]*models.StateMachine {
+// archivedScope returns the scope of a machine's archived instances: its
+// instances for a global machine, its seeds for a session machine.
+func archivedScope(m *models.StateMachine) string {
+	if m.Visibility == models.StateMachineGlobal {
+		return models.StateScopeGlobal
+	}
+	return models.StateScopeSeed
+}
+
+// machinesByID returns the machines of every spec in the catalog.
+func machinesByID(view catalog.Reader) map[string]*models.StateMachine {
 	out := map[string]*models.StateMachine{}
 	for _, spec := range view.Specs() {
 		for _, m := range view.StateMachines(spec.ID) {
-			if m.Visibility == models.StateMachineGlobal {
-				out[m.ID] = m
-			}
+			out[m.ID] = m
 		}
 	}
 	return out
 }
 
-// globalInstances lists every live instance of the global machines, ordered
-// by machine ID, then by key. Session instances belong to a client's session
-// and are not archived.
-func globalInstances(view catalog.Reader, sb store.StateBackend) ([]*models.StateInstance, error) {
-	machines := globalMachines(view)
+// archivedInstances lists the live instances of global machines and the
+// seeds of session machines, ordered by machine ID, then by key. Session
+// instances belong to a client's session and are not archived.
+func archivedInstances(view catalog.Reader, sb store.StateBackend) ([]*models.StateInstance, error) {
+	machines := machinesByID(view)
 	ids := make([]string, 0, len(machines))
 	for id := range machines {
 		ids = append(ids, id)
@@ -43,7 +49,7 @@ func globalInstances(view catalog.Reader, sb store.StateBackend) ([]*models.Stat
 
 	var out []*models.StateInstance
 	for _, id := range ids {
-		filter := store.StateFilter{Scope: models.StateScopeGlobal}
+		filter := store.StateFilter{Scope: archivedScope(machines[id])}
 		cursor := ""
 		for {
 			page, next, err := sb.List(id, filter, cursor, store.MaxStateListLimit)
@@ -60,10 +66,10 @@ func globalInstances(view catalog.Reader, sb store.StateBackend) ([]*models.Stat
 	return out, nil
 }
 
-// addStates writes each global instance to the archive and returns how many
+// addStates writes each archived instance to the archive and returns how many
 // it wrote.
 func addStates(view catalog.Reader, sb store.StateBackend, add func(name string, data []byte) error) (int, error) {
-	insts, err := globalInstances(view, sb)
+	insts, err := archivedInstances(view, sb)
 	if err != nil {
 		return 0, err
 	}
@@ -79,13 +85,15 @@ func addStates(view catalog.Reader, sb store.StateBackend, add func(name string,
 	return len(insts), nil
 }
 
-// restoreStates replaces global instances with the archive's. With wipe,
-// every global instance goes first; without, only those of the machines the
-// archive holds instances for. An instance is restored only if its machine
-// is global in the restored catalog. Session instances are never touched.
+// restoreStates replaces global instances and seeds with the archive's.
+// With wipe, every global instance and seed goes first; without, only those
+// of the machines the archive holds instances for. An instance is restored
+// only if its scope fits its machine in the restored catalog: global for a
+// global machine, seed for a session one. Session instances are never
+// touched.
 func restoreStates(files map[string][]byte, wipe bool, view catalog.Reader, sb store.StateBackend, result *RestoreResult) []RestoreError {
 	var errs []RestoreError
-	machines := globalMachines(view)
+	machines := machinesByID(view)
 	now := time.Now()
 
 	// Decode and check first, so that nothing is deleted for an instance
@@ -101,15 +109,16 @@ func restoreStates(files map[string][]byte, wipe bool, view catalog.Reader, sb s
 			errs = append(errs, RestoreError{Path: path, Message: err.Error()})
 			continue
 		}
+		m := machines[inst.MachineID]
 		switch {
 		case inst.MachineID == "" || inst.Key == "" || inst.Version < 1:
 			errs = append(errs, RestoreError{Path: path, Message: "not a state machine instance"})
 			continue
-		case inst.Scope != models.StateScopeGlobal:
-			errs = append(errs, RestoreError{Path: path, Message: "only global instances are restored"})
+		case m == nil:
+			errs = append(errs, RestoreError{Path: path, Message: fmt.Sprintf("no machine %s", inst.MachineID)})
 			continue
-		case machines[inst.MachineID] == nil:
-			errs = append(errs, RestoreError{Path: path, Message: fmt.Sprintf("no global machine %s", inst.MachineID)})
+		case inst.Scope != archivedScope(m):
+			errs = append(errs, RestoreError{Path: path, Message: fmt.Sprintf("machine %s keeps %s instances here, not %q", m.Name, archivedScope(m), inst.Scope)})
 			continue
 		case inst.ExpiresAt != nil && !inst.ExpiresAt.After(now):
 			continue // expired since the archive was made
@@ -120,8 +129,10 @@ func restoreStates(files map[string][]byte, wipe bool, view catalog.Reader, sb s
 
 	// Remove what the archive replaces.
 	if wipe {
-		if err := sb.DeleteScope(models.StateScopeGlobal); err != nil {
-			return append(errs, RestoreError{Path: statesDir, Message: fmt.Sprintf("delete global instances: %v", err)})
+		for _, scope := range []string{models.StateScopeGlobal, models.StateScopeSeed} {
+			if err := sb.DeleteScope(scope); err != nil {
+				return append(errs, RestoreError{Path: statesDir, Message: fmt.Sprintf("delete %s instances: %v", scope, err)})
+			}
 		}
 	} else {
 		ids := make([]string, 0, len(byMachine))
@@ -130,7 +141,7 @@ func restoreStates(files map[string][]byte, wipe bool, view catalog.Reader, sb s
 		}
 		sort.Strings(ids)
 		for _, id := range ids {
-			if err := deleteGlobal(sb, id); err != nil {
+			if err := deleteScope(sb, id, archivedScope(machines[id])); err != nil {
 				errs = append(errs, RestoreError{Path: statesDir, Message: fmt.Sprintf("delete instances of machine %s: %v", id, err)})
 				delete(byMachine, id)
 			}
@@ -154,9 +165,9 @@ func restoreStates(files map[string][]byte, wipe bool, view catalog.Reader, sb s
 	return errs
 }
 
-// deleteGlobal removes every global instance of one machine.
-func deleteGlobal(sb store.StateBackend, machineID string) error {
-	filter := store.StateFilter{Scope: models.StateScopeGlobal}
+// deleteScope removes every instance of one machine in one scope.
+func deleteScope(sb store.StateBackend, machineID, scope string) error {
+	filter := store.StateFilter{Scope: scope}
 	for {
 		// Deleting shifts the pages, so always read the first one.
 		page, _, err := sb.List(machineID, filter, "", store.MaxStateListLimit)

@@ -75,6 +75,7 @@
         <li><a href="#bindings">Bindings</a></li>
         <li><a href="#results">Results in conditions and templates</a></li>
         <li><a href="#instances">Instances and persistence</a></li>
+        <li><a href="#seeds">Seeds</a></li>
         <li><a href="#example">Example: an order API</a></li>
         <li><a href="#api">Admin API</a></li>
         <li><a href="#limits">Limits and edge cases</a></li>
@@ -200,7 +201,20 @@
         <li><strong>Idempotency</strong>: an event with an idempotency key that the instance has seen returns the first result as <code>duplicate</code>; the same key with another payload is <code>idempotency_conflict</code>. The last 100 keys are kept.</li>
         <li><strong>Editing a machine</strong> keeps instances. A state the machine no longer has is <code>unknown_state</code> until a <code>from: ["*"]</code> transition moves it; a stored value that no longer fits a changed type reads as null.</li>
         <li><strong>Deleting a machine</strong> deletes its bindings and its instances.</li>
-        <li><strong>Archives</strong> carry machine definitions and bindings with the rest of the configuration, and the instances of <em>global</em> machines in <code>states/</code>, with checksums in the manifest. Session instances belong to a client's session and are not archived. Restoring with "wipe first" replaces every global instance; a merging restore replaces the instances of the machines the archive holds instances for and keeps the others. <code>go-virtual export</code> includes them too.</li>
+        <li><strong>Archives</strong> carry machine definitions and bindings with the rest of the configuration, and the instances of <em>global</em> machines and the <a href="#seeds">seeds</a> of session machines in <code>states/</code>, with checksums in the manifest. Session instances belong to a client's session and are not archived. Restoring with "wipe first" replaces every global instance and seed; a merging restore replaces the instances of the machines the archive holds instances for and keeps the others. <code>go-virtual export</code> includes them too.</li>
+      </ul>
+    </div>
+
+    <div class="section" id="seeds">
+      <h2>Seeds</h2>
+      <p>A <strong>seed</strong> is an instance of a session machine that every session shares until it changes it. A session that reads a key it has no instance of sees the key's seed; its first <em>applied</em> event copies the seed into the session and applies the event to the copy. The seed stays as it was, so every new session (every test run) starts from the same place, with no setup calls. This is how collections behave too: a shared base with per-session overlays.</p>
+      <ul>
+        <li>Create seeds with <code>PUT /_api/state-machines/:id/instances/:key?seed=true</code> and a body such as <code>{"state": "paid", "attributes": {"amount": 10}}</code>, or in the Instances tab with <strong>Seeds</strong> ticked. Events sent with <code>?seed=true</code> move the seed itself.</li>
+        <li>Reads (query bindings, <code>state_machine.get</code> in scripts) see the seed and store nothing. A rejected event leaves the seed in place too.</li>
+        <li>The copy keeps the seed's state, attributes, history and version; its idempotency keys start empty, and it expires with the session like any session instance. Copying counts against the session's instance limit.</li>
+        <li>Timed transitions run on the seed as each session reads it, from when the seed entered its state; the shared seed itself is not changed by a session's read.</li>
+        <li>Ending a session removes its copies, not the seeds: the next request sees the seed again. Seeds are archived with the global instances, and global machines have no seeds.</li>
+        <li>The admin API shows a session exactly as it is stored: <code>GET …/instances/:key?session=s1</code> is 404 until the session has its own copy.</li>
       </ul>
     </div>
 
@@ -229,7 +243,7 @@
           <tr><td>GET, PUT, DELETE</td><td><code>/_api/state-machine-bindings/:id</code></td><td>One binding</td></tr>
         </tbody>
       </table></div>
-      <p>Instances live under <code>/_api/state-machines/:id</code> or, by machine ID or name, <code>/_api/specs/:id/state-machines/:machine</code>. Add <code>?session=&lt;id&gt;</code> for a session machine: it is required for one instance and for deleting, optional (all sessions) for listing and the summary, and refused for global machines.</p>
+      <p>Instances live under <code>/_api/state-machines/:id</code> or, by machine ID or name, <code>/_api/specs/:id/state-machines/:machine</code>. Add <code>?session=&lt;id&gt;</code> for a session machine, or <code>?seed=true</code> for its <a href="#seeds">seeds</a>: one of them is required for one instance and for deleting, optional (every session and the seeds) for listing and the summary, and both are refused for global machines.</p>
       <div class="table-wrap"><table>
         <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
         <tbody>

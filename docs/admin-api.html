@@ -612,7 +612,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- State machines API -->
     <div class="section" id="state-machines-api">
       <h2>State Machines</h2>
-      <p>Machines, their bindings and their instances. See <a href="state-machines.html">State Machines</a> for the model. Session machines take <code>?session=&lt;id&gt;</code> on instance routes.</p>
+      <p>Machines, their bindings and their instances. See <a href="state-machines.html">State Machines</a> for the model. Session machines take <code>?session=&lt;id&gt;</code> on instance routes, or <code>?seed=true</code> for their <a href="state-machines.html#seeds">seeds</a> (never both).</p>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
