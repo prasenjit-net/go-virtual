@@ -39,9 +39,14 @@ export const CONDITION_OPERATORS: { value: ConditionOperator; label: string; gro
 ]
 
 export const ALL_SOURCES = [
-    'path', 'query', 'header', 'body', 'signature', 'script', 'validation', 'collection',
+    'path', 'query', 'header', 'body', 'signature', 'script', 'validation', 'collection', 'state',
 ] as const
-export type ConditionSource = (typeof ALL_SOURCES)[number]
+
+// Sources a state machine transition's guard reads: the incoming event's
+// attributes, the instance's stored attributes, and the instance itself.
+export const GUARD_SOURCES = ['event', 'attribute', 'instance'] as const
+
+export type ConditionSource = (typeof ALL_SOURCES)[number] | (typeof GUARD_SOURCES)[number]
 
 // Sources shown in limited contexts (proxy / AI conditions on SpecDetail)
 export const BASIC_SOURCES = ['path', 'query', 'header', 'body', 'script'] as const
@@ -69,6 +74,12 @@ const DATE_TOKENS = [
 
 export function emptyCondition(source: ConditionSource = 'header'): Condition {
     return { source, key: '', operator: 'eq', value: '', negate: false }
+}
+
+// A new leaf for an editor whose sources start with `first`: 'header' for
+// the request sources (as before), else the first source offered.
+function newCondition(first?: ConditionSource): Condition {
+    return emptyCondition(!first || first === 'path' ? 'header' : first)
 }
 
 /** Convert a flat []Condition (all-AND) into a ConditionNode tree. */
@@ -107,6 +118,10 @@ export function ConditionLeafRow({ cond, onChange, onRemove, sources = ALL_SOURC
         script:     'outputKey.fieldName',
         validation: 'ruleName.status',
         collection: 'outputKey.fieldName',
+        state:      'outputKey.state',
+        event:      'event attribute',
+        attribute:  'stored attribute',
+        instance:   'state | key | eventCount',
     }
     const sourcePlaceholder = sourcePlaceholders[cond.source] ?? 'key'
 
@@ -212,6 +227,7 @@ interface TreeNodeProps {
 
 function TreeNode({ node, onChange, onRemove, depth = 0, sources }: TreeNodeProps) {
     const [collapsed, setCollapsed] = useState(false)
+    const emptyCondition = () => newCondition(sources?.[0])
 
     if (node.condition) {
         return (
@@ -360,6 +376,7 @@ export default function ConditionEditor({
     emptyHint = 'No conditions — this always matches.',
     compact = false,
 }: ConditionEditorProps) {
+    const emptyCondition = () => newCondition(sources[0])
     const addRoot = () => onChange({ condition: emptyCondition() })
     const addGroup = (op: 'AND' | 'OR') =>
         onChange({ operator: op, children: [{ condition: emptyCondition() }, { condition: emptyCondition() }] })

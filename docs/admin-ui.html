@@ -186,6 +186,7 @@
         <li><a href="#script-bindings">Script Bindings</a></li>
         <li><a href="#collection-mappings-ui">Collection Mappings</a></li>
         <li><a href="#validation-rules-ui">Validation Rules</a></li>
+        <li><a href="#state-machines-ui">State Machines</a></li>
         <li><a href="#traces-ui">Trace Viewer</a></li>
         <li><a href="#store-ui">Global Store</a></li>
         <li><a href="#sessions-ui">Sessions</a></li>
@@ -834,6 +835,45 @@
       <p>See <a href="validation-rules.html">Validation Rules</a> for full details on condition trees, pass/fail properties, and example patterns.</p>
     </div>
 
+    <!-- State Machines UI -->
+    <div class="section" id="state-machines-ui">
+      <h2>State Machines</h2>
+      <p>A state machine keeps the state of things such as orders across requests. Machines belong to a spec; bindings connect them to requests.</p>
+
+      <h3>Where to find them</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Location</th><th>What is there</th></tr></thead>
+          <tbody>
+            <tr><td>Spec Detail page</td><td>The <strong>State Machines</strong> panel (the spec's machines, with state, binding and live instance counts) and the spec-level <strong>State Machine Bindings</strong> panel</td></tr>
+            <tr><td>Operation Detail page</td><td>Operation-level bindings, below the pipeline</td></tr>
+            <tr><td>Response Config editor</td><td>Response-level bindings, which run only when that response is chosen</td></tr>
+            <tr><td>Trace detail</td><td>A <strong>State machines</strong> section: what each binding did, such as <code>order o-1: created → paid (pay)</code>, or why an event was rejected, with the transitions tried</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Machine page</h3>
+      <p>Click a machine's name to open it. The page has three tabs:</p>
+      <ul>
+        <li><strong>Definition</strong>: settings (name, whether instances are kept per session or globally, what an event for a missing instance does), the states table (initial, final, live count), the attributes table, and the transitions table. Transitions are tried in order; use the arrows to move one. Expand a transition to edit its guard (sources <code>event</code>, <code>attribute</code> and <code>instance</code>) and its store rules. Renaming a state or an attribute updates every reference to it.</li>
+        <li><strong>Instances</strong>: counts per state (click one to filter), the instance list, and for one instance its attributes and history. You can send an event, exactly as a bound request would, set the state directly, delete the instance, or <strong>Reset</strong> every instance in a scope.</li>
+        <li><strong>Bindings</strong>: everything that uses this machine.</li>
+      </ul>
+      <p>The <strong>Checks</strong> panel lists the server's lint results as you edit; click one to go to the state or transition it is about. Errors block saving. Undo and redo (<kbd>⌘Z</kbd>, <kbd>⇧⌘Z</kbd>) cover every change since the page was opened, and <kbd>⌘S</kbd> saves. If the change removes states that live instances are in, saving asks first.</p>
+
+      <h3>Binding form</h3>
+      <ul>
+        <li><strong>Machine</strong> and <strong>mode</strong>: send an event, or read the instance without changing it</li>
+        <li><strong>Instance key</strong>: where the key comes from, such as the path parameter <code>id</code></li>
+        <li><strong>Event</strong>: usually a literal chosen from the machine's events, or read from the request</li>
+        <li><strong>Event attributes</strong>: values the guards and store rules read; the names they use are suggested</li>
+        <li><strong>Idempotency key</strong> (optional): a retried request with the same key gets the first result back</li>
+        <li><strong>When</strong> (optional), <strong>output key</strong> and <strong>order</strong></li>
+      </ul>
+      <p>The result is in templates as <code>{{.State.&lt;outputKey&gt;.state}}</code> (the response body editor suggests these fields) and in conditions as source <code>state</code>. See <a href="state-machines.html">State Machines</a> for the full reference.</p>
+    </div>
+
     <!-- Traces UI -->
     <div class="section" id="traces-ui">
       <h2>Trace Viewer</h2>
@@ -872,6 +912,7 @@
             <tr><td><strong>Validation Rules</strong></td><td>For each rule that ran: rule name, scope (spec/operation), pass/fail status, attached properties, and execution duration</td></tr>
             <tr><td><strong>Collection Mappings</strong></td><td>For each mapping that ran: name, collection, operation, output key, record count, duration, and any error</td></tr>
             <tr><td><strong>Session</strong></td><td>Session ID, whether this was a new session, list of store operations (get/set/has/delete/keys) with keys and timestamps</td></tr>
+            <tr><td><strong>State machines</strong></td><td>For each state machine binding that ran: the instance, the state change or the reason it was rejected, and the transitions tried with whether their guards held</td></tr>
           </tbody>
         </table>
       </div>

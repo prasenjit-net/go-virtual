@@ -7,6 +7,7 @@ import {
     operationsApi,
     responseScriptBindingsApi,
     scriptBindingsApi,
+    stateBindingsApi,
     validationRulesApi,
 } from '../../../services/api'
 import { buildTemplateSourceOptions } from './templateSources'
@@ -84,6 +85,26 @@ export default function ResponseBodyEditor({
         enabled: !!operationId,
     })
 
+    const { data: specStateBindings } = useQuery({
+        queryKey: ['stateBindings', 'spec', operation?.specId],
+        queryFn: () => stateBindingsApi.list({ scope: 'spec', specId: operation!.specId }),
+        enabled: !!operation?.specId,
+    })
+    const { data: operationStateBindings } = useQuery({
+        queryKey: ['stateBindings', 'operation', operationId],
+        queryFn: () => stateBindingsApi.list({ scope: 'operation', operationId }),
+        enabled: !!operationId,
+    })
+    const { data: responseStateBindings } = useQuery({
+        queryKey: ['stateBindings', 'response', responseConfigId],
+        queryFn: () => stateBindingsApi.list({ scope: 'response', operationId, responseId: responseConfigId! }),
+        enabled: !!operationId && !!responseConfigId,
+    })
+    const stateBindings = useMemo(
+        () => [...(specStateBindings ?? []), ...(operationStateBindings ?? []), ...(responseStateBindings ?? [])],
+        [specStateBindings, operationStateBindings, responseStateBindings],
+    )
+
     const sources = useMemo(() => buildTemplateSourceOptions({
         operation,
         operationScriptBindings,
@@ -91,6 +112,7 @@ export default function ResponseBodyEditor({
         operationCollectionMappings,
         responseCollectionMappings,
         validationRules,
+        stateBindings,
         responseConfigId,
     }), [
         operation,
@@ -99,6 +121,7 @@ export default function ResponseBodyEditor({
         operationCollectionMappings,
         responseCollectionMappings,
         validationRules,
+        stateBindings,
         responseConfigId,
     ])
 

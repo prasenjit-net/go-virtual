@@ -71,6 +71,10 @@ jobs:
         working-directory: ui
         run: npx tsc --noEmit
 
+      - name: Unit tests
+        working-directory: ui
+        run: npm test
+
       - name: Build
         working-directory: ui
         run: npm run build

@@ -138,6 +138,7 @@ function OrphanRow({ spec, orphan, operations }: { spec: Spec; orphan: OrphanedO
                                 {a.scriptBindings === 1 ? '' : 's'}, {a.collectionMappings} collection mapping
                                 {a.collectionMappings === 1 ? '' : 's'}, {a.validationRules} validation rule
                                 {a.validationRules === 1 ? '' : 's'}
+                                {a.stateMachineBindings ? `, ${a.stateMachineBindings} state machine binding${a.stateMachineBindings === 1 ? '' : 's'}` : ''}
                                 {a.signatureConfig ? ', signature settings' : ''}
                             </p>
                             {detail.data!.responses.length > 0 && (
