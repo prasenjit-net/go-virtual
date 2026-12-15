@@ -14,6 +14,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/proxy"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
@@ -35,6 +36,7 @@ type RouterConfig struct {
 	CORS              config.CORSConfig // admin API origins and mock CORS headers
 	ScriptTimeout     int           // ms; 0 = use default (100)
 	AIGenerator       *ai.Generator // optional; nil = AI generation disabled
+	StateService      *statemachine.Service // optional; nil disables the instance endpoints
 }
 
 // Router handles HTTP routing
@@ -72,6 +74,7 @@ func NewRouter(cfg RouterConfig) *Router {
 		Branding:          cfg.Branding,
 		ScriptTimeout:     cfg.ScriptTimeout,
 		AIGenerator:       cfg.AIGenerator,
+		StateService:      cfg.StateService,
 	})
 
 	// Setup middleware
@@ -196,6 +199,35 @@ func (r *Router) setupRoutes() {
 		api.GET("/validations/:id", r.handler.GetValidation)
 		api.PUT("/validations/:id", r.handler.UpdateValidation)
 		api.DELETE("/validations/:id", r.handler.DeleteValidation)
+
+		// State machines (per spec), drafts, and their bindings
+		api.GET("/specs/:id/state-machines", r.handler.ListSpecStateMachines)
+		api.POST("/specs/:id/state-machines", r.handler.CreateStateMachine)
+		api.POST("/state-machines/lint", r.handler.LintStateMachine)
+		api.POST("/state-machines/simulate", r.handler.SimulateStateMachine)
+		api.GET("/state-machines/:id", r.handler.GetStateMachine)
+		api.PUT("/state-machines/:id", r.handler.UpdateStateMachine)
+		api.DELETE("/state-machines/:id", r.handler.DeleteStateMachine)
+		api.GET("/state-machines/:id/bindings", r.handler.ListMachineBindings)
+		api.GET("/specs/:id/state-machine-bindings", r.handler.ListSpecStateBindings)
+		api.POST("/specs/:id/state-machine-bindings", r.handler.CreateSpecStateBinding)
+		api.GET("/operations/:id/state-machine-bindings", r.handler.ListOperationStateBindings)
+		api.POST("/operations/:id/state-machine-bindings", r.handler.CreateOperationStateBinding)
+		api.GET("/operations/:id/responses/:respId/state-machine-bindings", r.handler.ListResponseStateBindings)
+		api.POST("/operations/:id/responses/:respId/state-machine-bindings", r.handler.CreateResponseStateBinding)
+		api.GET("/state-machine-bindings/:id", r.handler.GetStateBinding)
+		api.PUT("/state-machine-bindings/:id", r.handler.UpdateStateBinding)
+		api.DELETE("/state-machine-bindings/:id", r.handler.DeleteStateBinding)
+		// State machine instances, by machine ID or by spec and machine ID or name
+		for _, root := range []string{"/state-machines/:id", "/specs/:id/state-machines/:machine"} {
+			api.GET(root+"/summary", r.handler.StateInstanceSummary)
+			api.GET(root+"/instances", r.handler.ListStateInstances)
+			api.DELETE(root+"/instances", r.handler.DeleteStateInstances)
+			api.GET(root+"/instances/:key", r.handler.GetStateInstance)
+			api.PUT(root+"/instances/:key", r.handler.PutStateInstance)
+			api.DELETE(root+"/instances/:key", r.handler.DeleteStateInstance)
+			api.POST(root+"/instances/:key/events", r.handler.SendStateEvent)
+		}
 
 		// Mixed-order pipeline (scripts + validations + collections interleaved)
 		api.GET("/specs/:id/pipeline", r.handler.ListSpecPipeline)

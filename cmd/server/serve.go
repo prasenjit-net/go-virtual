@@ -282,6 +282,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		GlobalStore:       globalStore,
 		CollectionBackend: collBackend,
 		SessionManager:    sessionManager,
+		StateService:      stateService,
 		ArchiveManager:    archiveService,
 		Branding:          branding,
 		Headless:          headless,

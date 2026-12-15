@@ -14,6 +14,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/parser"
 	"github.com/prasenjit/go-virtual/internal/proxy"
 	"github.com/prasenjit/go-virtual/internal/scripting"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/template"
@@ -33,6 +34,7 @@ type HandlerConfig struct {
 	Branding          config.BrandingConfig
 	ScriptTimeout     int           // ms; 0 = use default (100)
 	AIGenerator       *ai.Generator // optional; nil = AI generation disabled
+	StateService      *statemachine.Service // optional; nil disables the instance endpoints
 }
 
 // Handler handles API requests
@@ -51,6 +53,7 @@ type Handler struct {
 	archiveManager    archive.ArchiveService
 	branding          config.BrandingConfig
 	aiGenerator       *ai.Generator
+	stateService      *statemachine.Service
 }
 
 // NewHandler creates a fully-initialised Handler from a HandlerConfig.
@@ -77,6 +80,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		archiveManager:    cfg.ArchiveManager,
 		branding:          b,
 		aiGenerator:       cfg.AIGenerator,
+		stateService:      cfg.StateService,
 		parser:            parser.NewParser(),
 		templateEngine:    template.NewEngine(),
 		scriptEngine:      scripting.NewScriptEngine(timeout),

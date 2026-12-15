@@ -41,12 +41,15 @@ type reimportInput struct {
 
 // attached counts what is attached to an operation.
 type attached struct {
-	Responses          int  `json:"responses"`
-	ScriptBindings     int  `json:"scriptBindings"`     // on the operation and its responses
-	CollectionMappings int  `json:"collectionMappings"` // on the operation and its responses
-	ValidationRules    int  `json:"validationRules"`
-	SignatureConfig    bool `json:"signatureConfig"`
-	RecordedResponses  int  `json:"recordedResponses"`
+	Responses          int `json:"responses"`
+	ScriptBindings     int `json:"scriptBindings"`     // on the operation and its responses
+	CollectionMappings int `json:"collectionMappings"` // on the operation and its responses
+	ValidationRules    int `json:"validationRules"`
+	// StateMachineBindings counts bindings on the operation and its
+	// responses.
+	StateMachineBindings int  `json:"stateMachineBindings"`
+	SignatureConfig      bool `json:"signatureConfig"`
+	RecordedResponses    int  `json:"recordedResponses"`
 }
 
 func (a attached) empty() bool { return a == attached{} }
@@ -174,9 +177,10 @@ func (h *Handler) warningInput(r catalog.Reader, spec *models.Spec, content stri
 	in := specdiff.WarningInput{
 		Config: func(opID string) specdiff.Config { return operationConfig(r, opID) },
 		Spec: specdiff.SpecConfig{
-			ModePolicy:  spec.ModePolicy,
-			Mappings:    r.Mappings(models.Scope{SpecID: spec.ID}),
-			Validations: r.Validations(models.Scope{SpecID: spec.ID}),
+			ModePolicy:    spec.ModePolicy,
+			Mappings:      r.Mappings(models.Scope{SpecID: spec.ID}),
+			Validations:   r.Validations(models.Scope{SpecID: spec.ID}),
+			StateBindings: r.StateMachineBindings(models.Scope{SpecID: spec.ID}),
 		},
 		NewServer:  p.newSpec.BackendURI,
 		BackendURI: spec.BackendURI,
@@ -197,12 +201,15 @@ func (h *Handler) warningInput(r catalog.Reader, spec *models.Spec, content stri
 func operationConfig(r catalog.Reader, opID string) specdiff.Config {
 	op := models.Scope{OperationID: opID}
 	cfg := specdiff.Config{
-		Responses:   r.Responses(opID),
-		Mappings:    r.Mappings(op),
-		Validations: r.Validations(op),
+		Responses:     r.Responses(opID),
+		Mappings:      r.Mappings(op),
+		Validations:   r.Validations(op),
+		StateBindings: r.StateMachineBindings(op),
 	}
 	for _, resp := range cfg.Responses {
-		cfg.Mappings = append(cfg.Mappings, r.Mappings(models.Scope{ResponseConfigID: resp.ID})...)
+		scope := models.Scope{ResponseConfigID: resp.ID}
+		cfg.Mappings = append(cfg.Mappings, r.Mappings(scope)...)
+		cfg.StateBindings = append(cfg.StateBindings, r.StateMachineBindings(scope)...)
 	}
 	if set, ok := r.OperationSettings(opID); ok {
 		cfg.Settings = set
@@ -218,10 +225,12 @@ func countAttached(r catalog.Reader, opID string) attached {
 	a.ScriptBindings = len(r.Bindings(op))
 	a.CollectionMappings = len(r.Mappings(op))
 	a.ValidationRules = len(r.Validations(op))
+	a.StateMachineBindings = len(r.StateMachineBindings(op))
 	for _, resp := range responses {
 		scope := models.Scope{ResponseConfigID: resp.ID}
 		a.ScriptBindings += len(r.Bindings(scope))
 		a.CollectionMappings += len(r.Mappings(scope))
+		a.StateMachineBindings += len(r.StateMachineBindings(scope))
 		if resp.Recorded {
 			a.RecordedResponses++
 		}
@@ -247,6 +256,7 @@ func addAttached(a, b attached) attached {
 	a.ScriptBindings += b.ScriptBindings
 	a.CollectionMappings += b.CollectionMappings
 	a.ValidationRules += b.ValidationRules
+	a.StateMachineBindings += b.StateMachineBindings
 	a.RecordedResponses += b.RecordedResponses
 	a.SignatureConfig = a.SignatureConfig || b.SignatureConfig
 	return a
@@ -404,14 +414,15 @@ func (h *Handler) GetOrphan(c *gin.Context) {
 	}
 	scope := models.Scope{OperationID: o.ID}
 	out := gin.H{
-		"orphan":             o,
-		"specId":             spec.ID,
-		"rev":                spec.Rev,
-		"attached":           countAttached(view, o.ID),
-		"responses":          view.Responses(o.ID),
-		"scriptBindings":     view.Bindings(scope),
-		"collectionMappings": view.Mappings(scope),
-		"validationRules":    view.Validations(scope),
+		"orphan":               o,
+		"specId":               spec.ID,
+		"rev":                  spec.Rev,
+		"attached":             countAttached(view, o.ID),
+		"responses":            view.Responses(o.ID),
+		"scriptBindings":       view.Bindings(scope),
+		"collectionMappings":   view.Mappings(scope),
+		"validationRules":      view.Validations(scope),
+		"stateMachineBindings": view.StateMachineBindings(scope),
 	}
 	if set, ok := view.OperationSettings(o.ID); ok {
 		out["signatureConfig"] = set.SignatureConfig

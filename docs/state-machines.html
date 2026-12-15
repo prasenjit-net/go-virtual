@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>State Machines — go-virtual docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="overlay"></div>
+
+<header class="topbar">
+  <button class="hamburger">&#9776;</button>
+  <a href="index.html" class="topbar-logo">
+    <div class="logo-mark">V</div>
+    <span class="logo-text">go-virtual</span>
+    <span class="logo-tag">docs</span>
+  </a>
+  <div class="topbar-spacer"></div>
+  <nav class="topbar-nav">
+    <a href="getting-started.html">Get Started</a>
+    <a href="admin-api.html">API Ref</a>
+    <a href="configuration.html">Config</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="nav-section">
+      <div class="nav-section-label">Introduction</div>
+      <a href="index.html"><span class="nav-icon">🏠</span>Overview</a>
+      <a href="getting-started.html"><span class="nav-icon">🚀</span>Getting Started</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Admin UI</div>
+      <a href="admin-ui.html"><span class="nav-icon">🖥️</span>UI Guide</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Core Concepts</div>
+      <a href="specs-and-responses.html"><span class="nav-icon">📄</span>Specs &amp; Responses</a>
+      <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
+      <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
+      <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
+      <a href="state-machines.html" class="active"><span class="nav-icon">🔁</span>State Machines</a>
+      <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
+      <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Deployment</div>
+      <a href="clustering.html"><span class="nav-icon">☁️</span>Clustering</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Reference</div>
+      <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
+      <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div class="page-header">
+      <div class="breadcrumb"><a href="index.html">go-virtual</a> / State Machines</div>
+      <h1>State Machines</h1>
+      <p class="lead">A state machine is a blueprint of states, events and attributes that belongs to a spec. Bind it to a spec, an operation or a response, and requests move persisted instances from state to state: an order is <code>created</code>, then <code>paid</code>, then <code>shipped</code>, and a second payment answers 409, with no script.</p>
+    </div>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <ul>
+        <li><a href="#concepts">Concepts</a></li>
+        <li><a href="#definition">The machine definition</a></li>
+        <li><a href="#bindings">Bindings</a></li>
+        <li><a href="#results">Results in conditions and templates</a></li>
+        <li><a href="#instances">Instances and persistence</a></li>
+        <li><a href="#example">Example: an order API</a></li>
+        <li><a href="#api">Admin API</a></li>
+        <li><a href="#limits">Limits and edge cases</a></li>
+      </ul>
+    </div>
+
+    <div class="section" id="concepts">
+      <h2>Concepts</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Machine</strong></td><td>The blueprint: states, attributes and transitions. A config record owned by a spec, with revisions like every other record.</td></tr>
+          <tr><td><strong>State</strong></td><td>A named node. One is the initial state; any can be marked final.</td></tr>
+          <tr><td><strong>Event</strong></td><td>A named trigger such as <code>pay</code>, with attributes (string, number, boolean or null), sent to one instance.</td></tr>
+          <tr><td><strong>Transition</strong></td><td>"On event E in state S, if the guard holds, go to state T and apply these store rules."</td></tr>
+          <tr><td><strong>Attribute</strong></td><td>A named, typed value kept on an instance. The machine declares every attribute it can store.</td></tr>
+          <tr><td><strong>Instance</strong></td><td>One persisted run of a machine, identified by machine + scope + key, e.g. order <code>o-123</code>.</td></tr>
+          <tr><td><strong>Scope</strong></td><td><code>global</code>, or one per session for a machine with <code>session</code> visibility (the default).</td></tr>
+          <tr><td><strong>Binding</strong></td><td>Attaches a machine to a spec, an operation or a response config, and says how to build the event or query from the request.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="section" id="definition">
+      <h2>The machine definition</h2>
+<pre><code>{
+  <span class="key">"name"</span>: <span class="str">"order"</span>,
+  <span class="key">"visibility"</span>: <span class="str">"session"</span>,          <span class="cm">// or "global"</span>
+  <span class="key">"onMissingInstance"</span>: <span class="str">"create"</span>,   <span class="cm">// or "reject": unknown keys answer not_found</span>
+  <span class="key">"initialState"</span>: <span class="str">"created"</span>,
+  <span class="key">"states"</span>: [ {<span class="key">"name"</span>: <span class="str">"created"</span>}, {<span class="key">"name"</span>: <span class="str">"paid"</span>}, {<span class="key">"name"</span>: <span class="str">"shipped"</span>, <span class="key">"final"</span>: true} ],
+  <span class="key">"attributes"</span>: [
+    {<span class="key">"name"</span>: <span class="str">"amount"</span>,   <span class="key">"type"</span>: <span class="str">"number"</span>},
+    {<span class="key">"name"</span>: <span class="str">"attempts"</span>, <span class="key">"type"</span>: <span class="str">"number"</span>, <span class="key">"default"</span>: 0},
+    {<span class="key">"name"</span>: <span class="str">"paidAt"</span>,   <span class="key">"type"</span>: <span class="str">"string"</span>}
+  ],
+  <span class="key">"transitions"</span>: [
+    { <span class="key">"event"</span>: <span class="str">"pay"</span>, <span class="key">"from"</span>: [<span class="str">"created"</span>], <span class="key">"to"</span>: <span class="str">"paid"</span>,
+      <span class="key">"guard"</span>: { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"event"</span>, <span class="key">"key"</span>: <span class="str">"amount"</span>, <span class="key">"operator"</span>: <span class="str">"gt"</span>, <span class="key">"value"</span>: <span class="str">"0"</span> } },
+      <span class="key">"store"</span>: [ { <span class="key">"op"</span>: <span class="str">"set"</span>, <span class="key">"attribute"</span>: <span class="str">"amount"</span>, <span class="key">"from"</span>: <span class="str">"event"</span>, <span class="key">"key"</span>: <span class="str">"amount"</span>, <span class="key">"required"</span>: true },
+                 { <span class="key">"op"</span>: <span class="str">"set"</span>, <span class="key">"attribute"</span>: <span class="str">"paidAt"</span>, <span class="key">"from"</span>: <span class="str">"meta"</span>,  <span class="key">"key"</span>: <span class="str">"now"</span> } ] },
+    { <span class="key">"event"</span>: <span class="str">"pay"</span>, <span class="key">"from"</span>: [<span class="str">"created"</span>], <span class="key">"to"</span>: <span class="str">"created"</span>,
+      <span class="key">"store"</span>: [ { <span class="key">"op"</span>: <span class="str">"increment"</span>, <span class="key">"attribute"</span>: <span class="str">"attempts"</span>, <span class="key">"from"</span>: <span class="str">"literal"</span>, <span class="key">"value"</span>: 1 } ] },
+    { <span class="key">"event"</span>: <span class="str">"ship"</span>, <span class="key">"from"</span>: [<span class="str">"paid"</span>], <span class="key">"to"</span>: <span class="str">"shipped"</span> }
+  ]
+}</code></pre>
+      <ul>
+        <li><strong>Transition order matters.</strong> Candidates are the transitions whose <code>event</code> matches (or is <code>*</code>) and whose <code>from</code> includes the current state; the first whose guard holds wins. Above, a payment with amount 0 falls through to the second <code>pay</code>, which stays in <code>created</code> and counts the attempt.</li>
+        <li><strong><code>from: ["*"]</code></strong> means any state that is not final, including a state the machine no longer has after an edit.</li>
+        <li><strong>Guards</strong> are condition trees (AND/OR/NOT, every operator) that read only the event and the instance: source <code>event</code> (an event attribute), <code>attribute</code> (a stored attribute, before the transition) or <code>instance</code> (<code>state</code>, <code>key</code>, <code>eventCount</code>). Null reads as <code>null</code>, so <code>exists</code> holds for it.</li>
+        <li><strong>Store rules</strong> run in order: <code>set</code> (from <code>event</code>, <code>attribute</code>, <code>literal</code> or <code>meta</code>: <code>now</code>, <code>event</code>, <code>previousState</code>, <code>key</code>, <code>idempotencyKey</code>), <code>unset</code> (the default applies again) and <code>increment</code> (numbers only). Values are converted to the declared type: <code>"42"</code> → 42, <code>""</code> → null for numbers and booleans. A missing event value skips the rule unless it is <code>required</code>.</li>
+        <li><strong>Names</strong>: machines, states and events match <code>^[A-Za-z][A-Za-z0-9_.-]{0,63}$</code>; attributes and output keys <code>^[A-Za-z_][A-Za-z0-9_]{0,63}$</code>.</li>
+      </ul>
+      <p>Saving runs a lint. Errors (unknown states, <code>*</code> as a target, store rules that do not fit the attribute type…) refuse the save with a list of problems; warnings (unreachable states, dead ends, transitions out of final states, transitions shadowed by an earlier unguarded one) do not.</p>
+    </div>
+
+    <div class="section" id="bindings">
+      <h2>Bindings</h2>
+<pre><code>{
+  <span class="key">"machineId"</span>: <span class="str">"…"</span>, <span class="key">"outputKey"</span>: <span class="str">"order"</span>, <span class="key">"mode"</span>: <span class="str">"event"</span>,      <span class="cm">// or "query"</span>
+  <span class="key">"event"</span>:          { <span class="key">"sourceType"</span>: <span class="str">"literal"</span>, <span class="key">"sourceKey"</span>: <span class="str">"pay"</span> },
+  <span class="key">"instanceKey"</span>:    { <span class="key">"sourceType"</span>: <span class="str">"path"</span>,    <span class="key">"sourceKey"</span>: <span class="str">"orderId"</span> },
+  <span class="key">"idempotencyKey"</span>: { <span class="key">"sourceType"</span>: <span class="str">"header"</span>,  <span class="key">"sourceKey"</span>: <span class="str">"Idempotency-Key"</span> },
+  <span class="key">"attributes"</span>: [ { <span class="key">"targetField"</span>: <span class="str">"amount"</span>, <span class="key">"sourceType"</span>: <span class="str">"body"</span>, <span class="key">"sourceKey"</span>: <span class="str">"payment.amount"</span> } ],
+  <span class="key">"when"</span>: { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"validation"</span>, <span class="key">"key"</span>: <span class="str">"paymentValid._status"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"pass"</span> } }
+}</code></pre>
+      <p>Value sources are <code>path</code>, <code>query</code>, <code>header</code>, <code>body</code>, <code>session</code>, <code>literal</code>, and the output of earlier steps: <code>script</code>, <code>collection</code> and <code>validation</code> (<code>key: "outputKey.field"</code>). Body values keep their JSON type. A missing value uses the rule's <code>defaultValue</code>, or is left out of the event. A machine and its bindings must belong to the same spec.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Attached to</th><th>Runs</th><th>Use it for</th></tr></thead>
+        <tbody>
+          <tr><td>Spec</td><td>For every request to the spec (⑥.7), before the operation's bindings</td><td>Service-wide state: a global <code>service</code> machine (<code>up</code>/<code>down</code>) queried by every operation, or counting requests</td></tr>
+          <tr><td>Operation</td><td>Before response matching (⑥.7)</td><td>Its result decides the response, e.g. 409 when the event was rejected</td></tr>
+          <tr><td>Response config</td><td>Only when that response is chosen (⑦.7)</td><td>"Only a 201 creates the order; a 400 changes nothing"</td></tr>
+        </tbody>
+      </table></div>
+      <p>Bindings run in <code>order</code>, each loading the instance fresh, so two bindings on one instance see each other's changes. A binding never fails the request: every outcome is in its result. Output keys must be unique among bindings that run in the same request.</p>
+    </div>
+
+    <div class="section" id="results">
+      <h2>Results in conditions and templates</h2>
+      <p>Each binding's result is available as <code>{{.State.&lt;outputKey&gt;.*}}</code> in templates and as condition source <code>state</code> with key <code>&lt;outputKey&gt;.&lt;field&gt;</code>. Every field is always present, empty when it does not apply.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Field</th><th>Values</th></tr></thead>
+        <tbody>
+          <tr><td><code>_status</code></td><td>Event: <code>applied</code>, <code>rejected</code>, <code>duplicate</code>, <code>skipped</code>, <code>error</code>. Query: <code>found</code>, <code>not_found</code>, <code>skipped</code>, <code>error</code>.</td></tr>
+          <tr><td><code>reason</code></td><td><code>no_transition</code>, <code>final_state</code>, <code>unknown_state</code>, <code>not_found</code>, <code>invalid_event</code>, <code>invalid_attribute</code>, <code>missing_attribute</code>, <code>limit_exceeded</code>, <code>idempotency_conflict</code>, <code>no_session</code>, <code>no_key</code>, <code>conflict</code>, <code>disabled</code>, <code>when</code>, <code>storage_error</code></td></tr>
+          <tr><td><code>detail</code></td><td>What a rejection is about, such as the attribute name (never a value)</td></tr>
+          <tr><td><code>state</code>, <code>previousState</code></td><td>State after and before the event</td></tr>
+          <tr><td><code>event</code>, <code>transition</code>, <code>created</code></td><td>Event name, chosen transition ID, whether this event created the instance</td></tr>
+          <tr><td><code>key</code>, <code>version</code>, <code>eventCount</code></td><td>Instance facts</td></tr>
+          <tr><td><code>attributes.&lt;name&gt;</code></td><td>Stored attributes, with defaults for those not stored</td></tr>
+        </tbody>
+      </table></div>
+<pre><code><span class="cm">// Response config, priority 0: answers 409 when the payment was refused</span>
+{ <span class="key">"source"</span>: <span class="str">"state"</span>, <span class="key">"key"</span>: <span class="str">"order._status"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"rejected"</span> }
+<span class="cm">// body</span>
+{"error": "order is {{.State.order.state}}"}</code></pre>
+      <p>Traced requests list every binding under <code>stateMachines</code> in the trace: the instance, the event and the names of its attributes, the result, and each transition tried with its guard result. <code>govirtual_state_machine_events_total{spec_id, machine_id, event, status}</code> counts results.</p>
+    </div>
+
+    <div class="section" id="instances">
+      <h2>Instances and persistence</h2>
+      <p>Instances are runtime data, like sessions and collections: they are not revisioned with the configuration. They are stored next to it: in memory, in <code>data/states/</code> (one file per instance), or in the MongoDB collection <code>&lt;prefix&gt;states</code>. Every event is a read, apply, compare-and-set; concurrent events on one instance are serialised, never lost, also across server instances sharing MongoDB.</p>
+      <ul>
+        <li><strong>Session machines</strong> keep one instance per session (header <code>X-Virtual-Session-Id</code>). A request without a session gets <code>error: no_session</code>. Instances expire one session inactivity timeout after their last use, and are removed when the session is ended.</li>
+        <li><strong>Idempotency</strong>: an event with an idempotency key that the instance has seen returns the first result as <code>duplicate</code>; the same key with another payload is <code>idempotency_conflict</code>. The last 100 keys are kept.</li>
+        <li><strong>Editing a machine</strong> keeps instances. A state the machine no longer has is <code>unknown_state</code> until a <code>from: ["*"]</code> transition moves it; a stored value that no longer fits a changed type reads as null.</li>
+        <li><strong>Deleting a machine</strong> deletes its bindings and its instances.</li>
+      </ul>
+    </div>
+
+    <div class="section" id="example">
+      <h2>Example: an order API</h2>
+      <ol>
+        <li>Create the machine above on the shop spec.</li>
+        <li>Bind it to <code>POST /orders/{orderId}/pay</code>: event <code>pay</code>, key <code>path.orderId</code>, attribute <code>amount</code> from <code>body.amount</code>, output key <code>order</code>.</li>
+        <li>On that operation, response priority 0 with condition <code>state order._status eq rejected</code> answers 409 <code>{"error": "order is {{.State.order.state}}"}</code>; priority 1 answers 200 <code>{"status": "{{.State.order.state}}", "paidAt": "{{.State.order.attributes.paidAt}}"}</code>.</li>
+        <li>Bind it to <code>GET /orders/{orderId}</code> in <code>query</code> mode, and answer 404 when <code>state order._status eq not_found</code>.</li>
+        <li>Bind <code>ship</code> to the 202 response of <code>POST /orders/{orderId}/ship</code>, so only an accepted shipment moves the order.</li>
+      </ol>
+    </div>
+
+    <div class="section" id="api">
+      <h2>Admin API</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>GET, POST</td><td><code>/_api/specs/:id/state-machines</code></td><td>List or create a spec's machines</td></tr>
+          <tr><td>GET, PUT, DELETE</td><td><code>/_api/state-machines/:id</code></td><td>Get, update or delete a machine (<code>If-Match</code> revision)</td></tr>
+          <tr><td>GET</td><td><code>/_api/state-machines/:id/bindings</code></td><td>Every binding of a machine</td></tr>
+          <tr><td>POST</td><td><code>/_api/state-machines/lint</code></td><td>Lint a draft: <code>{valid, problems, machine}</code></td></tr>
+          <tr><td>POST</td><td><code>/_api/state-machines/simulate</code></td><td><code>{machine | machineId, start?, key?, events}</code>: run events on a throw-away instance and return every step</td></tr>
+          <tr><td>GET, POST</td><td><code>/_api/specs/:id/state-machine-bindings</code>, <code>/_api/operations/:id/state-machine-bindings</code>, <code>/_api/operations/:id/responses/:respId/state-machine-bindings</code></td><td>Bindings per scope</td></tr>
+          <tr><td>GET, PUT, DELETE</td><td><code>/_api/state-machine-bindings/:id</code></td><td>One binding</td></tr>
+        </tbody>
+      </table></div>
+      <p>Instances live under <code>/_api/state-machines/:id</code> or, by machine ID or name, <code>/_api/specs/:id/state-machines/:machine</code>. Add <code>?session=&lt;id&gt;</code> for a session machine: it is required for one instance and for deleting, optional (all sessions) for listing and the summary, and refused for global machines.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>GET</td><td><code>…/summary</code></td><td><code>{counts: {state: n}, total}</code></td></tr>
+          <tr><td>GET</td><td><code>…/instances</code></td><td>List; filters <code>state</code>, <code>prefix</code>; paged with <code>limit</code> and <code>cursor</code> (<code>nextCursor</code>)</td></tr>
+          <tr><td>GET</td><td><code>…/instances/:key</code></td><td>State, attributes, version (ETag), history</td></tr>
+          <tr><td>POST</td><td><code>…/instances/:key/events</code></td><td><code>{"event": "pay", "attributes": {"amount": 42}, "idempotencyKey": "k1"}</code>: 200 when applied or duplicate, 422 when rejected, 409 when the machine or spec is disabled</td></tr>
+          <tr><td>PUT</td><td><code>…/instances/:key</code></td><td><code>{"state": "paid", "attributes": {…}}</code>: set directly, for seeding and repair; <code>If-Match</code> takes the version</td></tr>
+          <tr><td>DELETE</td><td><code>…/instances/:key</code>, <code>…/instances</code></td><td>Delete one, or every instance in the scope</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="section" id="limits">
+      <h2>Limits and edge cases</h2>
+      <ul>
+        <li>Per instance: 64 stored attributes, 4 KiB per string, 256-byte keys and idempotency keys, a history of 50 events. Per machine and scope: <code>stateMachines.maxInstancesPerScope</code> instances (default 10,000; <code>-1</code> for no limit).</li>
+        <li>Numbers are float64: integers above 2<sup>53</sup> lose precision, so keep large IDs in string attributes.</li>
+        <li>The instance key source missing from the request is <code>error: no_key</code>, and nothing is created.</li>
+        <li>Re-importing a spec moves operation bindings with their operation, counts them in the impact, and rewrites renamed path parameters in them.</li>
+        <li>Headless mode keeps definitions read-only; instances still change.</li>
+      </ul>
+    </div>
+
+    <footer class="doc-footer">
+      <span>go-virtual — MIT License</span>
+      <div class="prev-next">
+        <a href="validation-rules.html">&#8592; Validation Rules</a>
+        <a href="tracing-and-metrics.html">Tracing &amp; Metrics &#8594;</a>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+</body>
+</html>

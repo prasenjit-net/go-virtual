@@ -38,14 +38,15 @@ const (
 type RefType string
 
 const (
-	RefResponseCondition  RefType = "responseCondition"  // a response's conditions or condition tree
-	RefResponseTemplate   RefType = "responseTemplate"   // a response's body or headers (text match)
-	RefCollectionResponse RefType = "collectionResponse" // a collection response's bindings
-	RefCollectionMapping  RefType = "collectionMapping"  // a collection mapping's rules
-	RefValidationRule     RefType = "validationRule"     // a validation rule's tree or outcomes
-	RefSignatureConfig    RefType = "signatureConfig"    // the operation's signature config
-	RefModePolicy         RefType = "modePolicy"         // the spec's AI or proxy conditions
-	RefRecordedResponse   RefType = "recordedResponse"   // a recorded response
+	RefResponseCondition  RefType = "responseCondition"   // a response's conditions or condition tree
+	RefResponseTemplate   RefType = "responseTemplate"    // a response's body or headers (text match)
+	RefCollectionResponse RefType = "collectionResponse"  // a collection response's bindings
+	RefCollectionMapping  RefType = "collectionMapping"   // a collection mapping's rules
+	RefValidationRule     RefType = "validationRule"      // a validation rule's tree or outcomes
+	RefSignatureConfig    RefType = "signatureConfig"     // the operation's signature config
+	RefModePolicy         RefType = "modePolicy"          // the spec's AI or proxy conditions
+	RefRecordedResponse   RefType = "recordedResponse"    // a recorded response
+	RefStateBinding       RefType = "stateMachineBinding" // a state machine binding's rules or when tree
 )
 
 // ConfigRef names one piece of configuration a warning is about.
@@ -85,13 +86,17 @@ type Config struct {
 	Mappings    []*models.CollectionMapping
 	Validations []*models.ValidationRule
 	Settings    *models.OperationSettings // nil when there are none
+	// StateBindings are the operation's and its responses' state machine
+	// bindings.
+	StateBindings []*models.StateMachineBinding
 }
 
 // SpecConfig is the spec-level configuration, which every operation sees.
 type SpecConfig struct {
-	ModePolicy  models.ModePolicy
-	Mappings    []*models.CollectionMapping
-	Validations []*models.ValidationRule
+	ModePolicy    models.ModePolicy
+	Mappings      []*models.CollectionMapping
+	Validations   []*models.ValidationRule
+	StateBindings []*models.StateMachineBinding
 }
 
 // WarningInput is what Plan.Warnings reads besides the plan.
@@ -267,6 +272,16 @@ func FindRefs(cfg Config, spec SpecConfig, source, key string) []ConfigRef {
 	if s := cfg.Settings; s != nil && signatureUses(s.SignatureConfig, source, match) {
 		add(ConfigRef{Type: RefSignatureConfig, ID: s.ID})
 	}
+	for _, b := range cfg.StateBindings {
+		if stateBindingUses(b, source, match, tmpl) {
+			add(ConfigRef{Type: RefStateBinding, ID: b.ID, Name: b.Name, ResponseID: b.ResponseConfigID})
+		}
+	}
+	for _, b := range spec.StateBindings {
+		if stateBindingUses(b, source, match, tmpl) {
+			add(ConfigRef{Type: RefStateBinding, ID: b.ID, Name: b.Name, Spec: true})
+		}
+	}
 
 	for _, m := range spec.Mappings {
 		if mappingUses(m, source, match) {
@@ -366,6 +381,17 @@ func RewritePathParams(cfg Config, renames map[string]string) []models.Entity {
 		}
 		if c {
 			changed = append(changed, v)
+		}
+	}
+	for _, b := range cfg.StateBindings {
+		c := rewriteConditions(nil, b.When, key, text)
+		for _, r := range stateBindingRules(b) {
+			if k, ok := key(r.SourceType, r.SourceKey); ok {
+				r.SourceKey, c = k, true
+			}
+		}
+		if c {
+			changed = append(changed, b)
 		}
 	}
 	if s := cfg.Settings; s != nil && s.SignatureConfig != nil {
@@ -506,6 +532,30 @@ func mappingUses(m *models.CollectionMapping, source string, match func(string) 
 		}
 	}
 	return false
+}
+
+// stateBindingRules returns pointers to every value rule of a binding.
+func stateBindingRules(b *models.StateMachineBinding) []*models.FieldMappingRule {
+	out := []*models.FieldMappingRule{&b.InstanceKey}
+	if b.Event != nil {
+		out = append(out, b.Event)
+	}
+	if b.IdempotencyKey != nil {
+		out = append(out, b.IdempotencyKey)
+	}
+	for i := range b.Attributes {
+		out = append(out, &b.Attributes[i])
+	}
+	return out
+}
+
+func stateBindingUses(b *models.StateMachineBinding, source string, match func(string) bool, tmpl *regexp.Regexp) bool {
+	for _, r := range stateBindingRules(b) {
+		if r.SourceType == source && match(r.SourceKey) {
+			return true
+		}
+	}
+	return conditionsUse(nil, b.When, source, match, tmpl)
 }
 
 func validationUses(v *models.ValidationRule, source string, match func(string) bool, tmpl *regexp.Regexp) bool {
