@@ -417,8 +417,8 @@ func TestQueryAndOutput(t *testing.T) {
 	if out["_status"] != "found" || out["state"] != "created" || out["key"] != "o-1" || out["version"] != int64(1) {
 		t.Errorf("output = %v", out)
 	}
-	if _, ok := out["created"]; ok {
-		t.Error("a query reports created")
+	if out["created"] != false || out["previousState"] != "" || out["reason"] != "" {
+		t.Errorf("fields that do not apply must be empty: %v", out)
 	}
 	_, applied := mustApply(t, m, inst, ev("pay", "amount", 3))
 	out = applied.Output()

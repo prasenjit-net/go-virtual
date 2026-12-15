@@ -48,6 +48,8 @@ type Trace struct {
 	Collections []CollectionTrace `json:"collections,omitempty"`
 	// Validation traces — one entry per evaluated validation rule
 	Validations []ValidationTrace `json:"validations,omitempty"`
+	// State machine traces — one entry per state machine binding that ran
+	StateMachines []StateMachineTrace `json:"stateMachines,omitempty"`
 
 	// SchemaCheck is the result of checking the request and response against
 	// the operation's OpenAPI definition. It is only made for traced

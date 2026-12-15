@@ -20,6 +20,7 @@ const (
 	SourceScriptOutput     = "script"      // Matches against operation-level script output (dot-path key)
 	SourceValidation       = "validation"  // Matches against validation rule output (key: "<ruleName>.status" or "<ruleName>.<property>")
 	SourceCollectionOutput = "collection"  // Matches against spec/operation-level collection output (key: "<outputKey>.<field>")
+	SourceState            = "state"       // Matches against state machine binding results (key: "<outputKey>.<field>")
 )
 
 // Supported condition operators
@@ -65,7 +66,7 @@ const (
 
 // ValidSources returns all valid condition sources
 func ValidSources() []string {
-	return []string{SourcePath, SourceQuery, SourceHeader, SourceBody, SourceSignature, SourceScriptOutput, SourceValidation, SourceCollectionOutput}
+	return []string{SourcePath, SourceQuery, SourceHeader, SourceBody, SourceSignature, SourceScriptOutput, SourceValidation, SourceCollectionOutput, SourceState}
 }
 
 // ValidOperators returns all current (non-deprecated) condition operators.

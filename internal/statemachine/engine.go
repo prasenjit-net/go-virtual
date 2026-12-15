@@ -92,34 +92,28 @@ type Result struct {
 	Candidates []Candidate    `json:"candidates,omitempty"`
 }
 
-// Output returns the result as templates and conditions see it.
+// Output returns the result as templates and conditions see it. Every
+// field is always there, empty when it does not apply, so a template never
+// prints "<no value>" for a result.
 func (r Result) Output() map[string]any {
 	attrs := r.Attributes
 	if attrs == nil {
 		attrs = map[string]any{}
 	}
-	out := map[string]any{
-		"_status":    r.Status,
-		"key":        r.Key,
-		"version":    r.Version,
-		"eventCount": r.EventCount,
-		"attributes": attrs,
+	return map[string]any{
+		"_status":       r.Status,
+		"reason":        r.Reason,
+		"detail":        r.Detail,
+		"state":         r.State,
+		"previousState": r.PreviousState,
+		"event":         r.Event,
+		"transition":    r.Transition,
+		"created":       r.Created,
+		"key":           r.Key,
+		"version":       r.Version,
+		"eventCount":    r.EventCount,
+		"attributes":    attrs,
 	}
-	set := func(k, v string) {
-		if v != "" {
-			out[k] = v
-		}
-	}
-	set("reason", r.Reason)
-	set("detail", r.Detail)
-	set("state", r.State)
-	set("previousState", r.PreviousState)
-	set("event", r.Event)
-	set("transition", r.Transition)
-	if r.Status == StatusApplied || r.Status == StatusDuplicate {
-		out["created"] = r.Created
-	}
-	return out
 }
 
 // Rejection builds a result for an event that never reached a machine, such

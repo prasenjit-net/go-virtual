@@ -33,7 +33,7 @@ func openCatalog(ctx context.Context, opts storageOptions, log *slog.Logger) (*c
 			return nil, explainOpenError(fmt.Errorf("failed to initialize mongo storage: %w", err))
 		}
 		if opts.Setup {
-			runMongoSetup(ctx, mb, log)
+			runMongoSetup(ctx, mb, opts.Mongo, log)
 		}
 		backend = mb
 	case config.StorageTypeFile:

@@ -41,6 +41,8 @@ type Context struct {
 	CollectionOutput map[string]any
 	// ValidationOutput holds results from validation rules, keyed by rule name.
 	ValidationOutput map[string]*models.ValidationResult
+	// StateOutput holds state machine binding results, keyed by outputKey.
+	StateOutput map[string]any
 
 	// New optional fields — all zero-value safe.
 	Method    string // HTTP method, e.g. "GET"
@@ -80,6 +82,9 @@ type TemplateData struct {
 	Collection map[string]any
 	// Validation holds validation rule results. Access as {{.Validation.auth_check.status}}
 	Validation map[string]map[string]string
+	// State holds state machine binding results, keyed by outputKey.
+	// Access as {{.State.order.state}} or {{.State.order.attributes.amount}}.
+	State map[string]any
 }
 
 // bodyTemplateData is a legacy alias kept for internal backward compat.
@@ -182,6 +187,7 @@ func (e *Engine) buildBodyTemplateContext(ctx *Context) (TemplateData, texttmpl.
 		Script:     scriptOutput,
 		Collection: collectionOutput,
 		Validation: validationData,
+		State:      ctx.StateOutput,
 		Method:     ctx.Method,
 		URL:        ctx.RequestURL,
 		RequestID:  ctx.RequestID,

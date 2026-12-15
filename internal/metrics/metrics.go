@@ -59,6 +59,18 @@ var (
 		[]string{"operation_id", "config_name"},
 	)
 
+	// StateMachineEventsTotal counts state machine binding results.
+	// Labels: spec_id, machine_id, event, status. The event label is "query"
+	// for query bindings, and "other" for an event no transition names, so
+	// request data cannot grow the label set.
+	StateMachineEventsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "govirtual_state_machine_events_total",
+			Help: "Total number of state machine binding results, by status.",
+		},
+		[]string{"spec_id", "machine_id", "event", "status"},
+	)
+
 	// UnmatchedRequestsTotal counts requests that matched no registered operation.
 	UnmatchedRequestsTotal = promauto.NewCounter(
 		prometheus.CounterOpts{

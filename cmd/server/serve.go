@@ -25,6 +25,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/proxy"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	gvstore "github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tlsutil"
@@ -208,6 +209,17 @@ func runServe(cmd *cobra.Command, args []string) error {
 		"inactivity_timeout", sessionCfg.InactivityTimeout.String(),
 		"max_sessions", sessionCfg.MaxSessions,
 	)
+	// State machine instances: runtime data kept next to the config. Ending
+	// a session also removes its instances.
+	stateService, closeStates := newStateService(storageType, storagePath, mongoCfg, sessionCfg.InactivityTimeout, serverLog)
+	defer closeStates()
+	stopStateMaintenance := startStateMaintenance(sessionCtx, cat, stateService, serverLog)
+	defer stopStateMaintenance()
+	sessionManager = statemachine.CleanUpSessions(sessionManager, stateService, func(id string, err error) {
+		serverLog.Warn("Removing an ended session's state machine instances failed",
+			"event", "state_session_cleanup_failed", "session_id", id, "error", err)
+	})
+	proxyEngine.SetStateService(stateService)
 	proxyEngine.SetSessionManager(sessionManager, sessionCfg.HeaderName)
 
 	// Build the outbound HTTP client used in proxy/recording mode.
