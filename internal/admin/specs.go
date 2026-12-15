@@ -62,51 +62,92 @@ func (s *Service) ChangeSpec(ctx context.Context, id string, rev int64, apply fu
 // UpdateSpec applies the fields u sets to spec id. Content is not one of
 // them: a content change goes through re-import.
 func (s *Service) UpdateSpec(ctx context.Context, id string, rev int64, u models.SpecUpdate) (*models.Spec, error) {
+	return s.ChangeSpec(ctx, id, rev, func(spec *models.Spec) error { return s.applySpecUpdate(spec, u) })
+}
+
+// SpecConfig is a SpecUpdate plus the settings the admin API keeps on
+// separate endpoints, for callers that set several at once.
+type SpecConfig struct {
+	models.SpecUpdate
+	// EnabledTags replaces the tags whose responses are served.
+	EnabledTags *[]string
+	// Proxy and AI replace one half of the mode policy each, keeping the
+	// other. They apply after SpecUpdate.ModePolicy.
+	Proxy *models.ConditionalModeConfig
+	AI    *models.ConditionalModeConfig
+}
+
+// ConfigureSpec applies c to spec id in one transaction.
+func (s *Service) ConfigureSpec(ctx context.Context, id string, rev int64, c SpecConfig) (*models.Spec, error) {
 	return s.ChangeSpec(ctx, id, rev, func(spec *models.Spec) error {
-		if u.Name != nil {
-			spec.Name = *u.Name
+		if err := s.applySpecUpdate(spec, c.SpecUpdate); err != nil {
+			return err
 		}
-		if u.BasePath != nil {
-			// Operation paths follow: they are derived from the spec.
-			spec.BasePath = *u.BasePath
-		}
-		if u.Description != nil {
-			spec.Description = *u.Description
-		}
-		if u.Enabled != nil {
-			spec.Enabled = *u.Enabled
-		}
-		if u.Tracing != nil {
-			spec.Tracing = *u.Tracing
-		}
-		if u.UseExampleFallback != nil {
-			spec.UseExampleFallback = *u.UseExampleFallback
-		}
-		if u.SignatureHeaders != nil {
-			spec.SignatureHeaders = append([]string{}, (*u.SignatureHeaders)...)
-		}
-		if u.BackendURI != nil {
-			if err := s.SetBackendURI(spec, *u.BackendURI); err != nil {
+		if c.EnabledTags != nil {
+			tags, err := s.ValidateTagList(*c.EnabledTags)
+			if err != nil {
 				return err
 			}
+			spec.EnabledTags = tags
 		}
-		if u.Mode != nil {
-			if err := s.ApplySpecMode(spec, *u.Mode); err != nil {
-				return err
+		if c.Proxy != nil || c.AI != nil {
+			policy := spec.EffectiveModePolicy()
+			if c.Proxy != nil {
+				policy.Proxy = *c.Proxy
 			}
-		}
-		if u.ProxyMode != nil {
-			if err := s.SetProxyMode(spec, *u.ProxyMode); err != nil {
-				return err
+			if c.AI != nil {
+				policy.AI = *c.AI
 			}
-		}
-		if u.ModePolicy != nil {
-			if err := s.SetModePolicy(spec, *u.ModePolicy); err != nil {
-				return err
-			}
+			return s.SetModePolicy(spec, policy)
 		}
 		return nil
 	})
+}
+
+func (s *Service) applySpecUpdate(spec *models.Spec, u models.SpecUpdate) error {
+	if u.Name != nil {
+		spec.Name = *u.Name
+	}
+	if u.BasePath != nil {
+		// Operation paths follow: they are derived from the spec.
+		spec.BasePath = *u.BasePath
+	}
+	if u.Description != nil {
+		spec.Description = *u.Description
+	}
+	if u.Enabled != nil {
+		spec.Enabled = *u.Enabled
+	}
+	if u.Tracing != nil {
+		spec.Tracing = *u.Tracing
+	}
+	if u.UseExampleFallback != nil {
+		spec.UseExampleFallback = *u.UseExampleFallback
+	}
+	if u.SignatureHeaders != nil {
+		spec.SignatureHeaders = append([]string{}, (*u.SignatureHeaders)...)
+	}
+	if u.BackendURI != nil {
+		if err := s.SetBackendURI(spec, *u.BackendURI); err != nil {
+			return err
+		}
+	}
+	if u.Mode != nil {
+		if err := s.ApplySpecMode(spec, *u.Mode); err != nil {
+			return err
+		}
+	}
+	if u.ProxyMode != nil {
+		if err := s.SetProxyMode(spec, *u.ProxyMode); err != nil {
+			return err
+		}
+	}
+	if u.ModePolicy != nil {
+		if err := s.SetModePolicy(spec, *u.ModePolicy); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteSpec deletes spec id with everything attached to it (the catalog

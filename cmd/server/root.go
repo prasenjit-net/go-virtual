@@ -155,6 +155,13 @@ func setDefaults() {
 
 	// State machines
 	viper.SetDefault("stateMachines.maxInstancesPerScope", 10000)
+
+	// MCP endpoint
+	viper.SetDefault("mcp.enabled", false)
+	viper.SetDefault("mcp.token", "")
+	viper.SetDefault("mcp.readOnly", false)
+	viper.SetDefault("mcp.allowedOrigins", []string{})
+	viper.SetDefault("mcp.allowProxyRequests", false)
 }
 
 // bindEnvAliases lets camelCase keys also be set with underscores between
@@ -170,6 +177,9 @@ func bindEnvAliases() {
 		"cors.mock.allowCredentials":         "GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS",
 		"cors.mock.maxAgeSeconds":            "GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS",
 		"stateMachines.maxInstancesPerScope": "GOVIRTUAL_STATE_MACHINES_MAX_INSTANCES_PER_SCOPE",
+		"mcp.readOnly":                       "GOVIRTUAL_MCP_READ_ONLY",
+		"mcp.allowedOrigins":                 "GOVIRTUAL_MCP_ALLOWED_ORIGINS",
+		"mcp.allowProxyRequests":             "GOVIRTUAL_MCP_ALLOW_PROXY_REQUESTS",
 	} {
 		_ = viper.BindEnv(key, env)
 	}

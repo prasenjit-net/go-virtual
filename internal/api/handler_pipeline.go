@@ -2,9 +2,9 @@ package api
 
 import (
 	"net/http"
-	"sort"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -18,7 +18,7 @@ func operationPipeline(c *gin.Context) scopeTarget { return operationTarget(c.Pa
 func responsePipeline(c *gin.Context) scopeTarget  { return responseTarget(c.Param("id")) }
 
 // hasValidations reports whether the target's scope has validation rules.
-func hasValidations(t scopeTarget) bool { return t.scope.Kind() != models.ScopeResponse }
+func hasValidations(t scopeTarget) bool { return admin.HasValidations(t.scope) }
 
 // ListSpecPipeline returns all pipeline steps for a spec scope, sorted by Order.
 func (h *Handler) ListSpecPipeline(c *gin.Context) { h.listPipeline(c, specPipeline(c)) }
@@ -49,49 +49,8 @@ func (h *Handler) listPipeline(c *gin.Context, t scopeTarget) {
 	c.JSON(http.StatusOK, gin.H{"steps": buildPipelineSteps(view, t)})
 }
 
-// buildPipelineSteps merges the scope's bindings, rules, mappings and state
-// machine bindings in the order the proxy runs them: by Order, then
-// models.PipelineStepRank, then by ID.
 func buildPipelineSteps(r catalog.Reader, t scopeTarget) []models.PipelineStep {
-	steps := []models.PipelineStep{}
-	for _, b := range r.Bindings(t.scope) {
-		steps = append(steps, models.PipelineStep{Type: models.PipelineStepScript, Order: b.Order, Script: b})
-	}
-	if hasValidations(t) {
-		for _, v := range r.Validations(t.scope) {
-			steps = append(steps, models.PipelineStep{Type: models.PipelineStepValidation, Order: v.Order, Validation: v})
-		}
-	}
-	for _, m := range r.Mappings(t.scope) {
-		steps = append(steps, models.PipelineStep{Type: models.PipelineStepCollection, Order: m.Order, Collection: m})
-	}
-	for _, b := range r.StateMachineBindings(t.scope) {
-		steps = append(steps, models.PipelineStep{Type: models.PipelineStepState, Order: b.Order, State: b})
-	}
-	sort.SliceStable(steps, func(i, j int) bool {
-		if steps[i].Order != steps[j].Order {
-			return steps[i].Order < steps[j].Order
-		}
-		if ri, rj := models.PipelineStepRank(steps[i].Type), models.PipelineStepRank(steps[j].Type); ri != rj {
-			return ri < rj
-		}
-		return stepID(steps[i]) < stepID(steps[j])
-	})
-	return steps
-}
-
-func stepID(s models.PipelineStep) string {
-	switch {
-	case s.Script != nil:
-		return s.Script.ID
-	case s.Validation != nil:
-		return s.Validation.ID
-	case s.Collection != nil:
-		return s.Collection.ID
-	case s.State != nil:
-		return s.State.ID
-	}
-	return ""
+	return admin.PipelineSteps(r, t.scope)
 }
 
 // reorderPipeline reads a []PipelineReorderItem from the request body and

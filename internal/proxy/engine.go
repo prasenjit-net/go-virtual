@@ -119,6 +119,10 @@ func (e *Engine) SetSessionManager(sm store.SessionRegistry, headerName string) 
 	e.sessionHeaderName = headerName
 }
 
+// SessionHeaderName returns the header that carries the session ID, or ""
+// when sessions are off.
+func (e *Engine) SessionHeaderName() string { return e.sessionHeaderName }
+
 // SetCollectionBackend wires the CollectionBackend into the engine, enabling
 // collection mappings and store.collection() in scripts.
 func (e *Engine) SetCollectionBackend(cb store.CollectionBackend) {
@@ -479,17 +483,29 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"backend_uri", matchedRoute.spec.BackendURI,
 		)
 		record := !matchedRoute.spec.ModePolicy.Proxy.DisableRecording
-		statusCode, respHeaders, respBody, proxyErr := e.recorder.ProxyAndRecord(
-			r.Method,
-			r.URL.Path,
-			r.URL.RawQuery,
-			r.Header,
-			requestBody,
-			matchedRoute.operation,
-			matchedRoute.spec,
-			signature,
-			record,
+		var (
+			statusCode  int
+			respHeaders map[string]string
+			respBody    string
+			proxyErr    error
 		)
+		if proxyBlocked(r.Context()) {
+			// A test request: never reach a real backend.
+			proxyErr = errProxyBlocked
+			proxySkippedReason = ProxyBlockedReason
+		} else {
+			statusCode, respHeaders, respBody, proxyErr = e.recorder.ProxyAndRecord(
+				r.Method,
+				r.URL.Path,
+				r.URL.RawQuery,
+				r.Header,
+				requestBody,
+				matchedRoute.operation,
+				matchedRoute.spec,
+				signature,
+				record,
+			)
+		}
 		if proxyErr != nil {
 			reqLogger.Error("Proxy fallback request failed",
 				"event", "proxy_fallback_failed",
@@ -537,7 +553,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			matchedRoute.spec.ID,
 			matchedRoute.spec.BackendURI,
 		).Inc()
-		if matchedRoute.spec.Tracing {
+		if traced(r.Context(), matchedRoute.spec) {
 			e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 				SpecID:             matchedRoute.spec.ID,
 				SpecName:           matchedRoute.spec.Name,
@@ -703,7 +719,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					matchedRoute.operation.Method,
 					matchedRoute.operation.Path,
 				).Observe(duration.Seconds())
-				if matchedRoute.spec.Tracing {
+				if traced(r.Context(), matchedRoute.spec) {
 					e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 						CollectionResponseAttempts: collAttempts,
 						SpecID:                     matchedRoute.spec.ID,
@@ -782,7 +798,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				matchedRoute.operation.Method,
 				matchedRoute.operation.Path,
 			).Observe(duration.Seconds())
-			if matchedRoute.spec.Tracing {
+			if traced(r.Context(), matchedRoute.spec) {
 				e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 					CollectionResponseAttempts: collAttempts,
 					SpecID:                     matchedRoute.spec.ID,
@@ -863,7 +879,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				matchedRoute.operation.Path,
 			).Observe(duration.Seconds())
 
-			if matchedRoute.spec.Tracing {
+			if traced(r.Context(), matchedRoute.spec) {
 				e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 					CollectionResponseAttempts: collAttempts,
 					SpecID:                     matchedRoute.spec.ID,
@@ -905,7 +921,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		body := `{"error": "No matching response configuration for this request"}`
 		_, _ = w.Write([]byte(body))
-		if matchedRoute.spec.Tracing {
+		if traced(r.Context(), matchedRoute.spec) {
 			e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 				SpecID: matchedRoute.spec.ID, SpecName: matchedRoute.spec.Name,
 				OperationID: matchedRoute.operation.ID, OperationPath: matchedRoute.operation.Path,
@@ -1222,7 +1238,7 @@ func (e *Engine) serveMatchedConfig(
 	)
 
 	// Record trace if tracing is enabled
-	if matchedRoute.spec.Tracing {
+	if traced(r.Context(), matchedRoute.spec) {
 		var sessionTrace *models.SessionTrace
 		if sess != nil {
 			sessionInfo := sess.Info(false)
@@ -1436,7 +1452,7 @@ func (e *Engine) writeRuntimeError(
 	metrics.RequestsTotal.WithLabelValues(route.spec.ID, route.operation.Method, route.operation.Path, metrics.StatusLabel(statusCode)).Inc()
 	metrics.RequestDurationSeconds.WithLabelValues(route.spec.ID, route.operation.Method, route.operation.Path).Observe(duration.Seconds())
 
-	if route.spec.Tracing {
+	if traced(r.Context(), route.spec) {
 		selectedID, selectedName := "", "[collection-response-error]"
 		for _, attempt := range collAttempts {
 			if attempt.Matched {
@@ -1497,6 +1513,12 @@ func (e *Engine) recordTrace(ctx context.Context, rt *route, tr *models.Trace, c
 	}
 	check := e.contract.Check(context.WithoutCancel(ctx), rt.spec, rt.operation, tr, checkResponse)
 	tr.SchemaCheck = check
+	if c := captureFrom(ctx); c != nil {
+		c.set(tr, false)
+	}
+	if !rt.spec.Tracing {
+		return // captured only
+	}
 	logSchemaCheck(rt, tr.ID, check)
 	e.tracingService.RecordTrace(tr)
 }
@@ -1986,7 +2008,8 @@ func (e *Engine) recordUnmatchedTrace(view catalog.Reader, r *http.Request, requ
 		}
 	}
 
-	if !tracingEnabled {
+	capture := captureFrom(r.Context())
+	if !tracingEnabled && capture == nil {
 		return
 	}
 
@@ -2014,5 +2037,13 @@ func (e *Engine) recordUnmatchedTrace(view catalog.Reader, r *http.Request, requ
 			Body:       "404 page not found\n",
 		},
 	}
-	e.tracingService.RecordTrace(trace)
+	if capture != nil {
+		if trace.ID == "" {
+			trace.ID = uuid.New().String()
+		}
+		capture.set(trace, true)
+	}
+	if tracingEnabled {
+		e.tracingService.RecordTrace(trace)
+	}
 }

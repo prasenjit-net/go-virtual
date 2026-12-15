@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -44,7 +45,7 @@ func TestPipelineStateMachineSteps(t *testing.T) {
 	}
 	var got []string
 	for _, s := range decodePipelineSteps(t, w.Body) {
-		got = append(got, string(s.Type)+":"+stepID(s))
+		got = append(got, string(s.Type)+":"+admin.StepID(s))
 		if s.Type == models.PipelineStepState && (s.State == nil || s.Order != s.State.Order) {
 			t.Fatalf("state step = %+v", s)
 		}

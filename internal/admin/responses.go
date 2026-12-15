@@ -94,7 +94,20 @@ func (s *Service) ChangeResponse(ctx context.Context, id string, rev int64, appl
 // UpdateResponse applies the fields u sets to response config id. A
 // collection response is checked against its operation again.
 func (s *Service) UpdateResponse(ctx context.Context, id string, rev int64, u models.ResponseConfigUpdate) (*models.ResponseConfig, error) {
+	return s.updateResponse(ctx, id, rev, u, false)
+}
+
+// UpdateResponseClearingTree is UpdateResponse that also removes the
+// condition tree, so the flat conditions apply again.
+func (s *Service) UpdateResponseClearingTree(ctx context.Context, id string, rev int64, u models.ResponseConfigUpdate) (*models.ResponseConfig, error) {
+	return s.updateResponse(ctx, id, rev, u, true)
+}
+
+func (s *Service) updateResponse(ctx context.Context, id string, rev int64, u models.ResponseConfigUpdate, clearTree bool) (*models.ResponseConfig, error) {
 	return s.ChangeResponse(ctx, id, rev, func(tx *catalog.Tx, cfg *models.ResponseConfig) error {
+		if clearTree {
+			cfg.ConditionTree = nil
+		}
 		if u.Name != nil {
 			cfg.Name = *u.Name
 		}

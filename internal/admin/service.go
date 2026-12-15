@@ -17,6 +17,8 @@ import (
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/collectionresponse"
 	"github.com/prasenjit/go-virtual/internal/parser"
+	"github.com/prasenjit/go-virtual/internal/proxy"
+	"github.com/prasenjit/go-virtual/internal/template"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
@@ -30,6 +32,8 @@ type Config struct {
 	AI *ai.Generator
 	// Tracing has a deleted spec's traces cleared. Nil skips that.
 	Tracing *tracing.Service
+	// Proxy serves SendTestRequest. Nil refuses test requests.
+	Proxy *proxy.Engine
 }
 
 // Service makes configuration changes through the catalog.
@@ -39,6 +43,8 @@ type Service struct {
 	collResp *collectionresponse.Service
 	ai       *ai.Generator
 	tracing  *tracing.Service
+	proxy    *proxy.Engine
+	tmpl     *template.Engine
 }
 
 // New returns a Service for cfg.
@@ -49,6 +55,8 @@ func New(cfg Config) *Service {
 		collResp: cfg.CollectionResponses,
 		ai:       cfg.AI,
 		tracing:  cfg.Tracing,
+		proxy:    cfg.Proxy,
+		tmpl:     template.NewEngine(),
 	}
 }
 

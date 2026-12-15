@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/ai"
 	"github.com/prasenjit/go-virtual/internal/archive"
 	"github.com/prasenjit/go-virtual/internal/catalog"
@@ -86,6 +87,19 @@ func NewRouter(cfg RouterConfig) *Router {
 	r.setupRoutes()
 
 	return r
+}
+
+// Admin returns the configuration facade the admin API writes through,
+// for the MCP server to share.
+func (r *Router) Admin() *admin.Service { return r.handler.admin }
+
+// MountMCP serves h at /_mcp. Headless mode serves no admin surface, so
+// there it does nothing.
+func (r *Router) MountMCP(h http.Handler) {
+	if r.headless || h == nil {
+		return
+	}
+	r.engine.Any("/_mcp", gin.WrapH(h))
 }
 
 // setupRoutes configures all routes

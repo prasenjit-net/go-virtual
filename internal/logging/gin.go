@@ -91,6 +91,8 @@ func classifyArea(requestPath string) string {
 		return "metrics"
 	case strings.HasPrefix(requestPath, "/_api/"):
 		return "admin-api"
+	case requestPath == "/_mcp" || strings.HasPrefix(requestPath, "/_mcp/"):
+		return "mcp"
 	case strings.HasPrefix(requestPath, "/_ui/"):
 		if hasStaticExtension(requestPath) {
 			return "ui-asset"

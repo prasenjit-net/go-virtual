@@ -1,12 +1,19 @@
 package main
 
 import (
+	"io/fs"
+	"net/http"
+	"os"
 	"strings"
 
 	"github.com/spf13/viper"
 
+	govirtual "github.com/prasenjit/go-virtual"
 	"github.com/prasenjit/go-virtual/internal/ai"
+	"github.com/prasenjit/go-virtual/internal/api"
 	"github.com/prasenjit/go-virtual/internal/config"
+	mcpserver "github.com/prasenjit/go-virtual/internal/mcp"
+	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
 func loadAIConfig() ai.Config {
@@ -73,6 +80,37 @@ func loadCORSConfig() (config.CORSConfig, error) {
 	}
 	cfg.Normalize()
 	return cfg, cfg.Validate()
+}
+
+func loadMCPConfig() (config.MCPConfig, error) {
+	cfg := config.MCPConfig{
+		Enabled:            viper.GetBool("mcp.enabled"),
+		Token:              viper.GetString("mcp.token"),
+		ReadOnly:           viper.GetBool("mcp.readOnly"),
+		AllowedOrigins:     viper.GetStringSlice("mcp.allowedOrigins"),
+		AllowProxyRequests: viper.GetBool("mcp.allowProxyRequests"),
+	}
+	cfg.Normalize()
+	return cfg, cfg.Validate()
+}
+
+// newMCPHandler builds the MCP server on the router's configuration facade.
+// Its guides come from the docs the server serves at /_docs.
+func newMCPHandler(router *api.Router, tracingService *tracing.Service, cfg config.MCPConfig, devMode bool) http.Handler {
+	var docs fs.FS
+	if devMode {
+		docs = os.DirFS("./docs")
+	} else if sub, err := fs.Sub(govirtual.EmbeddedDocs, "docs"); err == nil {
+		docs = sub
+	}
+	srv := mcpserver.NewServer(mcpserver.Options{
+		Admin:              router.Admin(),
+		Tracing:            tracingService,
+		Docs:               docs,
+		ReadOnly:           cfg.ReadOnly,
+		AllowProxyRequests: cfg.AllowProxyRequests,
+	})
+	return mcpserver.Handler(srv, mcpserver.HTTPOptions{Token: cfg.Token, AllowedOrigins: cfg.AllowedOrigins})
 }
 
 func firstNonEmpty(values ...string) string {

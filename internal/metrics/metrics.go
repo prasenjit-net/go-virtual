@@ -78,6 +78,27 @@ var (
 			Help: "Total number of requests that did not match any registered operation.",
 		},
 	)
+
+	// MCPToolCallsTotal counts MCP tool calls.
+	// Labels: tool, result ("ok" or an error class such as "invalid").
+	MCPToolCallsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "govirtual_mcp_tool_calls_total",
+			Help: "Total number of MCP tool calls.",
+		},
+		[]string{"tool", "result"},
+	)
+
+	// MCPToolDurationSeconds tracks MCP tool call latency.
+	// Labels: tool.
+	MCPToolDurationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "govirtual_mcp_tool_duration_seconds",
+			Help:    "MCP tool call duration in seconds.",
+			Buckets: prometheus.DefBuckets,
+		},
+		[]string{"tool"},
+	)
 )
 
 // StatusLabel converts an HTTP status code integer to the string label used in metrics.

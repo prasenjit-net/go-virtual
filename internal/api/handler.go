@@ -93,6 +93,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		CollectionResponses: h.collResponseSvc,
 		AI:                  cfg.AIGenerator,
 		Tracing:             cfg.TracingService,
+		Proxy:               cfg.ProxyEngine,
 	})
 	return h
 }
