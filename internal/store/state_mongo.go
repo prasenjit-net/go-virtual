@@ -38,8 +38,9 @@ type stateDoc struct {
 // <prefix>states, one document per instance. Compare-and-set is a filter on
 // the version, so it holds across server instances sharing the database.
 type MongoStateBackend struct {
-	col *mongo.Collection
-	now func() time.Time
+	col    *mongo.Collection
+	client *mongo.Client // set when the backend owns its connection
+	now    func() time.Time
 }
 
 // NewMongoStateBackend returns an instance store on the database db.
@@ -66,7 +67,28 @@ func NewMongoStateBackendFromConfig(cfg config.MongoConfig) (*MongoStateBackend,
 		_ = client.Disconnect(context.Background())
 		return nil, fmt.Errorf("mongo state backend: ping: %w", err)
 	}
-	return NewMongoStateBackend(client.Database(cfg.Database), cfg.CollectionPrefix), nil
+	b := NewMongoStateBackend(client.Database(cfg.Database), cfg.CollectionPrefix)
+	b.client = client
+	return b, nil
+}
+
+// Close disconnects a backend made by NewMongoStateBackendFromConfig.
+func (m *MongoStateBackend) Close() error {
+	if m.client == nil {
+		return nil
+	}
+	return m.client.Disconnect(context.Background())
+}
+
+// EnsureStateIndexes connects with cfg and creates the instance store's
+// indexes. It is for "go-virtual init" and "serve --setup".
+func EnsureStateIndexes(ctx context.Context, cfg config.MongoConfig) error {
+	b, err := NewMongoStateBackendFromConfig(cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = b.Close() }()
+	return b.EnsureIndexes(ctx)
 }
 
 // EnsureIndexes creates the indexes List, counts and the expiry sweep use,

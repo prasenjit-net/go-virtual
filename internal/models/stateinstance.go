@@ -81,3 +81,46 @@ func (i *StateInstance) Clone() *StateInstance {
 	}
 	return &c
 }
+
+// StateMachineTrace records what one state machine binding did in a request.
+type StateMachineTrace struct {
+	BindingID   string `json:"bindingId"`
+	BindingName string `json:"bindingName,omitempty"`
+	MachineID   string `json:"machineId"`
+	MachineName string `json:"machineName,omitempty"`
+	OutputKey   string `json:"outputKey"`
+	// Scope is where the binding is attached: "spec", "operation" or
+	// "response".
+	Scope string `json:"scope"`
+	// Mode is BindingModeEvent or BindingModeQuery.
+	Mode string `json:"mode"`
+	// InstanceScope is "global" or "session:<id>".
+	InstanceScope string `json:"instanceScope,omitempty"`
+	InstanceKey   string `json:"instanceKey,omitempty"`
+	Event         string `json:"event,omitempty"`
+	// EventAttributes are the attribute names the event carried. Values are
+	// in the request the trace already holds.
+	EventAttributes []string `json:"eventAttributes,omitempty"`
+	Status          string   `json:"status"`
+	Reason          string   `json:"reason,omitempty"`
+	Detail          string   `json:"detail,omitempty"`
+	PreviousState   string   `json:"previousState,omitempty"`
+	State           string   `json:"state,omitempty"`
+	Transition      string   `json:"transition,omitempty"`
+	Created         bool     `json:"created,omitempty"`
+	Version         int64    `json:"version,omitempty"`
+	// Candidates are the transitions tried, in order, and whether each
+	// guard held.
+	Candidates []StateTraceCandidate `json:"candidates,omitempty"`
+	// Missing names the request sources that were empty, such as the
+	// instance key's, when the binding could not run.
+	Missing    string  `json:"missing,omitempty"`
+	DurationMs float64 `json:"durationMs"`
+}
+
+// StateTraceCandidate is one transition tried for an event.
+type StateTraceCandidate struct {
+	Transition string `json:"transition"`
+	To         string `json:"to"`
+	GuardHeld  bool   `json:"guardHeld"`
+}

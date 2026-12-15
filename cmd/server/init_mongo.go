@@ -9,6 +9,7 @@ import (
 
 	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/storage"
+	gvstore "github.com/prasenjit/go-virtual/internal/store"
 )
 
 func initMongoIndexes(uri, database string) {
@@ -30,9 +31,13 @@ func initMongoIndexes(uri, database string) {
 		return
 	}
 	defer ms.Close()
-	if err := ms.EnsureIndexes(ctx); err != nil {
+	err = ms.EnsureIndexes(ctx)
+	if err == nil {
+		err = gvstore.EnsureStateIndexes(ctx, cfg)
+	}
+	if err != nil {
 		fmt.Printf("warning: index creation failed (%v)\n", err)
-		fmt.Println("  The server works without the index.")
+		fmt.Println("  The server works without the indexes.")
 		fmt.Println("  Grant createIndex privilege and re-run `go-virtual init` to create them.")
 		return
 	}

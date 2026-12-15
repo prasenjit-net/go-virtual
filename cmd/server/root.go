@@ -152,6 +152,9 @@ func setDefaults() {
 	viper.SetDefault("cors.mock.exposedHeaders", config.DefaultMockCORSExposedHeaders)
 	viper.SetDefault("cors.mock.allowCredentials", false)
 	viper.SetDefault("cors.mock.maxAgeSeconds", config.DefaultMockCORSMaxAgeSeconds)
+
+	// State machines
+	viper.SetDefault("stateMachines.maxInstancesPerScope", 10000)
 }
 
 // bindEnvAliases lets camelCase keys also be set with underscores between
@@ -159,13 +162,14 @@ func setDefaults() {
 // not GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS.
 func bindEnvAliases() {
 	for key, env := range map[string]string{
-		"cors.admin.allowedOrigins":  "GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS",
-		"cors.mock.allowedOrigins":   "GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS",
-		"cors.mock.allowedMethods":   "GOVIRTUAL_CORS_MOCK_ALLOWED_METHODS",
-		"cors.mock.allowedHeaders":   "GOVIRTUAL_CORS_MOCK_ALLOWED_HEADERS",
-		"cors.mock.exposedHeaders":   "GOVIRTUAL_CORS_MOCK_EXPOSED_HEADERS",
-		"cors.mock.allowCredentials": "GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS",
-		"cors.mock.maxAgeSeconds":    "GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS",
+		"cors.admin.allowedOrigins":          "GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS",
+		"cors.mock.allowedOrigins":           "GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS",
+		"cors.mock.allowedMethods":           "GOVIRTUAL_CORS_MOCK_ALLOWED_METHODS",
+		"cors.mock.allowedHeaders":           "GOVIRTUAL_CORS_MOCK_ALLOWED_HEADERS",
+		"cors.mock.exposedHeaders":           "GOVIRTUAL_CORS_MOCK_EXPOSED_HEADERS",
+		"cors.mock.allowCredentials":         "GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS",
+		"cors.mock.maxAgeSeconds":            "GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS",
+		"stateMachines.maxInstancesPerScope": "GOVIRTUAL_STATE_MACHINES_MAX_INSTANCES_PER_SCOPE",
 	} {
 		_ = viper.BindEnv(key, env)
 	}

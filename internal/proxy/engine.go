@@ -29,6 +29,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/parser"
 	"github.com/prasenjit/go-virtual/internal/scripting"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/stats"
 	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/template"
@@ -50,6 +51,7 @@ type Engine struct {
 	collectionExecutor  *collection.Executor
 	collResponseService *collectionresponse.Service // nil until SetCollectionBackend is called
 	sessionManager      store.SessionRegistry       // nil when Phase 2 is not configured
+	stateService        *statemachine.Service       // nil: state machine bindings do not run
 	sessionHeaderName   string
 	recorder            *Recorder
 	aiGenerator         *ai.Generator
@@ -297,6 +299,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"operation_id", matchedRoute.operation.ID,
 		"operation_path", matchedRoute.operation.Path,
 	)
+	// State machine results travel with the request, so every later step
+	// and every trace written for it can reach them.
+	smRun := newMachineRun()
+	r = r.WithContext(withMachineRun(r.Context(), smRun))
 	reqLogger.Debug("Matched proxy route",
 		"event", "proxy_route_matched",
 		"path_params", pathParams,
@@ -591,6 +597,16 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"event", "op_pipeline_executed",
 		"step_count", len(scriptTraces)+len(validationTraces)+len(earlyCollectionTraces),
 	)
+
+	// ⑥.7 State machine bindings: spec, then operation. Their results feed
+	// response matching (source "state") and templates (.State).
+	{
+		vals := &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody, reqData: reqData}
+		e.runMachineBindings(view, matchedRoute.spec.ID, "spec",
+			view.StateMachineBindings(models.SpecScope(matchedRoute.spec.ID)), vals, sess, smRun)
+		e.runMachineBindings(view, matchedRoute.spec.ID, "operation",
+			view.StateMachineBindings(models.OperationScope(matchedRoute.operation.ID)), vals, sess, smRun)
+	}
 
 	// ⑦ Configured response matching — non-recorded configs only; uses ScriptOutput + ValidationOutput + CollectionOutput.
 	// Collection Responses run their primary query inline here: a non-empty
@@ -1007,6 +1023,11 @@ func (e *Engine) serveMatchedConfig(
 			r.Context(), view, "response", view.Bindings(scope), nil, view.Mappings(scope),
 			scriptInput, respCollReq, sessForResp, respReqData,
 		)
+		// ⑦.7 Response state machine bindings: only for the chosen response.
+		if run := machineRunFrom(r.Context()); run != nil {
+			vals := &requestValues{pathParams: pathParams, query: r.URL.Query(), headers: r.Header, body: requestBody, reqData: respReqData}
+			e.runMachineBindings(view, matchedRoute.spec.ID, "response", view.StateMachineBindings(scope), vals, sessForResp, run)
+		}
 		scriptTraces = append(scriptTraces, respScriptTraces...)
 		collectionTraces = append(collectionTraces, respCollTraces...)
 		pipelineTrace = append(pipelineTrace, respPipelineItems...)
@@ -1051,6 +1072,7 @@ func (e *Engine) serveMatchedConfig(
 		ScriptOutput:     scriptOutput,
 		CollectionOutput: collectionOutput,
 		ValidationOutput: validationOutput,
+		StateOutput:      machineRunFrom(r.Context()).outputs(),
 		Method:           r.Method,
 		RequestURL:       r.URL.String(),
 		RequestID:        requestID,
@@ -1471,6 +1493,9 @@ func (e *Engine) writeRuntimeError(
 func (e *Engine) recordTrace(ctx context.Context, rt *route, tr *models.Trace, checkResponse bool) {
 	if tr.ID == "" {
 		tr.ID = uuid.New().String()
+	}
+	if run := machineRunFrom(ctx); run != nil && len(run.traces) > 0 {
+		tr.StateMachines = append([]models.StateMachineTrace(nil), run.traces...)
 	}
 	check := e.contract.Check(context.WithoutCancel(ctx), rt.spec, rt.operation, tr, checkResponse)
 	tr.SchemaCheck = check

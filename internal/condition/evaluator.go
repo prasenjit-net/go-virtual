@@ -30,6 +30,7 @@ type RequestData struct {
 	ScriptOutput     map[string]any                      // Operation-level script output, available as source=script conditions
 	ValidationOutput map[string]*models.ValidationResult // Populated at step ⑥ after validation rules run
 	CollectionOutput map[string]any                      // Spec/operation-level collection output, populated at step ⑥.5
+	StateOutput      map[string]any                      // State machine binding results, populated at step ⑥.7
 }
 
 // EvaluateAll evaluates all conditions against request data
@@ -147,6 +148,25 @@ func (e *Evaluator) extractValue(source, key string, data *RequestData) string {
 			return result.String()
 		}
 		return ""
+	case models.SourceState:
+		// key format: "<outputKey>.<field>", e.g. "order._status" or
+		// "order.attributes.amount". A null attribute reads as "null", so
+		// exists holds for it, as in guards.
+		if len(data.StateOutput) == 0 {
+			return ""
+		}
+		stateJSON, err := json.Marshal(data.StateOutput)
+		if err != nil {
+			return ""
+		}
+		result := gjson.GetBytes(stateJSON, key)
+		if !result.Exists() {
+			return ""
+		}
+		if result.Type == gjson.Null {
+			return "null"
+		}
+		return result.String()
 	default:
 		return ""
 	}
