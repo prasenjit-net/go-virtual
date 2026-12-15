@@ -152,9 +152,9 @@ func (tx *Tx) deleteTree(kind models.Kind, id string) {
 // reattached, which Put refuses while configuration would be left behind.
 //
 // Moved are responses, operation settings, and the script bindings,
-// collection mappings and validation rules scoped to the operation.
-// Response-scoped bindings and mappings follow their response, whose ID does
-// not change. If the target already has operation settings, they are kept
+// collection mappings, validation rules and state machine bindings scoped to
+// the operation. Response-scoped bindings and mappings follow their
+// response, whose ID does not change. If the target already has operation settings, they are kept
 // and the source's are dropped.
 //
 // Every source must be an operation ID of the spec before the change (a
@@ -282,6 +282,18 @@ func (tx *Tx) moveOperationConfig(from, to string) error {
 			return err
 		}
 	}
+	for _, id := range sortedIDs(tx.s.entities[models.KindStateMachineBinding]) {
+		b := tx.s.get(models.KindStateMachineBinding, id).(*models.StateMachineBinding)
+		if b.OperationID != from {
+			continue
+		}
+		moved := clone(b)
+		moved.OperationID = to
+		moved.Rev = 0
+		if err := tx.Put(moved); err != nil {
+			return err
+		}
+	}
 	if set := tx.s.settings(from); set != nil {
 		if tx.s.settings(to) == nil {
 			moved := clone(set)
@@ -313,7 +325,7 @@ func (tx *Tx) DeleteOperationConfig(opID string) error {
 			tx.deleteTree(models.KindResponse, id)
 		}
 	}
-	for _, kind := range []models.Kind{models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule} {
+	for _, kind := range scopedKinds {
 		for _, id := range sortedIDs(tx.s.entities[kind]) {
 			if e := tx.s.get(kind, id); e != nil && scopeOf(e).OperationID == opID {
 				tx.deleteTree(kind, id)

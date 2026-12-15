@@ -41,6 +41,9 @@ func attachAll(t *testing.T, c *Catalog, opID string) {
 			&models.CollectionMapping{ID: "m-op", OperationID: opID},
 			&models.CollectionMapping{ID: "m-resp", ResponseConfigID: "r1"},
 			&models.ValidationRule{ID: "v-op", OperationID: opID},
+			testMachine("sm", "s1", "machine"),
+			testBinding("smb-op", "sm", models.Scope{OperationID: opID}, "op"),
+			testBinding("smb-resp", "sm", models.Scope{ResponseConfigID: "r1"}, "resp"),
 		} {
 			if err := tx.Put(e); err != nil {
 				return err
@@ -69,8 +72,11 @@ func assertAttached(t *testing.T, r Reader, opID string) {
 	if got := r.Validations(op); len(got) != 1 || got[0].ID != "v-op" {
 		t.Errorf("validations on %s = %+v", opID, got)
 	}
+	if got := r.StateMachineBindings(op); len(got) != 1 || got[0].ID != "smb-op" {
+		t.Errorf("state machine bindings on %s = %+v", opID, got)
+	}
 	resp := models.Scope{ResponseConfigID: "r1"}
-	if len(r.Bindings(resp)) != 1 || len(r.Mappings(resp)) != 1 {
+	if len(r.Bindings(resp)) != 1 || len(r.Mappings(resp)) != 1 || len(r.StateMachineBindings(resp)) != 1 {
 		t.Errorf("response-scoped config not kept")
 	}
 }
@@ -79,7 +85,8 @@ func assertAttached(t *testing.T, r Reader, opID string) {
 func assertNothingOn(t *testing.T, r Reader, opID string) {
 	t.Helper()
 	op := models.Scope{OperationID: opID}
-	if len(r.Responses(opID)) != 0 || len(r.Bindings(op)) != 0 || len(r.Mappings(op)) != 0 || len(r.Validations(op)) != 0 {
+	if len(r.Responses(opID)) != 0 || len(r.Bindings(op)) != 0 || len(r.Mappings(op)) != 0 || len(r.Validations(op)) != 0 ||
+		len(r.StateMachineBindings(op)) != 0 {
 		t.Errorf("configuration left on %s", opID)
 	}
 	if _, ok := r.OperationSettings(opID); ok {
@@ -372,12 +379,17 @@ func TestDeleteOperationConfig(t *testing.T) {
 	if _, ok := v.Script("sc"); !ok {
 		t.Error("the script itself was deleted")
 	}
+	if _, ok := v.StateMachine("sm"); !ok {
+		t.Error("the state machine itself was deleted")
+	}
 	stored := backendRefs(t, b)
 	for _, r := range []storage.RecordRef{
 		{Kind: models.KindResponse, ID: "r1"},
 		{Kind: models.KindOperationSettings, ID: "o1"},
 		{Kind: models.KindScriptBinding, ID: "b-resp"},
 		{Kind: models.KindValidationRule, ID: "v-op"},
+		{Kind: models.KindStateMachineBinding, ID: "smb-op"},
+		{Kind: models.KindStateMachineBinding, ID: "smb-resp"},
 	} {
 		if _, ok := stored[r]; ok {
 			t.Errorf("%s still stored", r)
@@ -398,7 +410,8 @@ func TestDeleteSpecCascadesThroughOrphans(t *testing.T) {
 	for r := range backendRefs(t, b) {
 		switch r.Kind {
 		case models.KindSpec, models.KindResponse, models.KindOperationSettings,
-			models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule:
+			models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule,
+			models.KindStateMachine, models.KindStateMachineBinding:
 			t.Errorf("%s still stored", r)
 		}
 	}

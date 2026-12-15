@@ -15,8 +15,8 @@ func TestKindValid(t *testing.T) {
 	if Kind("operation").Valid() {
 		t.Error("operations are derived, not a stored kind")
 	}
-	if len(AllKinds) != 9 {
-		t.Errorf("AllKinds has %d kinds, want 9", len(AllKinds))
+	if len(AllKinds) != 11 {
+		t.Errorf("AllKinds has %d kinds, want 11", len(AllKinds))
 	}
 }
 
