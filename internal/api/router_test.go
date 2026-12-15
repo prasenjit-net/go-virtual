@@ -45,6 +45,38 @@ func TestRouter_CORSOptions(t *testing.T) {
 	}
 }
 
+// A client on another origin sends its revision in If-Match and reads the
+// new one from ETag: the preflight must allow the one, and responses must
+// expose the other.
+func TestRouter_CORSRevisionHeaders(t *testing.T) {
+	router := setupTestRouter(t)
+
+	req := httptest.NewRequest("OPTIONS", "/_api/specs/x", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	req.Header.Set("Access-Control-Request-Method", "PUT")
+	req.Header.Set("Access-Control-Request-Headers", "content-type,if-match")
+	w := httptest.NewRecorder()
+	router.Handler().ServeHTTP(w, req)
+
+	allowed := map[string]bool{}
+	for _, h := range strings.Split(w.Header().Get("Access-Control-Allow-Headers"), ",") {
+		allowed[strings.ToLower(strings.TrimSpace(h))] = true
+	}
+	for _, h := range []string{"content-type", "if-match"} {
+		if !allowed[h] {
+			t.Errorf("preflight does not allow %s: %q", h, w.Header().Get("Access-Control-Allow-Headers"))
+		}
+	}
+
+	req = httptest.NewRequest("GET", "/_api/specs", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	w = httptest.NewRecorder()
+	router.Handler().ServeHTTP(w, req)
+	if exposed := w.Header().Get("Access-Control-Expose-Headers"); !strings.Contains(exposed, "ETag") {
+		t.Errorf("ETag is not exposed: %q", exposed)
+	}
+}
+
 func TestRouter_StatsStreamRoute(t *testing.T) {
 	router := setupTestRouter(t)
 

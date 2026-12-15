@@ -403,12 +403,15 @@ func (r *Router) Handler() http.Handler {
 	return r.engine
 }
 
-// corsMiddleware adds CORS headers
+// corsMiddleware adds CORS headers. Admin API writes carry the revision
+// they are based on in If-Match and answer with it in ETag, so a client on
+// another origin must be allowed to send the one and read the other.
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
+		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization, If-Match")
+		c.Header("Access-Control-Expose-Headers", "ETag, Content-Disposition")
 		c.Header("Access-Control-Max-Age", "86400")
 
 		if c.Request.Method == "OPTIONS" {
