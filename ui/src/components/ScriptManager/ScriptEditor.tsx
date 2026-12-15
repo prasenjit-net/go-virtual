@@ -9,7 +9,7 @@ import {
     Settings, GripHorizontal
 } from 'lucide-react'
 import clsx from 'clsx'
-import { scriptsApi, aiApi } from '../../services/api'
+import { scriptsApi, aiApi, specsApi } from '../../services/api'
 import type { AIStatus, Script } from '../../types'
 import AIScriptModal from './AIScriptModal'
 import { useIsDark } from '../../hooks/useIsDark'
@@ -108,6 +108,18 @@ function registerStarlarkCompletions(monaco: Monaco) {
                 ]}
             }
 
+            // state_machine.*
+            if (/\bstate_machine\.$/.test(textBefore) || /\bstate_machine\.\w+$/.test(textBefore)) {
+                return { suggestions: [
+                    s('send', CIK.Method, 'state_machine.send(name, key, event, attributes?, idempotency_key?) → dict',
+                        'send("${1:order}", key=${2:req.path("id", "")}, event="${3:pay}")',
+                        'Send an event to an instance of one of the spec\'s machines, as a binding does. The result always has _status: applied, duplicate, rejected, skipped or error.'),
+                    s('get', CIK.Method, 'state_machine.get(name, key) → dict',
+                        'get("${1:order}", key=${2:req.path("id", "")})',
+                        'Read an instance without changing it. _status is found or not_found.'),
+                ]}
+            }
+
             // validate.*
             if (/\bvalidate\.$/.test(textBefore) || /\bvalidate\.\w+$/.test(textBefore)) {
                 const validateMethods = [
@@ -199,6 +211,7 @@ function registerStarlarkCompletions(monaco: Monaco) {
                 s('store',    CIK.Module,   'session key-value store',  'store',    'Per-request session store. Methods: get, set, has, delete, keys, collection.'),
                 s('datetime', CIK.Module,   'datetime utilities',       'datetime', 'datetime module. Access: datetime.date, datetime.datetime, datetime.timedelta.'),
                 s('validate', CIK.Module,   'value validation helpers', 'validate', 'validate module. Methods: matches, regex, is_email, is_uuid, is_url, …'),
+                s('state_machine', CIK.Module, 'the spec\'s state machines', 'state_machine', 'state_machine module. Methods: send(name, key, event, attributes?, idempotency_key?), get(name, key).'),
 
                 // req variable — appears in run(req) context
                 s('req', CIK.Variable, 'request object', 'req', 'Request object with callable attrs: req.path(key,default), req.query(key,default), req.header(key,default), req.body([path,default])'),
@@ -261,6 +274,8 @@ export default function ScriptEditor() {
     const [testQuery, setTestQuery] = useState('{}')
     const [testHeader, setTestHeader] = useState('{}')
     const [testBody, setTestBody] = useState('null')
+    // The spec whose state machines a test may use ("" for none).
+    const [testSpec, setTestSpec] = useState('')
     const [testResult, setTestResult] = useState<{ output: any; durationMs: number; error: string | null; logs?: string[] } | null>(null)
     const [isTesting, setIsTesting] = useState(false)
 
@@ -392,14 +407,14 @@ export default function ScriptEditor() {
             try { parsedHeader = JSON.parse(testHeader) } catch { /* ignore */ }
             try { parsedBody = JSON.parse(testBody) } catch { /* ignore */ }
             const input = { path: parsedPath, query: parsedQuery, header: parsedHeader, body: parsedBody }
-            const result = await scriptsApi.testSource(currentSource, currentTimeout, input)
+            const result = await scriptsApi.testSource(currentSource, currentTimeout, input, testSpec || undefined)
             setTestResult(result)
         } catch (e) {
             setTestResult({ output: null, durationMs: 0, error: (e as Error).message })
         } finally {
             setIsTesting(false)
         }
-    }, [testPath, testQuery, testHeader, testBody])
+    }, [testPath, testQuery, testHeader, testBody, testSpec])
 
     const handleIdeDragStart = (e: React.MouseEvent) => {
         ideDragRef.current = { startY: e.clientY, startHeight: ideBottomHeight }
@@ -694,6 +709,7 @@ export default function ScriptEditor() {
                                             />
                                         </div>
                                     </div>
+                                    <TestSpecPicker value={testSpec} onChange={setTestSpec} />
 
                                     {testResult && (
                                         <div className="space-y-2">
@@ -1022,6 +1038,7 @@ export default function ScriptEditor() {
                                     placeholder='{"name": "Alice"}' />
                             </div>
                         </div>
+                        <TestSpecPicker value={testSpec} onChange={setTestSpec} />
                         <button
                             onClick={handleTest}
                             disabled={isTesting}
@@ -1252,6 +1269,18 @@ function BuiltinReferenceContent() {
                 </div>
             </RefSection>
 
+            <RefSection title="state_machine module">
+                <div className="space-y-0.5">
+                    <RefEntry sig='state_machine.send("order", key, "pay", attributes={"amount": 42}, idempotency_key=None)' ret="dict"
+                        desc="Send an event, as a binding does: _status, state, previousState, reason, attributes, …" />
+                    <RefEntry sig='state_machine.get("order", key)' ret="dict" desc="Read an instance: _status is found or not_found" />
+                </div>
+                <div className="mt-2 text-xs text-gray-500 dark:text-slate-400">
+                    Machines are those of the request's spec, found by name, in the request's session (global machines need none).
+                    In a test, choose a spec: its machines start with no instances, and nothing the test sends is kept.
+                </div>
+            </RefSection>
+
             <RefSection title="validate module">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6">
                     <div className="space-y-0.5">
@@ -1307,5 +1336,21 @@ function RefEntry({ sig, ret, desc }: { sig: string; ret?: string; desc?: string
             {ret && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono shrink-0">→ {ret}</span>}
             {desc && <span className="text-gray-400 dark:text-slate-500">{desc}</span>}
         </div>
+    )
+}
+
+/** Chooses the spec whose state machines a script test can use. */
+function TestSpecPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+    const { data: specs = [] } = useQuery({ queryKey: ['specs'], queryFn: specsApi.list })
+    return (
+        <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
+            State machines from
+            <select value={value} onChange={(e) => onChange(e.target.value)}
+                className="px-2 py-1 text-xs border border-gray-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100">
+                <option value="">no spec</option>
+                {specs.map((sp) => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
+            </select>
+            <span className="text-gray-400 dark:text-slate-500">instances start empty and are not kept</span>
+        </label>
     )
 }

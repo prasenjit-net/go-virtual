@@ -214,3 +214,28 @@ func TestStateMachineBindingsWithoutService(t *testing.T) {
 		t.Fatalf("instances stored without a service: %v", n)
 	}
 }
+
+// A script uses the spec's machines through the state_machine module, in
+// the request's scope, with the same instances as bindings.
+func TestStateMachineFromScript(t *testing.T) {
+	f := newSMFixture(t)
+	f.insert(t,
+		&models.Script{ID: "s-ship", Name: "ship", Enabled: true, Source: `
+def run(req):
+    r = state_machine.send("order", key=req.path("id", ""), event="ship")
+    o = state_machine.get("order", key=req.path("id", ""))
+    missing = state_machine.get("nope", key="x")
+    return {"status": r["_status"], "reason": r["reason"], "state": o["state"], "missing": missing["reason"]}
+`},
+		&models.ScriptBinding{ID: "sb-ship", OperationID: f.shipOp, ScriptID: "s-ship", OutputKey: "ship", Enabled: true},
+		&models.ResponseConfig{ID: "ship-200", OperationID: f.shipOp, StatusCode: 200, Enabled: true,
+			Body: `{{.Script.ship.status}}/{{.Script.ship.reason}} {{.Script.ship.state}} {{.Script.ship.missing}}`},
+	)
+
+	// No instance yet: ship is not a transition from the initial state.
+	expect(t, f.do("POST", "/shop/orders/o-1/ship", ""), 200, "rejected/no_transition  not_found")
+	expect(t, f.do("POST", "/shop/orders/o-1/pay", `{"amount": 3}`), 200, "paid 3 v1")
+	expect(t, f.do("POST", "/shop/orders/o-1/ship", ""), 200, "applied/ shipped not_found")
+	// The binding reads what the script did.
+	expect(t, f.do("GET", "/shop/orders/o-1", ""), 200, "found:shipped")
+}

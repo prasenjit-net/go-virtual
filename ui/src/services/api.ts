@@ -515,16 +515,17 @@ export const scriptsApi = {
         return handleResponse<{ valid: boolean; error: string | null }>(response);
     },
 
+    /** specId, when given, lets the script use that spec's state machines (with instances that last only for the test). */
     testSource: async (source: string, timeout: number, input: {
         path?: Record<string, string>;
         query?: Record<string, string>;
         header?: Record<string, string>;
         body?: unknown;
-    }) => {
+    }, specId?: string) => {
         const response = await fetch(`${API_BASE}/scripts/test-source`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ source, timeout, input }),
+            body: JSON.stringify({ source, timeout, input, ...(specId ? { specId } : {}) }),
         });
         return handleResponse<{ output: unknown; durationMs: number; logs?: string[]; error: string | null }>(response);
     },
@@ -534,11 +535,11 @@ export const scriptsApi = {
         query?: Record<string, string>;
         header?: Record<string, string>;
         body?: unknown;
-    }) => {
+    }, specId?: string) => {
         const response = await fetch(`${API_BASE}/scripts/${id}/test`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ input }),
+            body: JSON.stringify({ input, ...(specId ? { specId } : {}) }),
         });
         return handleResponse<{ output: unknown; durationMs: number; error: string | null }>(response);
     },

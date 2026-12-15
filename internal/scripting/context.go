@@ -12,6 +12,10 @@ type ScriptInput struct {
 	Query  map[string]string
 	Header map[string]string
 	Body   any // map[string]any if JSON, raw string otherwise
+
+	// Machines backs the state_machine module: the spec's machines in the
+	// request's scope. Nil makes every state_machine call fail.
+	Machines Machines `json:"-"`
 }
 
 // BuildInput constructs a ScriptInput from an incoming request and the already-read body string.

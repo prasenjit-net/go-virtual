@@ -150,6 +150,7 @@
         </tbody>
       </table></div>
       <p>Bindings run in <code>order</code>, each loading the instance fresh, so two bindings on one instance see each other's changes. A binding never fails the request: every outcome is in its result. Output keys must be unique among bindings that run in the same request.</p>
+      <p>Where a binding is not enough, a <a href="scripting.html#state-machine-module">script</a> can send events and read instances with <code>state_machine.send</code> and <code>state_machine.get</code>, on the same instances and with the same results.</p>
     </div>
 
     <div class="section" id="results">

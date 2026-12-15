@@ -392,6 +392,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// ④ + ⑥ + ⑥.5 — Spec and operation scope pipelines (scripts, validations, collections in user-defined order)
 	scriptInput := scripting.BuildInput(pathParams, r, requestBody)
+	scriptInput.Machines = e.scriptMachines(view, matchedRoute.spec.ID, sess)
 
 	// Shared output maps; runScopePipeline updates them in-place so conditions
 	// in later steps within the same scope see earlier outputs.
