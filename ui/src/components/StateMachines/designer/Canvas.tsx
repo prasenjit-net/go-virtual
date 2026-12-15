@@ -1,21 +1,31 @@
 /**
  * The machine as a diagram. Nodes and edges are derived from the draft by
- * toFlow; React Flow keeps only what it measures. This first version is
- * read-only: clicking selects, "Auto layout" is the only change it makes.
+ * toFlow; React Flow keeps only what it measures and where a node is while
+ * it is dragged. Every gesture becomes a command on the draft:
+ *
+ * - drag a state or final state from the palette, or double-click the canvas
+ * - drag from a state's edge to another state to add a transition; drop it
+ *   on empty canvas to add a connected state; from the start dot, to pick
+ *   the initial state
+ * - drag an edge's end to another state to move it
+ * - Delete or Backspace removes the selected state or edge
+ * - a drag commits the new positions as one undo step
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     Background, BackgroundVariant, ConnectionMode, Controls, MarkerType, MiniMap, Panel, ReactFlow, ReactFlowProvider,
-    useReactFlow, type EdgeTypes, type NodeChangeset, type NodeTypes,
+    useReactFlow, type Connection, type EdgeTypes, type FinalConnectionState, type NodeChangeset, type NodeTypes,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { LayoutGrid, Loader2, Maximize } from 'lucide-react'
 import { useIsDark } from '../../../hooks/useIsDark'
 import type { LintProblem } from '../../../types'
-import { moveStates } from '../model/commands'
-import { parseEdgeId, stateOfNode, toFlow, type FlowEdge, type FlowNode, type Overlays } from '../model/toFlow'
+import { addState, moveStates } from '../model/commands'
+import { connect, connectToNewState, deleteSelection, isValidTarget, reconnectEdge } from '../model/canvasEdits'
+import { NODE_HEIGHT, NODE_WIDTH, parseEdgeId, snap, stateOfNode, toFlow, type FlowEdge, type FlowNode, type Overlays } from '../model/toFlow'
 import { useDesigner } from '../store'
 import { smallBtn } from '../ui'
+import Palette, { PALETTE_MIME } from './Palette'
 import { AnyNode, StartNode } from './PseudoNodes'
 import StateNode from './StateNode'
 import TransitionEdge from './TransitionEdge'
@@ -38,9 +48,16 @@ export interface CanvasProps {
     counts?: Record<string, number>
     active?: Overlays['active']
     readOnly?: boolean
+    /** A transition was drawn: the inspector focuses its event. */
+    onTransitionDrawn?: (id: string) => void
 }
 
-function CanvasInner({ problems, counts, active, readOnly }: CanvasProps) {
+function typing(target: EventTarget | null) {
+    const t = target as HTMLElement | null
+    return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+}
+
+function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: CanvasProps) {
     const draft = useDesigner((s) => s.draft)
     const selection = useDesigner((s) => s.selection)
     const select = useDesigner((s) => s.select)
@@ -83,8 +100,105 @@ function CanvasInner({ problems, counts, active, readOnly }: CanvasProps) {
 
     const selectEdge = useCallback((id: string) => {
         const parsed = parseEdgeId(id)
-        if (parsed) select({ kind: 'transition', id: parsed.transitionId })
+        if (parsed) select({ kind: 'transition', id: parsed.transitionId, from: parsed.from })
     }, [select])
+
+    // ── Editing ──────────────────────────────────────────────────────────
+    const current = () => useDesigner.getState().draft
+    /** Where a new state goes for a pointer at (x, y) on screen: centred, on the grid. */
+    const dropPoint = useCallback((x: number, y: number) => {
+        const p = rf.screenToFlowPosition({ x, y })
+        return snap({ x: p.x - NODE_WIDTH / 2, y: p.y - NODE_HEIGHT / 2 })
+    }, [rf])
+
+    const placeState = useCallback((x: number, y: number, final = false) => {
+        let name = ''
+        apply((d) => { const r = addState(d, { position: dropPoint(x, y), final }); name = r.name; return r.draft })
+        if (name) select({ kind: 'state', name })
+    }, [apply, dropPoint, select])
+
+    const onConnect = useCallback((c: Connection) => {
+        const d = current()
+        if (!d) return
+        const r = connect(d, c.source, c.target)
+        if (!r) return
+        apply(() => r.draft)
+        if (r.kind === 'transition') {
+            select({ kind: 'transition', id: r.id, from: r.from })
+            onTransitionDrawn?.(r.id)
+        }
+    }, [apply, select, onTransitionDrawn])
+
+    // Where a connection drag started, so a click on a handle is not a drop.
+    const connectStart = useRef<{ x: number; y: number } | null>(null)
+    const onConnectStart = useCallback((ev: MouseEvent | TouchEvent) => {
+        const pt = 'touches' in ev ? ev.touches[0] : ev
+        connectStart.current = pt ? { x: pt.clientX, y: pt.clientY } : null
+    }, [])
+
+    const onConnectEnd = useCallback((ev: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+        if (state.isValid || !state.fromNode) return
+        const pt = 'changedTouches' in ev ? ev.changedTouches[0] : ev
+        const start = connectStart.current
+        if (!start || Math.hypot(pt.clientX - start.x, pt.clientY - start.y) < 12) return
+        const under = document.elementFromPoint(pt.clientX, pt.clientY)
+        // Dropped on a state's body rather than on one of its handles: connect to it.
+        const nodeEl = under?.closest('.react-flow__node')
+        if (nodeEl) {
+            const id = nodeEl.getAttribute('data-id')
+            if (id && isValidTarget(id)) onConnect({ source: state.fromNode.id, target: id, sourceHandle: null, targetHandle: null })
+            return
+        }
+        if (!under?.classList.contains('react-flow__pane')) return
+        const d = current()
+        if (!d) return
+        const r = connectToNewState(d, state.fromNode.id, dropPoint(pt.clientX, pt.clientY))
+        if (!r) return
+        apply(() => r.draft)
+        if (r.id) {
+            select({ kind: 'transition', id: r.id, from: r.from })
+            onTransitionDrawn?.(r.id)
+        } else {
+            select({ kind: 'state', name: r.state })
+        }
+    }, [apply, dropPoint, select, onTransitionDrawn, onConnect])
+
+    const onReconnect = useCallback((old: FlowEdge, c: Connection) => {
+        apply((d) => reconnectEdge(d, old.id, c.source, c.target))
+    }, [apply])
+
+    const onNodeDragStop = useCallback((_: unknown, __: FlowNode, dragged: FlowNode[]) => {
+        const positions: Record<string, { x: number; y: number }> = {}
+        for (const n of dragged) {
+            const name = stateOfNode(n.id)
+            if (name) positions[name] = snap(n.position)
+        }
+        if (Object.keys(positions).length) apply((d) => moveStates(d, positions))
+    }, [apply])
+
+    const onKeyDown = useCallback((ev: React.KeyboardEvent) => {
+        if (readOnly || typing(ev.target) || (ev.key !== 'Delete' && ev.key !== 'Backspace')) return
+        const d = current()
+        if (!d) return
+        const r = deleteSelection(d, useDesigner.getState().selection, counts)
+        if (!r) return
+        ev.preventDefault()
+        if (r.confirm && !window.confirm(r.confirm)) return
+        apply(() => r.draft)
+        select(null)
+    }, [readOnly, counts, apply, select])
+
+    const onDoubleClick = useCallback((ev: React.MouseEvent) => {
+        if (readOnly || !(ev.target as Element).classList.contains('react-flow__pane')) return
+        placeState(ev.clientX, ev.clientY)
+    }, [readOnly, placeState])
+
+    const onDrop = useCallback((ev: React.DragEvent) => {
+        const kind = ev.dataTransfer.getData(PALETTE_MIME)
+        if (readOnly || !kind) return
+        ev.preventDefault()
+        placeState(ev.clientX, ev.clientY, kind === 'final')
+    }, [readOnly, placeState])
 
     // Labels are rendered outside the edge's SVG, so their clicks come here.
     const onClickCapture = useCallback((ev: React.MouseEvent) => {
@@ -107,7 +221,16 @@ function CanvasInner({ problems, counts, active, readOnly }: CanvasProps) {
 
     if (!draft) return null
     return (
-        <div className="h-[70vh] min-h-[420px] rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden" onClickCapture={onClickCapture}>
+        <div
+            className="h-[70vh] min-h-[420px] rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden focus:outline-none"
+            tabIndex={0}
+            onClickCapture={onClickCapture}
+            onKeyDown={onKeyDown}
+            onDoubleClick={onDoubleClick}
+            onDragOver={(e) => { if (!readOnly && e.dataTransfer.types.includes(PALETTE_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+            onDrop={onDrop}
+            aria-label="State machine diagram"
+        >
             <ReactFlow<FlowNode, FlowEdge>
                 nodes={nodes}
                 edges={edges}
@@ -118,11 +241,19 @@ function CanvasInner({ problems, counts, active, readOnly }: CanvasProps) {
                 onEdgeClick={(_, e) => selectEdge(e.id)}
                 onPaneClick={() => select(null)}
                 connectionMode={ConnectionMode.Loose}
-                nodesDraggable={false}
-                nodesConnectable={false}
-                edgesReconnectable={false}
+                nodesDraggable={!readOnly}
+                nodesConnectable={!readOnly}
+                edgesReconnectable={!readOnly}
+                // Selection lives in the designer store; deletion is ours too.
                 elementsSelectable={false}
                 deleteKeyCode={null}
+                zoomOnDoubleClick={false}
+                isValidConnection={(c) => isValidTarget(c.target)}
+                onConnect={onConnect}
+                onConnectStart={onConnectStart}
+                onConnectEnd={onConnectEnd}
+                onReconnect={onReconnect}
+                onNodeDragStop={onNodeDragStop}
                 snapToGrid
                 snapGrid={[16, 16]}
                 fitView
@@ -133,6 +264,7 @@ function CanvasInner({ problems, counts, active, readOnly }: CanvasProps) {
                 // Let the card's background show in both themes.
                 style={{ backgroundColor: 'transparent', ['--xy-background-color' as string]: 'transparent' }}
             >
+                {!readOnly && <Palette />}
                 <Background variant={BackgroundVariant.Dots} gap={16} size={1} color={dark ? '#334155' : '#d1d5db'} />
                 <Controls showInteractive={false} />
                 <MiniMap pannable zoomable

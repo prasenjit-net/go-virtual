@@ -50,7 +50,7 @@ export function rowId(s: Selection): string {
  * A name field that commits on blur or Enter, since a rename is refused
  * while the name is empty or taken. Escape puts the old name back.
  */
-function NameInput({ value, onCommit, disabled, className, placeholder }: {
+export function NameInput({ value, onCommit, disabled, className, placeholder }: {
     value: string
     onCommit: (v: string) => boolean
     disabled?: boolean
@@ -302,7 +302,7 @@ function Attributes({ d, readOnly, problems }: { d: StateMachine; readOnly: bool
 
 // ── Transitions ──────────────────────────────────────────────────────────────
 
-function FromPicker({ d, t, readOnly }: { d: StateMachine; t: MachineTransition; readOnly: boolean }) {
+export function FromPicker({ d, t, readOnly }: { d: StateMachine; t: MachineTransition; readOnly: boolean }) {
     const apply = useDesigner((s) => s.apply)
     const [open, setOpen] = useState(false)
     const ref = useRef<HTMLDivElement>(null)
@@ -344,7 +344,7 @@ function FromPicker({ d, t, readOnly }: { d: StateMachine; t: MachineTransition;
     )
 }
 
-function StoreRules({ d, t, readOnly }: { d: StateMachine; t: MachineTransition; readOnly: boolean }) {
+export function StoreRules({ d, t, readOnly }: { d: StateMachine; t: MachineTransition; readOnly: boolean }) {
     const apply = useDesigner((s) => s.apply)
     const seal = useDesigner((s) => s.seal)
     const rules = t.store ?? []
