@@ -17,9 +17,6 @@ func specPipeline(c *gin.Context) scopeTarget      { return specTarget(c.Param("
 func operationPipeline(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
 func responsePipeline(c *gin.Context) scopeTarget  { return responseTarget(c.Param("id")) }
 
-// hasValidations reports whether the target's scope has validation rules.
-func hasValidations(t scopeTarget) bool { return admin.HasValidations(t.scope) }
-
 // ListSpecPipeline returns all pipeline steps for a spec scope, sorted by Order.
 func (h *Handler) ListSpecPipeline(c *gin.Context) { h.listPipeline(c, specPipeline(c)) }
 
@@ -63,55 +60,8 @@ func (h *Handler) reorderPipeline(c *gin.Context, t scopeTarget) {
 		return
 	}
 
-	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, ""); err != nil {
-			return err
-		}
-		for i, item := range items {
-			order := i * 10
-			switch item.Type {
-			case models.PipelineStepScript:
-				b, ok := tx.Binding(item.ID)
-				if !ok || b.Scope() != t.scope {
-					return notFoundErr("script binding not found: " + item.ID)
-				}
-				b.Order = order
-				if err := tx.Put(b); err != nil {
-					return err
-				}
-			case models.PipelineStepValidation:
-				v, ok := tx.Validation(item.ID)
-				if !hasValidations(t) || !ok || v.Scope() != t.scope {
-					return notFoundErr("validation rule not found: " + item.ID)
-				}
-				v.Order = order
-				if err := tx.Put(v); err != nil {
-					return err
-				}
-			case models.PipelineStepCollection:
-				m, ok := tx.Mapping(item.ID)
-				if !ok || m.Scope() != t.scope {
-					return notFoundErr("collection mapping not found: " + item.ID)
-				}
-				m.Order = order
-				if err := tx.Put(m); err != nil {
-					return err
-				}
-			case models.PipelineStepState:
-				b, ok := tx.StateMachineBinding(item.ID)
-				if !ok || b.Scope() != t.scope {
-					return notFoundErr("state machine binding not found: " + item.ID)
-				}
-				b.Order = order
-				if err := tx.Put(b); err != nil {
-					return err
-				}
-			default:
-				return badRequestErr("unknown step type: " + string(item.Type))
-			}
-		}
-		return nil
-	}) {
+	if err := h.admin.ReorderPipeline(c.Request.Context(), t.scope, items); err != nil {
+		writeStoreError(c, err)
 		return
 	}
 

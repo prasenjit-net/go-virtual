@@ -31,7 +31,8 @@ func badRequestErr(msg string) error { return admin.Invalid(msg) }
 //
 //	httpError            its own status and message
 //	admin.NotFoundError  404
-//	admin.InvalidError   400, with the list in fieldErrors when it has one
+//	admin.InvalidError   400, with the list in fieldErrors or problems when it has one
+//	admin.CompileError   422
 //	catalog.ErrNotFound  404
 //	catalog.ErrInvalid   400 with the validation message
 //	catalog.ErrConflict  409, with the record and its current rev
@@ -41,12 +42,17 @@ func writeStoreError(c *gin.Context, err error) {
 	var he *httpError
 	var nf *admin.NotFoundError
 	var inv *admin.InvalidError
+	var ce *admin.CompileError
 	var rc *storage.RevisionConflict
 	switch {
 	case errors.As(err, &he):
 		c.JSON(he.status, gin.H{"error": he.msg})
 	case errors.As(err, &nf):
 		c.JSON(http.StatusNotFound, gin.H{"error": nf.Msg})
+	case errors.As(err, &inv) && inv.Problems != nil:
+		c.JSON(http.StatusBadRequest, gin.H{"error": inv.Msg, "problems": inv.Problems})
+	case errors.As(err, &ce):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": ce.Msg})
 	case errors.As(err, &inv) && len(inv.Fields) > 0:
 		c.JSON(http.StatusBadRequest, gin.H{"error": inv.Msg, "fieldErrors": inv.Fields})
 	case errors.As(err, &inv):

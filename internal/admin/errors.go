@@ -16,13 +16,22 @@ type NotFoundError struct {
 func (e *NotFoundError) Error() string { return e.Msg }
 
 // InvalidError means the input was refused. Fields, when set, lists one
-// problem per entry; Msg then joins them.
+// problem per entry; Msg then joins them. Problems, when set, is a
+// structured list (such as state machine lint problems) sent as it is.
 type InvalidError struct {
-	Msg    string
-	Fields []string
+	Msg      string
+	Fields   []string
+	Problems any
 }
 
 func (e *InvalidError) Error() string { return e.Msg }
+
+// CompileError means a script does not compile. The admin API answers 422.
+type CompileError struct {
+	Msg string
+}
+
+func (e *CompileError) Error() string { return e.Msg }
 
 // NotFound returns a *NotFoundError with msg.
 func NotFound(msg string) error { return &NotFoundError{Msg: msg} }
@@ -47,7 +56,10 @@ func asInvalid(err error) error {
 func isClassified(err error) bool {
 	var nf *NotFoundError
 	var inv *InvalidError
-	return errors.As(err, &nf) || errors.As(err, &inv) ||
+	var ce *CompileError
+	return errors.As(err, &nf) || errors.As(err, &inv) || errors.As(err, &ce) ||
 		errors.Is(err, catalog.ErrNotFound) || errors.Is(err, catalog.ErrInvalid) ||
 		errors.Is(err, catalog.ErrConflict) || errors.Is(err, catalog.ErrReadOnly)
 }
+
+func isNotFound(err error) bool { return errors.Is(err, catalog.ErrNotFound) }

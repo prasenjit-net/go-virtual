@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/prasenjit/go-virtual/internal/admin"
+	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -103,7 +104,7 @@ func (s *server) addReadTools() {
 		if err := admin.CheckTarget(view, scope, ""); err != nil {
 			return nil, err
 		}
-		return map[string]any{"scope": in.Scope, "targetId": in.TargetID, "steps": admin.PipelineSteps(view, scope)}, nil
+		return pipelineView(view, scope), nil
 	})
 
 	addTool(s, toolSpec{
@@ -178,6 +179,22 @@ func (s *server) resolveOperation(in getOperationInput) (string, error) {
 }
 
 // parseScope makes a models.Scope from a scope name and target ID.
+// stepView is a pipeline step with its ID at the top, as reorder_pipeline
+// and delete_config take it.
+type stepView struct {
+	ID string `json:"id"`
+	models.PipelineStep
+}
+
+// pipelineView lists scope's steps in the order they run.
+func pipelineView(view catalog.Reader, scope models.Scope) map[string]any {
+	steps := []stepView{}
+	for _, st := range admin.PipelineSteps(view, scope) {
+		steps = append(steps, stepView{ID: admin.StepID(st), PipelineStep: st})
+	}
+	return map[string]any{"scope": scope.Kind(), "targetId": scope.TargetID(), "steps": steps}
+}
+
 func parseScope(name, target string) (models.Scope, error) {
 	if target == "" {
 		return models.Scope{}, admin.Invalid("targetId is required")

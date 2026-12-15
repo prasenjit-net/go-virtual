@@ -13,8 +13,6 @@ import (
 // or a response config. The list and create endpoints differ only in that
 // target; get, update and delete work on a mapping by ID.
 
-const mappingsNoun = "collection mappings"
-
 // ListSpecCollectionMappings returns all collection mappings for a spec.
 // GET /_api/specs/:id/mappings
 func (h *Handler) ListSpecCollectionMappings(c *gin.Context) {
@@ -61,7 +59,7 @@ func (h *Handler) listMappings(c *gin.Context, t scopeTarget) {
 }
 
 func (h *Handler) createMapping(c *gin.Context, t scopeTarget) {
-	if err := t.check(h.cat.View(), mappingsNoun); err != nil {
+	if err := t.check(h.cat.View(), "collection mappings"); err != nil {
 		writeStoreError(c, err)
 		return
 	}
@@ -71,54 +69,14 @@ func (h *Handler) createMapping(c *gin.Context, t scopeTarget) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	switch {
-	case input.CollectionName == "":
-		c.JSON(http.StatusBadRequest, gin.H{"error": "collectionName is required"})
-		return
-	case input.OutputKey == "":
-		c.JSON(http.StatusBadRequest, gin.H{"error": "outputKey is required"})
-		return
-	case input.Operation == "":
-		c.JSON(http.StatusBadRequest, gin.H{"error": "operation is required"})
-		return
-	}
-
-	cm := &models.CollectionMapping{
-		ID:               generateID(),
-		SpecID:           t.scope.SpecID,
-		OperationID:      t.scope.OperationID,
-		ResponseConfigID: t.scope.ResponseConfigID,
-	}
-	applyMappingInput(cm, &input)
-	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, mappingsNoun); err != nil {
-			return err
-		}
-		return tx.Insert(cm)
-	}) {
+	cm, err := h.admin.CreateMapping(c.Request.Context(), t.scope, input)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 
 	setETag(c, cm.Rev)
 	c.JSON(http.StatusCreated, cm)
-}
-
-// applyMappingInput copies the editable fields of input onto cm.
-func applyMappingInput(cm *models.CollectionMapping, input *models.CollectionMappingInput) {
-	cm.CollectionName = input.CollectionName
-	cm.Name = input.Name
-	cm.Operation = input.Operation
-	cm.FilterRules = input.FilterRules
-	cm.DataRules = input.DataRules
-	cm.OutputKey = input.OutputKey
-	cm.Order = input.Order
-	cm.Enabled = input.Enabled
-	if cm.FilterRules == nil {
-		cm.FilterRules = []models.FieldMappingRule{}
-	}
-	if cm.DataRules == nil {
-		cm.DataRules = []models.FieldMappingRule{}
-	}
 }
 
 // GetCollectionMapping returns a single collection mapping by ID.
@@ -150,20 +108,9 @@ func (h *Handler) UpdateCollectionMapping(c *gin.Context) {
 		return
 	}
 
-	var stored *models.CollectionMapping
-	if !h.update(c, func(tx *catalog.Tx) error {
-		cm, found := tx.Mapping(c.Param("mappingId"))
-		if !found {
-			return notFoundErr("collection mapping not found")
-		}
-		applyMappingInput(cm, &input)
-		cm.Rev = rev
-		if err := tx.Put(cm); err != nil {
-			return err
-		}
-		stored = cm
-		return nil
-	}) {
+	stored, err := h.admin.UpdateMapping(c.Request.Context(), c.Param("mappingId"), rev, input)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 

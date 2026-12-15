@@ -466,6 +466,19 @@ func (tx *Tx) mutations() ([]storage.Mutation, error) {
 	return append(puts, deletes...), nil
 }
 
+// Deleted lists the records the transaction has deleted so far, cascades
+// included, in dependency order.
+func (tx *Tx) Deleted() []storage.RecordRef {
+	tx.checkOpen()
+	var out []storage.RecordRef
+	for _, r := range sortedRefs(tx.touched) {
+		if tx.s.get(r.kind, r.id) == nil && tx.base.get(r.kind, r.id) != nil {
+			out = append(out, storage.RecordRef{Kind: r.kind, ID: r.id})
+		}
+	}
+	return out
+}
+
 // changedRefs lists the refs the transaction changed, for change listeners.
 func (tx *Tx) changedRefs() []storage.RecordRef {
 	out := make([]storage.RecordRef, 0, len(tx.touched))

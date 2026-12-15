@@ -20,7 +20,15 @@ How to work
 3. Every record carries "rev". Pass the rev you read when you update; a conflict means someone changed it: read again and retry.
 4. Write results include "warnings". Fix them: they mean the configuration will not do what you probably meant.
 5. After every change, call send_test_request with a real request and read the result and its trace (matchedConfigId, pipeline, schemaCheck). Do not report success until a test request shows it.
-6. IDs: specs and responses have generated IDs; operation IDs come from get_spec. Paths in send_test_request include the spec's basePath.`
+6. IDs: specs and responses have generated IDs; operation IDs come from get_spec. Paths in send_test_request include the spec's basePath.
+
+Which tool
+- Responses: upsert_response, clone_response. Spec settings, proxy and AI mode: configure_spec.
+- Pipeline steps (scope + targetId to create, the step's ID to update): upsert_script_binding (after upsert_script), upsert_validation_rule, upsert_collection_mapping, upsert_state_binding (after upsert_state_machine). Order them with reorder_pipeline.
+- Try before storing: test_script runs a script, simulate_state_machine runs a machine; neither stores anything.
+- Change a spec's document with preview_spec_update, then apply_spec_update with its rev and planHash: configuration follows renamed operations. Never delete and recreate a spec to change its document.
+- Read any one record in full with get_config; delete with delete_config (it lists everything removed with it).
+- Collections and session state machines are per session: pass the same session to every send_test_request of a flow.`
 	if readOnly {
 		text += `
 
