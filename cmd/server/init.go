@@ -439,6 +439,21 @@ cfg.Proxy.TimeoutSeconds, cfg.Proxy.InsecureSkipVerify,
 cfg.Proxy.MTLS.CertFile, cfg.Proxy.MTLS.KeyFile, cfg.Proxy.MTLS.CACertFile,
 )
 
+b.WriteString(`cors:
+  admin:
+    allowedOrigins: []     # The admin API (/_api) answers only the page it is served from. List further
+                           # browser origins that may call it, such as "https://ui.example.com".
+  mock:                    # CORS headers on mock and proxy traffic.
+    enabled: true
+    allowedOrigins: ["*"]  # "*" allows any origin, or list them: ["https://app.example.com"].
+    allowedMethods: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    allowedHeaders: []     # Empty allows whatever request headers the browser asks for.
+    exposedHeaders: ["*"]  # Response headers page scripts may read.
+    allowCredentials: false # Allow cookies and HTTP auth; the origin is then echoed instead of "*".
+    maxAgeSeconds: 86400   # How long browsers may cache a preflight answer.
+
+`)
+
 fmt.Fprintf(&b, `ai:
   provider: %q             # Which provider powers AI features: "openai", "claude", or "copilot".
   # httpProxy: ""                # Optional HTTP/HTTPS/SOCKS5 proxy for all AI provider requests.

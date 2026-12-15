@@ -54,6 +54,27 @@ func loadSessionConfig() config.SessionConfig {
 	return cfg
 }
 
+// loadCORSConfig reads the cors section. A list may also be given as one
+// comma-separated string, as environment variables give it.
+func loadCORSConfig() (config.CORSConfig, error) {
+	cfg := config.CORSConfig{
+		Admin: config.AdminCORSConfig{
+			AllowedOrigins: viper.GetStringSlice("cors.admin.allowedOrigins"),
+		},
+		Mock: config.MockCORSConfig{
+			Enabled:          viper.GetBool("cors.mock.enabled"),
+			AllowedOrigins:   viper.GetStringSlice("cors.mock.allowedOrigins"),
+			AllowedMethods:   viper.GetStringSlice("cors.mock.allowedMethods"),
+			AllowedHeaders:   viper.GetStringSlice("cors.mock.allowedHeaders"),
+			ExposedHeaders:   viper.GetStringSlice("cors.mock.exposedHeaders"),
+			AllowCredentials: viper.GetBool("cors.mock.allowCredentials"),
+			MaxAgeSeconds:    viper.GetInt("cors.mock.maxAgeSeconds"),
+		},
+	}
+	cfg.Normalize()
+	return cfg, cfg.Validate()
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {

@@ -142,7 +142,7 @@ Version info is injected at build time:
 
 Loaded from `config.yaml` (current directory) or `--config` flag. All keys also available as env vars with prefix `GOVIRTUAL_` and `_` separators (e.g. `GOVIRTUAL_STORAGE_TYPE`). CamelCase viper keys need explicit `BindEnv` calls — see `serve.go`.
 
-Top-level sections: `server`, `storage`, `tracing`, `logging`, `branding`, `scripting`, `session`, `proxy`, `ai`.
+Top-level sections: `server`, `storage`, `tracing`, `logging`, `branding`, `scripting`, `session`, `proxy`, `ai`, `cors`.
 
 Storage types: `file` (default), `memory`, `mongo`.
 AI providers: `openai`, `claude`, `copilot`.
@@ -188,6 +188,8 @@ Session stores: `memory` (default), `redis`.
 | GET | `/system/integrity` | records skipped at load, read-only flag |
 
 Proxy/mock traffic is served on all other paths (non-`/_api/`, non-`/_ui/`).
+
+CORS (`internal/api/cors.go`): the admin API is same-origin only. It sends no CORS headers, and `http.CrossOriginProtection` refuses cross-origin writes with 403. The trace WebSocket uses the same origin rule. Origins in `cors.admin.allowedOrigins` are let in. Mock traffic gets the `cors.mock` headers, which allow any origin by default; only a real preflight is answered there, and any other OPTIONS reaches the mock. Never send `Access-Control-Allow-Origin: *` on `/_api`: the handlers decode JSON whatever the Content-Type, so a text/plain POST from any page would otherwise write config.
 
 ---
 

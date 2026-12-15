@@ -96,6 +96,7 @@
     <div class="section" id="auth">
       <h2>Authentication</h2>
       <p>The Admin API has no built-in authentication. In production, protect it with a reverse proxy (e.g., nginx with basic auth) or network-level access controls (firewall, VPN). Never expose it publicly without protection.</p>
+      <p>Browsers may call the Admin API only from the page it is served from, the admin UI. Writes from other origins are refused with <code>403</code>, and responses carry no CORS headers. Clients that are not browser pages, such as curl and scripts, are not affected. To allow a page hosted elsewhere, add its origin to <code>cors.admin.allowedOrigins</code>; see <a href="configuration.html#cors">cors</a>.</p>
     </div>
 
     <!-- Revisions -->

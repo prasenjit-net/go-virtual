@@ -67,6 +67,7 @@ func initConfig() {
 
 	// Set defaults
 	setDefaults()
+	bindEnvAliases()
 
 	// If a config file is found, read it in
 	if err := viper.ReadInConfig(); err == nil {
@@ -140,4 +141,32 @@ func setDefaults() {
 	viper.SetDefault("ai.openaiApiKey", "")
 	viper.SetDefault("ai.openaiModel", config.DefaultOpenAIModel)
 	viper.SetDefault("ai.openaiBaseUrl", "")
+
+	// CORS defaults: the admin API is same-origin only; mock traffic is open
+	// to any origin.
+	viper.SetDefault("cors.admin.allowedOrigins", []string{})
+	viper.SetDefault("cors.mock.enabled", true)
+	viper.SetDefault("cors.mock.allowedOrigins", config.DefaultMockCORSAllowedOrigins)
+	viper.SetDefault("cors.mock.allowedMethods", config.DefaultMockCORSAllowedMethods)
+	viper.SetDefault("cors.mock.allowedHeaders", []string{})
+	viper.SetDefault("cors.mock.exposedHeaders", config.DefaultMockCORSExposedHeaders)
+	viper.SetDefault("cors.mock.allowCredentials", false)
+	viper.SetDefault("cors.mock.maxAgeSeconds", config.DefaultMockCORSMaxAgeSeconds)
+}
+
+// bindEnvAliases lets camelCase keys also be set with underscores between
+// the words: AutomaticEnv alone reads GOVIRTUAL_CORS_MOCK_ALLOWEDORIGINS but
+// not GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS.
+func bindEnvAliases() {
+	for key, env := range map[string]string{
+		"cors.admin.allowedOrigins":  "GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS",
+		"cors.mock.allowedOrigins":   "GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS",
+		"cors.mock.allowedMethods":   "GOVIRTUAL_CORS_MOCK_ALLOWED_METHODS",
+		"cors.mock.allowedHeaders":   "GOVIRTUAL_CORS_MOCK_ALLOWED_HEADERS",
+		"cors.mock.exposedHeaders":   "GOVIRTUAL_CORS_MOCK_EXPOSED_HEADERS",
+		"cors.mock.allowCredentials": "GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS",
+		"cors.mock.maxAgeSeconds":    "GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS",
+	} {
+		_ = viper.BindEnv(key, env)
+	}
 }
