@@ -30,6 +30,10 @@ func newEntity(kind models.Kind) (models.Entity, error) {
 		return &models.Tag{}, nil
 	case models.KindAIScenario:
 		return &models.AIScenario{}, nil
+	case models.KindStateMachine:
+		return &models.StateMachine{}, nil
+	case models.KindStateMachineBinding:
+		return &models.StateMachineBinding{}, nil
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
 	}

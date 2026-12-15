@@ -38,6 +38,20 @@ func fillEveryKind(t *testing.T, cat *catalog.Catalog) {
 			&models.CollectionMapping{ID: "m-1", OperationID: opID, Name: "m", CollectionName: "items", Operation: models.ColOpFindMany, OutputKey: "items", Enabled: true},
 			&models.ValidationRule{ID: "v-1", SpecID: "spec-1", Name: "auth", Enabled: true},
 			&models.AIScenario{ID: "ai-1", Name: "slow-success", ResponseKind: models.AIScenarioKindSuccess, Enabled: true},
+			&models.StateMachine{ID: "sm-1", SpecID: "spec-1", Name: "orders", Enabled: true, InitialState: "open",
+				States: []models.MachineState{{Name: "open", Layout: &models.NodeLayout{X: 10, Y: 20}}, {Name: "closed", Final: true}},
+				Attributes: []models.MachineAttribute{
+					{Name: "count", Type: models.AttrNumber, Default: 1.5},
+					{Name: "note", Type: models.AttrString},
+				},
+				Transitions: []models.MachineTransition{{ID: "close", Event: "close", From: []string{"open"}, To: "closed",
+					Guard: &models.ConditionNode{Condition: &models.Condition{Source: "event", Key: "ok", Operator: "eq", Value: "yes"}},
+					Store: []models.StoreRule{{Op: models.StoreIncrement, Attribute: "count", From: models.StoreFromLiteral, Value: 2.0}}}}},
+			&models.StateMachineBinding{ID: "smb-1", OperationID: opID, MachineID: "sm-1", OutputKey: "order", Enabled: true,
+				Mode:        models.BindingModeEvent,
+				Event:       &models.FieldMappingRule{SourceType: "literal", SourceKey: "close"},
+				InstanceKey: models.FieldMappingRule{SourceType: "query", SourceKey: "id"},
+				Attributes:  []models.FieldMappingRule{{TargetField: "ok", SourceType: "body", SourceKey: "ok"}}},
 		} {
 			if err := tx.Put(e); err != nil {
 				return err

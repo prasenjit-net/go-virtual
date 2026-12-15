@@ -14,6 +14,10 @@ const (
 	KindValidationRule    Kind = "validation_rule"
 	KindTag               Kind = "tag"
 	KindAIScenario        Kind = "ai_scenario"
+	KindStateMachine      Kind = "state_machine"
+	// KindStateMachineBinding attaches a state machine to a spec, operation
+	// or response.
+	KindStateMachineBinding Kind = "state_machine_binding"
 )
 
 // AllKinds lists every stored entity kind in dependency order: a kind only
@@ -24,11 +28,13 @@ var AllKinds = []Kind{
 	KindAIScenario,
 	KindScript,
 	KindSpec,
+	KindStateMachine,
 	KindOperationSettings,
 	KindResponse,
 	KindScriptBinding,
 	KindCollectionMapping,
 	KindValidationRule,
+	KindStateMachineBinding,
 }
 
 // Valid reports whether k is one of the known kinds.

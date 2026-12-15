@@ -29,15 +29,18 @@ type state struct {
 	opKeys     map[string]struct{}    // cache keys used by this state
 
 	// List indexes: everything else.
-	listsDirty         bool
-	responsesByOp      map[string][]*models.ResponseConfig
-	bindingsByScope    map[models.Scope][]*models.ScriptBinding
-	mappingsByScope    map[models.Scope][]*models.CollectionMapping
-	validationsByScope map[models.Scope][]*models.ValidationRule
-	specsSorted        []*models.Spec
-	scriptsSorted      []*models.Script
-	tagsSorted         []*models.Tag
-	aiSorted           []*models.AIScenario
+	listsDirty          bool
+	responsesByOp       map[string][]*models.ResponseConfig
+	bindingsByScope     map[models.Scope][]*models.ScriptBinding
+	mappingsByScope     map[models.Scope][]*models.CollectionMapping
+	validationsByScope  map[models.Scope][]*models.ValidationRule
+	machinesBySpec      map[string][]*models.StateMachine
+	smBindingsByScope   map[models.Scope][]*models.StateMachineBinding
+	smBindingsByMachine map[string][]*models.StateMachineBinding
+	specsSorted         []*models.Spec
+	scriptsSorted       []*models.Script
+	tagsSorted          []*models.Tag
+	aiSorted            []*models.AIScenario
 }
 
 func newState(cache *opCache) *state {
@@ -75,6 +78,7 @@ func (s *state) clone() *state {
 	}
 	if !s.listsDirty {
 		c.responsesByOp, c.bindingsByScope, c.mappingsByScope, c.validationsByScope = s.responsesByOp, s.bindingsByScope, s.mappingsByScope, s.validationsByScope
+		c.machinesBySpec, c.smBindingsByScope, c.smBindingsByMachine = s.machinesBySpec, s.smBindingsByScope, s.smBindingsByMachine
 		c.specsSorted, c.scriptsSorted, c.tagsSorted, c.aiSorted = s.specsSorted, s.scriptsSorted, s.tagsSorted, s.aiSorted
 		c.listsDirty = false
 	}
@@ -293,6 +297,34 @@ func (s *state) ensureLists() {
 		s.validationsByScope[v.Scope()] = append(s.validationsByScope[v.Scope()], v)
 	}
 	for _, list := range s.validationsByScope {
+		sort.Slice(list, func(i, j int) bool { return byOrder(list[i].Order, list[j].Order, list[i].ID, list[j].ID) })
+	}
+
+	s.machinesBySpec = map[string][]*models.StateMachine{}
+	for _, e := range s.entities[models.KindStateMachine] {
+		m := e.(*models.StateMachine)
+		s.machinesBySpec[m.SpecID] = append(s.machinesBySpec[m.SpecID], m)
+	}
+	for _, list := range s.machinesBySpec {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Name != list[j].Name {
+				return list[i].Name < list[j].Name
+			}
+			return list[i].ID < list[j].ID
+		})
+	}
+
+	s.smBindingsByScope = map[models.Scope][]*models.StateMachineBinding{}
+	s.smBindingsByMachine = map[string][]*models.StateMachineBinding{}
+	for _, e := range s.entities[models.KindStateMachineBinding] {
+		b := e.(*models.StateMachineBinding)
+		s.smBindingsByScope[b.Scope()] = append(s.smBindingsByScope[b.Scope()], b)
+		s.smBindingsByMachine[b.MachineID] = append(s.smBindingsByMachine[b.MachineID], b)
+	}
+	for _, list := range s.smBindingsByMachine {
+		sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	}
+	for _, list := range s.smBindingsByScope {
 		sort.Slice(list, func(i, j int) bool { return byOrder(list[i].Order, list[j].Order, list[i].ID, list[j].ID) })
 	}
 

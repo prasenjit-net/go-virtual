@@ -97,6 +97,10 @@ func exists(r catalog.Reader, kind models.Kind, id string) bool {
 		_, ok = r.Tag(id)
 	case models.KindAIScenario:
 		_, ok = r.AIScenario(id)
+	case models.KindStateMachine:
+		_, ok = r.StateMachine(id)
+	case models.KindStateMachineBinding:
+		_, ok = r.StateMachineBinding(id)
 	}
 	return ok
 }

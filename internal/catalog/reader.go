@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"strings"
+
 	"github.com/prasenjit/go-virtual/internal/models"
 )
 
@@ -15,7 +17,8 @@ import (
 //   - Specs, Scripts, Tags by name; AIScenarios by lower-case name
 //   - Operations by path, then method
 //   - Responses by priority
-//   - Bindings, Mappings, Validations by order
+//   - Bindings, Mappings, Validations, StateMachineBindings by order
+//   - StateMachines by name
 //
 // with ties broken by ID, so the order is stable on every backend.
 type Reader interface {
@@ -53,6 +56,17 @@ type Reader interface {
 
 	AIScenario(id string) (*models.AIScenario, bool)
 	AIScenarios() []*models.AIScenario
+
+	StateMachine(id string) (*models.StateMachine, bool)
+	// StateMachines returns a spec's machines, sorted by name.
+	StateMachines(specID string) []*models.StateMachine
+	// StateMachineByName finds a spec's machine by name, ignoring case.
+	StateMachineByName(specID, name string) (*models.StateMachine, bool)
+
+	StateMachineBinding(id string) (*models.StateMachineBinding, bool)
+	StateMachineBindings(scope models.Scope) []*models.StateMachineBinding
+	// MachineBindings returns every binding of a machine, sorted by ID.
+	MachineBindings(machineID string) []*models.StateMachineBinding
 }
 
 // reader implements Reader over a state. With copies set it returns deep
@@ -175,4 +189,37 @@ func (r reader) AIScenario(id string) (*models.AIScenario, bool) {
 func (r reader) AIScenarios() []*models.AIScenario {
 	r.s.ensureLists()
 	return many(r, r.s.aiSorted)
+}
+
+func (r reader) StateMachine(id string) (*models.StateMachine, bool) {
+	return one(r, r.s.machine(id))
+}
+
+func (r reader) StateMachines(specID string) []*models.StateMachine {
+	r.s.ensureLists()
+	return many(r, r.s.machinesBySpec[specID])
+}
+
+func (r reader) StateMachineByName(specID, name string) (*models.StateMachine, bool) {
+	r.s.ensureLists()
+	for _, m := range r.s.machinesBySpec[specID] {
+		if strings.EqualFold(m.Name, name) {
+			return one(r, m)
+		}
+	}
+	return nil, false
+}
+
+func (r reader) StateMachineBinding(id string) (*models.StateMachineBinding, bool) {
+	return one(r, typed[*models.StateMachineBinding](r.s, models.KindStateMachineBinding, id))
+}
+
+func (r reader) StateMachineBindings(scope models.Scope) []*models.StateMachineBinding {
+	r.s.ensureLists()
+	return many(r, r.s.smBindingsByScope[scope])
+}
+
+func (r reader) MachineBindings(machineID string) []*models.StateMachineBinding {
+	r.s.ensureLists()
+	return many(r, r.s.smBindingsByMachine[machineID])
 }

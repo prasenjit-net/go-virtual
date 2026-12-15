@@ -41,6 +41,10 @@ func prepare(s *state, e models.Entity) error {
 		return nil
 	case *models.AIScenario:
 		return prepareAIScenario(s, v)
+	case *models.StateMachine:
+		return prepareStateMachine(s, v)
+	case *models.StateMachineBinding:
+		return prepareMachineBinding(s, v)
 	default:
 		return invalidf("unsupported entity type %T", e)
 	}
@@ -240,7 +244,7 @@ func hasOperationChildren(s *state, opID string) bool {
 			return true
 		}
 	}
-	for _, kind := range []models.Kind{models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule} {
+	for _, kind := range scopedKinds {
 		for _, e := range s.entities[kind] {
 			if scopeOf(e).OperationID == opID {
 				return true
@@ -259,8 +263,15 @@ func scopeOf(e models.Entity) models.Scope {
 		return v.Scope()
 	case *models.ValidationRule:
 		return v.Scope()
+	case *models.StateMachineBinding:
+		return v.Scope()
 	}
 	return models.Scope{}
+}
+
+// scopedKinds are the kinds attached through a models.Scope.
+var scopedKinds = []models.Kind{
+	models.KindScriptBinding, models.KindCollectionMapping, models.KindValidationRule, models.KindStateMachineBinding,
 }
 
 // ---- cascade rules ----
@@ -302,10 +313,20 @@ func cascadeTargets(s *state, kind models.Kind, id string) []ref {
 		add(models.KindScriptBinding, scoped)
 		add(models.KindCollectionMapping, scoped)
 		add(models.KindValidationRule, scoped)
+		add(models.KindStateMachineBinding, scoped)
+		// A spec's machines go with it, and their bindings with them.
+		add(models.KindStateMachine, func(e models.Entity) bool {
+			return e.(*models.StateMachine).SpecID == id
+		})
 	case models.KindResponse:
 		onResponse := func(e models.Entity) bool { return scopeOf(e).ResponseConfigID == id }
 		add(models.KindScriptBinding, onResponse)
 		add(models.KindCollectionMapping, onResponse)
+		add(models.KindStateMachineBinding, onResponse)
+	case models.KindStateMachine:
+		add(models.KindStateMachineBinding, func(e models.Entity) bool {
+			return e.(*models.StateMachineBinding).MachineID == id
+		})
 	case models.KindScript:
 		add(models.KindScriptBinding, func(e models.Entity) bool {
 			return e.(*models.ScriptBinding).ScriptID == id
