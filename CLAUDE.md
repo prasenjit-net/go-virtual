@@ -27,6 +27,7 @@ internal/
   catalog/            — In-memory config store: validation, cascades, revisions, reads; catalogtest/ holds test helpers
   ai/                 — AI provider abstraction (OpenAI, Claude, Copilot)
   collection/         — Collection Mapping executor (RunForSpec, RunForOperation, Run, RunMappings)
+  contract/           — Checks traced requests/responses against the OpenAPI operation (kin-openapi); reports only
   condition/          — Condition evaluator (eq, contains, regex, exists, gt, lt, AND/OR/NOT)
   config/             — Config struct + loader (YAML + env vars via Viper)
   fsutil/             — Atomic file writes and the data-folder lock
@@ -193,6 +194,8 @@ Proxy/mock traffic is served on all other paths (non-`/_api/`, non-`/_ui/`).
 ## Request pipeline (ServeHTTP)
 
 ① Route match → ② Session resolve → ③ Recorded-response check → ④ Scripts (spec/op/response) → ⑤ Proxy mode check → ⑥ Validation rules (spec then op) → ⑥.5 Collection mappings (spec then op) → ⑦ Response config matching (conditions can use script/validation/collection output) → ⑦.5 Response-level collection mappings → ⑧ Template render.
+
+On a traced spec, `recordTrace` then checks the request and the response against the spec (`internal/contract`), stores the issues on the trace as `schemaCheck` and logs one WARN line when there are any. The response has already been written: never let this check change it. go-virtual's own error responses get only the request checked.
 
 Condition sources available at step ⑦: `path`, `query`, `header`, `body`, `signature`, `script` (outputKey.field), `collection` (outputKey.field), `validation` (ruleName.field or ruleName._status).
 

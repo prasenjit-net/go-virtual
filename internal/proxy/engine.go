@@ -23,6 +23,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/collection"
 	"github.com/prasenjit/go-virtual/internal/collectionresponse"
 	"github.com/prasenjit/go-virtual/internal/condition"
+	"github.com/prasenjit/go-virtual/internal/contract"
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/metrics"
 	"github.com/prasenjit/go-virtual/internal/models"
@@ -42,6 +43,7 @@ type Engine struct {
 	collectionBackend   store.CollectionBackend
 	statsCollector      *stats.Collector
 	tracingService      *tracing.Service
+	contract            *contract.Checker // checks traced requests and responses against the spec
 	condEvaluator       *condition.Evaluator
 	templateEngine      *template.Engine
 	scriptEngine        *scripting.ScriptEngine
@@ -82,6 +84,7 @@ func NewEngine(cat *catalog.Catalog, statsCollector *stats.Collector, tracingSer
 		cat:             cat,
 		statsCollector:  statsCollector,
 		tracingService:  tracingService,
+		contract:        contract.NewChecker(),
 		condEvaluator:   condition.NewEvaluator(),
 		templateEngine:  template.NewEngine(),
 		scriptEngine:    scripting.NewScriptEngine(timeoutMs),
@@ -141,9 +144,13 @@ func (e *Engine) rebuildRoutes(view catalog.Reader) {
 	logger := logging.Logger("proxy.routes")
 	routes := make(map[string][]*route)
 	enabled := 0
+	traced := map[string]bool{}
 	for _, spec := range view.Specs() {
 		if !spec.Enabled {
 			continue
+		}
+		if spec.Tracing {
+			traced[spec.ID] = true
 		}
 		enabled++
 		ops := view.Operations(spec.ID)
@@ -172,6 +179,8 @@ func (e *Engine) rebuildRoutes(view catalog.Reader) {
 
 	// Update active-specs gauge
 	metrics.ActiveSpecsTotal.Set(float64(enabled))
+	// Loaded documents of specs no longer traced are not needed.
+	e.contract.Forget(traced)
 	logger.Info("Reloaded proxy routes",
 		"event", "routes_reloaded",
 		"enabled_specs", enabled,
@@ -517,7 +526,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			matchedRoute.spec.BackendURI,
 		).Inc()
 		if matchedRoute.spec.Tracing {
-			e.tracingService.RecordTrace(&models.Trace{
+			e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 				SpecID:             matchedRoute.spec.ID,
 				SpecName:           matchedRoute.spec.Name,
 				OperationID:        matchedRoute.operation.ID,
@@ -548,7 +557,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					Headers:    headersToMap(w.Header()),
 					Body:       respBody,
 				},
-			})
+			}, proxyErr == nil)
 		}
 		return
 	}
@@ -683,7 +692,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					matchedRoute.operation.Path,
 				).Observe(duration.Seconds())
 				if matchedRoute.spec.Tracing {
-					e.tracingService.RecordTrace(&models.Trace{
+					e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 						CollectionResponseAttempts: collAttempts,
 						SpecID:                     matchedRoute.spec.ID,
 						SpecName:                   matchedRoute.spec.Name,
@@ -715,7 +724,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 							Headers:    headersToMap(w.Header()),
 							Body:       respBody,
 						},
-					})
+					}, false)
 				}
 				return
 			}
@@ -762,7 +771,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				matchedRoute.operation.Path,
 			).Observe(duration.Seconds())
 			if matchedRoute.spec.Tracing {
-				e.tracingService.RecordTrace(&models.Trace{
+				e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 					CollectionResponseAttempts: collAttempts,
 					SpecID:                     matchedRoute.spec.ID,
 					SpecName:                   matchedRoute.spec.Name,
@@ -795,7 +804,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						Headers:    headersToMap(w.Header()),
 						Body:       aiResp.Body,
 					},
-				})
+				}, true)
 			}
 			return
 		}
@@ -843,7 +852,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			).Observe(duration.Seconds())
 
 			if matchedRoute.spec.Tracing {
-				e.tracingService.RecordTrace(&models.Trace{
+				e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 					CollectionResponseAttempts: collAttempts,
 					SpecID:                     matchedRoute.spec.ID,
 					SpecName:                   matchedRoute.spec.Name,
@@ -872,7 +881,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						Headers:    headersToMap(w.Header()),
 						Body:       example.Body,
 					},
-				})
+				}, true)
 			}
 			return
 		}
@@ -885,7 +894,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body := `{"error": "No matching response configuration for this request"}`
 		_, _ = w.Write([]byte(body))
 		if matchedRoute.spec.Tracing {
-			e.tracingService.RecordTrace(&models.Trace{
+			e.recordTrace(r.Context(), matchedRoute, &models.Trace{
 				SpecID: matchedRoute.spec.ID, SpecName: matchedRoute.spec.Name,
 				OperationID: matchedRoute.operation.ID, OperationPath: matchedRoute.operation.Path,
 				Timestamp: startTime, Duration: time.Since(startTime).Nanoseconds(),
@@ -893,7 +902,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Scripts: scriptTraces, Validations: validationTraces, Collections: earlyCollectionTraces, Pipeline: pipelineTrace,
 				Request:  models.TraceRequest{Method: r.Method, URL: r.URL.String(), Path: r.URL.Path, Query: r.URL.Query(), Headers: r.Header, Body: requestBody},
 				Response: models.TraceResponse{StatusCode: http.StatusNotFound, Headers: headersToMap(w.Header()), Body: body},
-			})
+			}, false)
 		}
 		return
 	}
@@ -1240,7 +1249,7 @@ func (e *Engine) serveMatchedConfig(
 				Body:       responseBody,
 			},
 		}
-		e.tracingService.RecordTrace(trace)
+		e.recordTrace(r.Context(), matchedRoute, trace, true)
 	}
 }
 
@@ -1418,7 +1427,7 @@ func (e *Engine) writeRuntimeError(
 		if id := w.Header().Get(e.sessionHeaderName); id != "" {
 			sessionTrace = &models.SessionTrace{ID: id, IsNew: id != r.Header.Get(e.sessionHeaderName)}
 		}
-		e.tracingService.RecordTrace(&models.Trace{
+		e.recordTrace(r.Context(), route, &models.Trace{
 			MatchedConfigID: selectedID, Session: sessionTrace,
 			SpecID:                     route.spec.ID,
 			SpecName:                   route.spec.Name,
@@ -1449,8 +1458,65 @@ func (e *Engine) writeRuntimeError(
 				Headers:    headersToMap(w.Header()),
 				Body:       respBody + "\n",
 			},
-		})
+		}, false)
 	}
+}
+
+// recordTrace records tr for rt's operation. First it checks the request
+// and, when checkResponse is set, the response against the operation's
+// OpenAPI definition. Responses go-virtual makes itself (errors, no matching
+// response) are not checked. What the check finds goes on the trace and in
+// one warning log line; it never changes the response, which has already
+// been written.
+func (e *Engine) recordTrace(ctx context.Context, rt *route, tr *models.Trace, checkResponse bool) {
+	if tr.ID == "" {
+		tr.ID = uuid.New().String()
+	}
+	check := e.contract.Check(context.WithoutCancel(ctx), rt.spec, rt.operation, tr, checkResponse)
+	tr.SchemaCheck = check
+	logSchemaCheck(rt, tr.ID, check)
+	e.tracingService.RecordTrace(tr)
+}
+
+// logSchemaCheck writes one warning when a schema check found issues or
+// could not run.
+func logSchemaCheck(rt *route, traceID string, check *models.SchemaCheck) {
+	logger := logging.Logger("proxy.contract")
+	operation := strings.ToUpper(rt.operation.Method) + " " + rt.operation.Path
+	if check.Error != "" {
+		logger.Warn("Schema validation could not run",
+			"event", "schema_validation_failed",
+			"spec_id", rt.spec.ID,
+			"operation", operation,
+			"trace_id", traceID,
+			"error", check.Error,
+		)
+		return
+	}
+	if len(check.Issues) == 0 {
+		return
+	}
+	requestIssues, responseIssues := 0, 0
+	summary := make([]string, 0, 5)
+	for _, issue := range check.Issues {
+		if issue.In == models.SchemaIssueRequest {
+			requestIssues++
+		} else {
+			responseIssues++
+		}
+		if len(summary) < 5 {
+			summary = append(summary, issue.In+" "+issue.Location+": "+issue.Message)
+		}
+	}
+	logger.Warn("Request or response does not match the spec",
+		"event", "schema_validation_issues",
+		"spec_id", rt.spec.ID,
+		"operation", operation,
+		"trace_id", traceID,
+		"request_issues", requestIssues,
+		"response_issues", responseIssues,
+		"issues", strings.Join(summary, "; "),
+	)
 }
 
 // evalConditions evaluates a ConditionTree when set, otherwise falls back to EvaluateAll(conditions).

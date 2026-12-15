@@ -517,6 +517,19 @@ export interface PipelineTraceItem {
 }
 
 // Trace types
+export interface SchemaIssue {
+    in: 'request' | 'response';
+    location?: string;
+    message: string;
+}
+
+export interface SchemaCheck {
+    request: boolean;
+    response: boolean;
+    issues: SchemaIssue[] | null;
+    error?: string;
+}
+
 export interface Trace {
     id: string;
     specId: string;
@@ -560,6 +573,8 @@ export interface Trace {
     };
     // Validation rule traces
     validations?: ValidationTrace[];
+    // Request and response checked against the spec (traced specs only)
+    schemaCheck?: SchemaCheck;
     // Unified pipeline execution timeline (spec → operation → response)
     pipeline?: PipelineTraceItem[];
 }

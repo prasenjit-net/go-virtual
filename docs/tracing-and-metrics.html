@@ -69,6 +69,7 @@
       <div class="toc-title">On this page</div>
       <ul>
         <li><a href="#tracing">Request Tracing</a></li>
+        <li><a href="#spec-conformance">Spec Conformance</a></li>
         <li><a href="#trace-schema">Trace Schema</a></li>
         <li><a href="#websocket">WebSocket Live Stream</a></li>
         <li><a href="#trace-api">Trace API</a></li>
@@ -88,6 +89,7 @@
         <li>Which response configuration matched (or "no match")</li>
         <li>Script execution details — output, logs, execution time, errors</li>
         <li>Session information — session ID and store operations performed</li>
+        <li>Spec conformance — where the request and response differ from the OpenAPI spec</li>
         <li>Timestamps for each pipeline stage</li>
       </ul>
 
@@ -103,6 +105,37 @@ curl -X PUT http://localhost:8080/_api/specs/spec_id/tracing \
 curl -X PUT http://localhost:8080/_api/specs/spec_id/tracing \
   -d <span class="str">'{"enabled": true}'</span>
 </code></pre>
+    </div>
+
+    <!-- Spec conformance -->
+    <div class="section" id="spec-conformance">
+      <h2>Spec Conformance</h2>
+      <p>On a traced spec, go-virtual checks each request and response against the operation in the OpenAPI spec after the response has been sent. The check only reports: the client always gets the response go-virtual would have sent anyway, and nothing is checked on a spec with tracing off.</p>
+      <ul>
+        <li><strong>Request</strong> — path, query, header and cookie parameters, and the body against its media type's schema. Security requirements are not checked.</li>
+        <li><strong>Response</strong> — the status code, the <code>Content-Type</code>, declared headers, and the body against its schema. This applies to configured, example, AI and proxied responses. go-virtual's own error responses (no matching response, an upstream failure, a script error) are not the API's answer, so for those only the request is checked.</li>
+      </ul>
+      <p>The findings are stored on the trace as <code>schemaCheck</code> and shown under <em>Spec conformance</em> in the trace detail page; the trace list marks traces that have issues. Each issue names where it is (<code>query.limit</code>, <code>header.Authorization</code>, <code>body/tags/0</code>, <code>status</code>) and what is wrong. At most 50 issues are kept for one request.</p>
+      <pre><code><span class="key">"schemaCheck"</span>: {
+  <span class="key">"request"</span>: <span class="kw">true</span>,
+  <span class="key">"response"</span>: <span class="kw">true</span>,
+  <span class="key">"issues"</span>: [
+    { <span class="key">"in"</span>: <span class="str">"request"</span>,  <span class="key">"location"</span>: <span class="str">"query.limit"</span>, <span class="key">"message"</span>: <span class="str">"an invalid integer: invalid syntax"</span> },
+    { <span class="key">"in"</span>: <span class="str">"response"</span>, <span class="key">"location"</span>: <span class="str">"body/name"</span>,   <span class="key">"message"</span>: <span class="str">"property \"name\" is missing"</span> }
+  ]
+}</code></pre>
+      <p>If the check cannot run, for example because the spec content no longer loads, <code>issues</code> is empty and <code>error</code> says why.</p>
+
+      <h3>Server log</h3>
+      <p>A traced request with issues also writes one <code>WARN</code> line from the <code>proxy.contract</code> component. A request that matches the spec writes nothing.</p>
+      <table>
+        <thead><tr><th>event</th><th>Fields</th></tr></thead>
+        <tbody>
+          <tr><td><code>schema_validation_issues</code></td><td><code>spec_id</code>, <code>operation</code>, <code>trace_id</code>, <code>request_issues</code>, <code>response_issues</code>, and <code>issues</code>: the first five as <code>in location: message</code></td></tr>
+          <tr><td><code>schema_validation_failed</code></td><td><code>spec_id</code>, <code>operation</code>, <code>trace_id</code>, <code>error</code></td></tr>
+        </tbody>
+      </table>
+      <p>Issue messages describe the problem without repeating the value that caused it, so a token sent in the wrong place does not end up in the log.</p>
     </div>
 
     <!-- Trace schema -->
@@ -150,7 +183,9 @@ curl -X PUT http://localhost:8080/_api/specs/spec_id/tracing \
     <span class="key">"id"</span>: <span class="str">"user-alice-1"</span>,
     <span class="key">"storeReads"</span>: [<span class="str">"cart"</span>],
     <span class="key">"storeWrites"</span>: [<span class="str">"cart"</span>]
-  }
+  },
+
+  <span class="key">"schemaCheck"</span>: { <span class="key">"request"</span>: <span class="kw">true</span>, <span class="key">"response"</span>: <span class="kw">true</span>, <span class="key">"issues"</span>: [] }
 }
 </code></pre>
     </div>

@@ -4,12 +4,13 @@ import { useQuery } from '@tanstack/react-query'
 import {
     ArrowLeft, ArrowDownUp, Bot, Radio, Globe, Fingerprint, Copy, Check,
     Clock, Activity, ChevronDown, ChevronRight as ChevronRightIcon,
-    Code2, ShieldCheck, Database, Terminal, Users, Layers,
+    Code2, ShieldCheck, Database, Terminal, Users, Layers, FileCheck2,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { tracesApi } from '../../services/api'
 import type {
     Trace, PipelineTraceItem, ScriptTrace, ValidationTrace, CollectionTrace, SessionTrace,
+    SchemaCheck, SchemaIssue,
 } from '../../types'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -386,6 +387,62 @@ function SessionSection({ session }: { session: SessionTrace }) {
     )
 }
 
+// ── Spec conformance section ──────────────────────────────────────────────────
+
+function SchemaIssueList({ title, issues }: { title: string; issues: SchemaIssue[] }) {
+    if (issues.length === 0) return null
+    return (
+        <div className="px-4 py-3 border-t border-gray-100 dark:border-slate-800">
+            <h4 className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase mb-2">
+                {title} · {issues.length} issue{issues.length !== 1 ? 's' : ''}
+            </h4>
+            <ul className="space-y-1.5">
+                {issues.map((issue, i) => (
+                    <li key={i} className="text-sm flex gap-2 items-baseline">
+                        {issue.location && (
+                            <span className="font-mono text-xs text-amber-700 dark:text-amber-300 shrink-0 break-all">{issue.location}</span>
+                        )}
+                        <span className="text-gray-700 dark:text-slate-200">{issue.message}</span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    )
+}
+
+function SchemaCheckSection({ check }: { check: SchemaCheck }) {
+    const issues = check.issues ?? []
+    const requestIssues  = issues.filter(i => i.in === 'request')
+    const responseIssues = issues.filter(i => i.in === 'response')
+    const checked = check.response ? 'Request and response checked' : 'Request checked'
+    const status = check.error
+        ? { label: 'Not checked', cls: 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300' }
+        : issues.length > 0
+            ? { label: `${issues.length} issue${issues.length !== 1 ? 's' : ''}`, cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' }
+            : { label: 'Matches the spec', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' }
+    return (
+        <div>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-100 uppercase tracking-wider mb-3 flex items-center gap-2">
+                <FileCheck2 className="w-4 h-4 text-amber-500" />
+                Spec conformance
+            </h3>
+            <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-4 py-3 flex items-center gap-3 text-sm flex-wrap">
+                    <span className={clsx('px-2 py-0.5 rounded-full text-xs font-medium', status.cls)}>{status.label}</span>
+                    <span className="text-gray-500 dark:text-slate-400">{checked} against the OpenAPI spec. The client got the response unchanged.</span>
+                </div>
+                {check.error && (
+                    <p className="px-4 py-3 border-t border-gray-100 dark:border-slate-800 text-sm text-gray-600 dark:text-slate-300">
+                        {check.error}
+                    </p>
+                )}
+                <SchemaIssueList title="Request" issues={requestIssues} />
+                <SchemaIssueList title="Response" issues={responseIssues} />
+            </div>
+        </div>
+    )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function TraceDetailPage() {
@@ -548,6 +605,9 @@ export default function TraceDetailPage() {
                             </div>
                         </div>
                     )}
+
+                    {/* Request and response checked against the spec */}
+                    {trace.schemaCheck && <SchemaCheckSection check={trace.schemaCheck} />}
 
                     {/* Request */}
                     <div>

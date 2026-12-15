@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
     Activity, Bot, Trash2, Search, Clock,
-    RefreshCw, Radio, Fingerprint,
+    RefreshCw, Radio, Fingerprint, FileWarning,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { tracesApi, specsApi } from '../../services/api'
@@ -205,6 +205,15 @@ export default function TraceList() {
                                         {trace.responseTier && (
                                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 shrink-0">
                                                 {responseTierLabels[trace.responseTier] || trace.responseTier}
+                                            </span>
+                                        )}
+                                        {(trace.schemaCheck?.issues?.length ?? 0) > 0 && (
+                                            <span
+                                                title="The request or response does not match the spec"
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 shrink-0"
+                                            >
+                                                <FileWarning className="w-2.5 h-2.5" />
+                                                {trace.schemaCheck!.issues!.length} spec issue{trace.schemaCheck!.issues!.length !== 1 ? 's' : ''}
                                             </span>
                                         )}
                                         <span className="font-mono text-sm text-gray-900 dark:text-slate-100 truncate">

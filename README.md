@@ -53,7 +53,7 @@ In **all modes**, existing response configs are checked first. Recorded/generate
 - **AI fallback mode** for runtime structured generation from the request and response schema
 - **Global AI scenarios** shared across specs and managed from a sidebar-linked admin page
 - **Proxy fallback mode** with upstream forwarding and response capture
-- **Tracing** with response source and mode awareness
+- **Tracing** with response source and mode awareness, and a spec conformance check of each traced request and response
 - **Starlark scripting** with per-spec, per-operation, and per-response bindings
 - **Collection Mappings** — session-scoped document CRUD (insert/find/update/delete) without scripting, at spec, operation, or response level
 - **Validation Rules** — named condition trees (AND/OR/NOT) that run before response matching and expose pass/fail results to conditions and templates
@@ -172,6 +172,7 @@ Tracing is enabled per spec. Trace records include:
 - matched config origin (`manual`, `ai`, `proxy`)
 - proxy/backend details when applicable
 - script traces and session activity when present
+- spec conformance: where the request and response differ from the OpenAPI spec. This is checked after the response is sent and never changes it; a request with issues also logs one `WARN` line (`event=schema_validation_issues`)
 
 AI-generated and proxy-recorded responses are shown together on the operation’s generated responses page and remain editable like manual responses.
 
