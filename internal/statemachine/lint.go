@@ -1,6 +1,6 @@
 // Package statemachine holds the state machine engine: checking a machine
 // definition (Lint), and applying an event to an instance. It is pure: no
-// storage, no HTTP. See STATE_MACHINE_PLAN.md.
+// storage, no HTTP. See docs/state-machines.html.
 package statemachine
 
 import (
