@@ -77,7 +77,7 @@ export type FlowEdge = Edge<TransitionEdgeData, 'transition'>
 export interface Overlays {
     counts?: Record<string, number>
     problems?: LintProblem[]
-    selection?: { kind: string; name?: string; id?: string } | null
+    selection?: { kind: string; name?: string; id?: string; from?: string } | null
     /** The simulator's current state and the edges it took. */
     active?: { state?: string; edges?: string[] }
 }
@@ -159,7 +159,7 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
 
     if (known.has(d.initialState)) {
         const p = pos(d.initialState)
-        nodes.push({ id: START_ID, type: 'start', position: { x: p.x - 72, y: p.y + NODE_HEIGHT / 2 - 8 }, data: {}, deletable: false })
+        nodes.push({ id: START_ID, type: 'start', position: { x: p.x - 72, y: p.y + NODE_HEIGHT / 2 - 8 }, data: {}, deletable: false, draggable: false })
         edges.push({
             id: START_ID, type: 'transition', source: START_ID, target: stateNodeId(d.initialState), deletable: false,
             data: { kind: 'start', transitionId: '', from: '', label: '', guard: '', offset: 0, loopIndex: 0, self: false, lint: undefined, highlighted: false },
@@ -170,7 +170,7 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
         const all = d.states.map((s) => pos(s.name))
         const minX = Math.min(0, ...all.map((p) => p.x))
         const minY = Math.min(0, ...all.map((p) => p.y))
-        nodes.push({ id: ANY_ID, type: 'any', position: { x: minX - 40, y: minY - 112 }, data: {}, deletable: false })
+        nodes.push({ id: ANY_ID, type: 'any', position: { x: minX - 40, y: minY - 112 }, data: {}, deletable: false, draggable: false })
     }
 
     // Order labels: transitions from one source on one event are tried in order.
@@ -202,7 +202,7 @@ export function toFlow(d: Draft, overlays: Overlays = {}): { nodes: FlowNode[]; 
             const id = edgeId(t.id, f)
             const e: FlowEdge = {
                 id, type: 'transition', source, target,
-                selected: highlighted,
+                selected: highlighted && (!sel?.from || sel.from === f),
                 animated: activeEdges.has(id),
                 data: {
                     kind: 'transition', transitionId: t.id, from: f,

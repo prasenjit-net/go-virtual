@@ -13,7 +13,7 @@ import type { StateMachine } from '../../types'
 import InstanceBrowser from './InstanceBrowser'
 import LintPanel, { useLint } from './LintPanel'
 import MachineTableEditor from './MachineTableEditor'
-import SelectionSummary from './designer/SelectionSummary'
+import Inspector from './designer/Inspector'
 import { removedLiveStates } from './model/commands'
 import { useDesigner, useDirty } from './store'
 import { Card, primaryBtn, smallBtn } from './ui'
@@ -81,6 +81,9 @@ export default function MachinePage() {
     const [tab, setTab] = useState<Tab>('definition')
     const [view, setView] = useState<View>(() => (localStorage.getItem('sm.view') === 'table' ? 'table' : 'diagram'))
     const chooseView = (v: View) => { setView(v); localStorage.setItem('sm.view', v) }
+    // The transition just drawn on the canvas: the inspector focuses its event.
+    const [focusFor, setFocusFor] = useState('')
+    const selectionKey = useDesigner((s) => (s.selection?.kind === 'transition' ? s.selection.id : ''))
 
     const q = useQuery({ queryKey: ['stateMachine', machineId], queryFn: () => stateMachinesApi.get(machineId!) })
     const { draft, saved, baseRev, load, reset, undo, redo, saved_, history } = useDesigner()
@@ -215,21 +218,26 @@ export default function MachinePage() {
                             </button>
                         ))}
                     </div>
-                    <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem] gap-4 items-start">
+                    <div className={clsx('grid grid-cols-1 gap-4 items-start', view === 'diagram' ? 'lg:grid-cols-[1fr_22rem]' : 'lg:grid-cols-[1fr_18rem]')}>
                         {view === 'table' ? (
                             <MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} />
                         ) : (
                             <div className="mt-4">
                                 <Suspense fallback={<div className="h-[70vh] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}>
-                                    <Canvas problems={lint.problems} counts={summary.data?.counts} />
+                                    <Canvas problems={lint.problems} counts={summary.data?.counts} onTransitionDrawn={setFocusFor} />
                                 </Suspense>
                                 <p className="mt-2 text-xs text-gray-400 dark:text-slate-500">
-                                    Click a state or a transition to see it. Edit in the table view; the diagram follows.
+                                    Drag from a state's edge to another state to add a transition, or onto empty canvas to add a state as well.
+                                    Drag an arrow's end to move it. Select a state or an arrow and press Delete to remove it.
                                 </p>
                             </div>
                         )}
                         <div className="lg:sticky lg:top-4 mt-4 space-y-4">
-                            {view === 'diagram' && <SelectionSummary onEdit={() => chooseView('table')} counts={summary.data?.counts} />}
+                            {view === 'diagram' && (
+                                <Inspector readOnly={false} counts={summary.data?.counts}
+                                    focusEvent={!!focusFor && focusFor === selectionKey}
+                                    onViewInstances={() => setTab('instances')} />
+                            )}
                             <LintPanel lint={lint} />
                         </div>
                     </div>

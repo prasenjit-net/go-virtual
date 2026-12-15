@@ -11,7 +11,8 @@ import { emptyHistory, record, redo, seal, undo, type History } from './model/hi
 export type Selection =
     | { kind: 'machine' }
     | { kind: 'state'; name: string }
-    | { kind: 'transition'; id: string }
+    /** `from` names the edge (one source) when picked on the canvas. */
+    | { kind: 'transition'; id: string; from?: string }
     | { kind: 'attribute'; name: string }
     | null
 
