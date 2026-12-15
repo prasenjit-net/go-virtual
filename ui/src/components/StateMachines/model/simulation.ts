@@ -5,7 +5,7 @@
  * change: stepping back, idempotency keys and edits to the draft then need no
  * special handling.
  */
-import type { SimulateRequest, SimulateStep, StateEventInput, StateMachine } from '../../../types'
+import type { SimulateInput, SimulateRequest, SimulateStep, StateMachine } from '../../../types'
 import { ANY } from './commands'
 import { START_ID, edgeId } from './toFlow'
 
@@ -22,7 +22,7 @@ export const NEW_INSTANCE: SimStart = { state: '', attributes: {} }
 /** The most events one run may send (the server's limit). */
 export const MAX_SIM_EVENTS = 200
 
-export function simulateRequest(d: StateMachine, start: SimStart, events: StateEventInput[]): SimulateRequest {
+export function simulateRequest(d: StateMachine, start: SimStart, events: SimulateInput[]): SimulateRequest {
     const req: SimulateRequest = { machine: d, events }
     if (start.state) req.start = { state: start.state, attributes: start.attributes }
     return req
@@ -36,15 +36,33 @@ export function fitStart(d: StateMachine, start: SimStart): SimStart {
     return Object.keys(attrs).length === Object.keys(start.attributes).length ? start : { ...start, attributes: attrs }
 }
 
-/** The edge of the diagram a step took: the specific source first, then `*`. */
-function stepEdge(d: StateMachine, step: SimulateStep): string | null {
-    const r = step.result
-    if (r._status !== 'applied' || !r.transition) return null
-    const t = d.transitions.find((x) => x.id === r.transition)
+/** The edge of the diagram a transition took from a state: the specific source first, then `*`. */
+function edgeFor(d: StateMachine, transition: string, from: string): string | null {
+    const t = d.transitions.find((x) => x.id === transition)
     if (!t) return null
-    if (t.from.includes(r.previousState)) return edgeId(t.id, r.previousState)
+    if (t.from.includes(from)) return edgeId(t.id, from)
     if (t.from.includes(ANY)) return edgeId(t.id, ANY)
     return null
+}
+
+/** The edges a step took: timed transitions first, then the event's. */
+function stepEdges(d: StateMachine, step: SimulateStep): string[] {
+    const out: string[] = []
+    for (const t of step.timed ?? []) {
+        const e = edgeFor(d, t.transition, t.from)
+        if (e) out.push(e)
+    }
+    const r = step.result
+    if (!step.wait && r._status === 'applied' && r.transition) {
+        const e = edgeFor(d, r.transition, r.previousState)
+        if (e) out.push(e)
+    }
+    return out
+}
+
+/** Whether a simulated input is a wait rather than an event. */
+export function isWait(e: SimulateInput): e is { wait: string } {
+    return 'wait' in e
 }
 
 /**
@@ -59,8 +77,7 @@ export function simPath(
     for (let i = 0; i <= upTo && i < steps.length; i++) {
         const s = steps[i]
         if (s.result._status === 'applied' && s.result.created) edges.push(START_ID)
-        const e = stepEdge(d, s)
-        if (e) edges.push(e)
+        edges.push(...stepEdges(d, s))
         state = s.instance?.state ?? state
     }
     return { state, edges: Array.from(new Set(edges)) }
@@ -71,8 +88,30 @@ export function eventsFrom(d: StateMachine, state: string | undefined): string[]
     const from = state || d.initialState
     const out: string[] = []
     for (const t of d.transitions) {
-        if (t.event === ANY) continue
+        if (t.event === ANY || t.after) continue
         if (t.from.includes(from) || t.from.includes(ANY)) out.push(t.event)
     }
     return Array.from(new Set(out))
+}
+
+/** The delays of timed transitions leaving `state` (none without an instance), shortest first. */
+export function timersFrom(d: StateMachine, state: string | undefined): string[] {
+    if (!state) return []
+    const out = d.transitions
+        .filter((t) => t.after && (t.from.includes(state) || (t.from.includes(ANY) && !d.states.find((s) => s.name === state)?.final)))
+        .map((t) => t.after as string)
+    return Array.from(new Set(out)).sort((a, b) => durationMs(a) - durationMs(b))
+}
+
+/** A Go-style duration ("1h30m", "45s", "250ms") in milliseconds; NaN when it does not parse. */
+export function durationMs(text: string): number {
+    const re = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/g
+    const unit: Record<string, number> = { ns: 1e-6, us: 1e-3, 'µs': 1e-3, ms: 1, s: 1000, m: 60_000, h: 3_600_000 }
+    let total = 0
+    let used = 0
+    for (const m of text.matchAll(re)) {
+        total += Number(m[1]) * unit[m[2]]
+        used += m[0].length
+    }
+    return used > 0 && used === text.length ? total : NaN
 }

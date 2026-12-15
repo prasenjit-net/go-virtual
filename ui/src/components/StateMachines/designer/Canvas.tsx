@@ -92,7 +92,8 @@ function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: 
     const edges = useMemo(
         () => flow.edges.map((e) => {
             const color = edgeColor(e, dark)
-            return { ...e, style: { stroke: color }, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color } }
+            const style = e.data?.timed && !e.animated ? { stroke: color, strokeDasharray: '6 4' } : { stroke: color }
+            return { ...e, style, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color } }
         }),
         [flow.edges, dark],
     )

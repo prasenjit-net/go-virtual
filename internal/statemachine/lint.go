@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -99,6 +100,7 @@ func Normalize(m *models.StateMachine) {
 			used[t.ID] = true
 		}
 		t.Event = strings.TrimSpace(t.Event)
+		t.After = strings.TrimSpace(t.After)
 		t.To = strings.TrimSpace(t.To)
 		for j := range t.From {
 			t.From[j] = strings.TrimSpace(t.From[j])
@@ -311,7 +313,27 @@ func (l *linter) checkTransitions() {
 		ids[t.ID] = true
 		name := describe(t)
 
-		if t.Event != models.AnyState && !ValidName(t.Event) {
+		timed := t.After != ""
+		switch {
+		case timed:
+			if d, err := time.ParseDuration(t.After); err != nil {
+				p.Code = "invalid_after"
+				l.errorf(p, "%s: after %q must be a duration such as 30s, 5m or 1h30m", name, t.After)
+			} else if d < MinAfter || d > MaxAfter {
+				p.Code = "invalid_after"
+				l.errorf(p, "%s: after %q must be between %v and %v", name, t.After, MinAfter, MaxAfter)
+			}
+			if t.Event != "" {
+				p.Code = "timed_with_event"
+				l.errorf(p, "%s: a timed transition has no event; remove the event or the delay", name)
+			}
+			if guardReadsEvent(t.Guard) {
+				l.warnf(Problem{Code: "timed_guard_reads_event", Transition: t.ID}, "%s: the guard reads the event, but a timed transition has none", name)
+			}
+		case t.Event == "":
+			p.Code = "no_event"
+			l.errorf(p, "%s: needs an event, or a delay (after) to be timed", name)
+		case t.Event != models.AnyState && !ValidName(t.Event):
 			p.Code = "invalid_event"
 			l.errorf(p, "%s: event name %q must start with a letter and use only letters, digits, '_', '.' and '-' (at most 64), or be \"*\"", name, t.Event)
 		}
@@ -341,7 +363,11 @@ func (l *linter) checkTransitions() {
 			l.errorf(p, "%s: guard: %v", name, err)
 		}
 		for i, r := range t.Store {
-			if err := l.checkStoreRule(r); err != nil {
+			err := l.checkStoreRule(r)
+			if err == nil && timed && r.From == models.StoreFromEvent {
+				err = errors.New("a timed transition has no event to read")
+			}
+			if err != nil {
 				l.errorf(Problem{Code: "invalid_store_rule", Transition: t.ID, Attribute: r.Attribute}, "%s: store rule %d: %v", name, i+1, err)
 			}
 		}
@@ -350,7 +376,27 @@ func (l *linter) checkTransitions() {
 
 // describe names a transition in messages.
 func describe(t models.MachineTransition) string {
-	return fmt.Sprintf("transition %s (%s: %s → %s)", t.ID, t.Event, strings.Join(t.From, ", "), t.To)
+	on := t.Event
+	if t.After != "" {
+		on = "after " + t.After
+	}
+	return fmt.Sprintf("transition %s (%s: %s → %s)", t.ID, on, strings.Join(t.From, ", "), t.To)
+}
+
+// guardReadsEvent reports whether a guard has a condition on the event.
+func guardReadsEvent(n *models.ConditionNode) bool {
+	if n == nil {
+		return false
+	}
+	if n.Condition != nil {
+		return n.Condition.Source == models.GuardSourceEvent
+	}
+	for _, c := range n.Children {
+		if guardReadsEvent(c) {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *linter) checkGuard(n *models.ConditionNode) error {
@@ -541,20 +587,34 @@ func (l *linter) checkDeadEnds() {
 	}
 }
 
-// checkShadowed warns about transitions that can never be taken because an
-// earlier transition without a guard always wins for the same state and
-// event.
+// checkShadowed warns about transitions that can never be taken because
+// another transition without a guard always wins for the same state: for
+// events, an earlier one for the same event; for timed transitions, one
+// that is due first (or as soon, and listed earlier).
 func (l *linter) checkShadowed() {
 	m := l.m
 	for j, later := range m.Transitions {
+		laterAfter, laterTimed := AfterOf(&m.Transitions[j])
 		for _, st := range l.sources(later) {
-			for _, earlier := range m.Transitions[:j] {
-				if earlier.Guard != nil || !slices.Contains(l.sources(earlier), st) {
+			for i, other := range m.Transitions {
+				if i == j || other.Guard != nil || !slices.Contains(l.sources(other), st) {
 					continue
 				}
-				if earlier.Event == models.AnyState || earlier.Event == later.Event {
+				otherAfter, otherTimed := AfterOf(&m.Transitions[i])
+				if laterTimed {
+					if otherTimed && (otherAfter < laterAfter || (otherAfter == laterAfter && i < j)) {
+						l.warnf(Problem{Code: "shadowed_transition", Transition: later.ID, State: st},
+							"%s is never taken from state %q: %s is due first and has no guard", describe(later), st, describe(other))
+						goto nextTransition
+					}
+					continue
+				}
+				if i > j || otherTimed || other.After != "" {
+					continue
+				}
+				if other.Event == models.AnyState || other.Event == later.Event {
 					l.warnf(Problem{Code: "shadowed_transition", Transition: later.ID, State: st},
-						"%s is never taken from state %q: %s comes first and has no guard", describe(later), st, describe(earlier))
+						"%s is never taken from state %q: %s comes first and has no guard", describe(later), st, describe(other))
 					goto nextTransition
 				}
 			}

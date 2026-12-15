@@ -65,8 +65,8 @@ export function parseMachine(text: string): { definition: MachineDefinition } | 
     }
     const transitions = m.transitions ?? []
     if (!Array.isArray(transitions) || !transitions.every((t) =>
-        isObj(t) && isStr(t.id) && isStr(t.event) && isStr(t.to) && Array.isArray(t.from) && t.from.every(isStr))) {
-        return { error: 'transitions must be a list, each with an id, an event, a from list and a to.' }
+        isObj(t) && isStr(t.id) && (isStr(t.event) || isStr(t.after)) && isStr(t.to) && Array.isArray(t.from) && t.from.every(isStr))) {
+        return { error: 'transitions must be a list, each with an id, an event (or a delay, after), a from list and a to.' }
     }
     const attributes = m.attributes ?? []
     if (!Array.isArray(attributes) || !attributes.every((a) => isObj(a) && isStr(a.name) && isStr(a.type))) {
@@ -83,7 +83,7 @@ export function parseMachine(text: string): { definition: MachineDefinition } | 
             initialState: isStr(m.initialState) ? m.initialState : states[0]?.name ?? '',
             states,
             attributes: attributes as MachineAttribute[],
-            transitions: transitions as MachineTransition[],
+            transitions: (transitions as MachineTransition[]).map((t) => (isStr(t.event) ? t : { ...t, event: '' })),
         },
     }
 }

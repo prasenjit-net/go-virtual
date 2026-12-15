@@ -71,6 +71,7 @@
       <ul>
         <li><a href="#concepts">Concepts</a></li>
         <li><a href="#definition">The machine definition</a></li>
+        <li><a href="#timed">Timed transitions</a></li>
         <li><a href="#bindings">Bindings</a></li>
         <li><a href="#results">Results in conditions and templates</a></li>
         <li><a href="#instances">Instances and persistence</a></li>
@@ -128,6 +129,22 @@
         <li><strong>Names</strong>: machines, states and events match <code>^[A-Za-z][A-Za-z0-9_.-]{0,63}$</code>; attributes and output keys <code>^[A-Za-z_][A-Za-z0-9_]{0,63}$</code>.</li>
       </ul>
       <p>Saving runs a lint. Errors (unknown states, <code>*</code> as a target, store rules that do not fit the attribute type…) refuse the save with a list of problems; warnings (unreachable states, dead ends, transitions out of final states, transitions shadowed by an earlier unguarded one) do not.</p>
+    </div>
+
+    <div class="section" id="timed">
+      <h2>Timed transitions</h2>
+      <p>A transition with <code>after</code> instead of an <code>event</code> is taken on its own once an instance has been in one of its source states that long: "the job finishes 30 seconds after it starts", "an unpaid order expires after 15 minutes".</p>
+<pre><code>{ <span class="key">"id"</span>: <span class="str">"start"</span>,  <span class="key">"after"</span>: <span class="str">"10s"</span>, <span class="key">"from"</span>: [<span class="str">"queued"</span>],  <span class="key">"to"</span>: <span class="str">"running"</span> },
+{ <span class="key">"id"</span>: <span class="str">"finish"</span>, <span class="key">"after"</span>: <span class="str">"1m"</span>,  <span class="key">"from"</span>: [<span class="str">"running"</span>], <span class="key">"to"</span>: <span class="str">"done"</span>,
+  <span class="key">"store"</span>: [ { <span class="key">"op"</span>: <span class="str">"set"</span>, <span class="key">"attribute"</span>: <span class="str">"finishedAt"</span>, <span class="key">"from"</span>: <span class="str">"meta"</span>, <span class="key">"key"</span>: <span class="str">"now"</span> } ] }</code></pre>
+      <ul>
+        <li><strong>No scheduler.</strong> Timed transitions are applied when the instance is next sent an event or read (by a binding, a script, or the admin API), at the time each fell due. Reading the job above two minutes after it was queued finds it <code>done</code>, entered at 1m10s, with <code>finishedAt</code> set to that time. An event then applies to where the timers led.</li>
+        <li><strong>The clock</strong> starts when the instance enters the state: on any applied transition, including a self-transition, so an event that loops back (a "ping") restarts it. Setting an instance's state from the admin API restarts it too. Instances show it as <code>stateSince</code>.</li>
+        <li><strong>Which one.</strong> From a state, the timed transition due first whose guard holds is taken; equal delays go in list order. Guards read the instance and its attributes, since there is no event. Store rules may use <code>attribute</code>, <code>literal</code> and <code>meta</code> (<code>now</code> is the time the transition fell due), but not <code>event</code>.</li>
+        <li><strong>Delays</strong> are Go durations (<code>250ms</code>, <code>30s</code>, <code>5m</code>, <code>1h30m</code>) from 100ms to 366 days. One read takes at most 100 timed transitions; a timed self-transition read much later goes on at the next read.</li>
+        <li><strong>Counts</strong> in the summary come from stored instances, so an instance whose timer fell due is counted in its old state until it is read. The admin instance list shows instances as they are now without storing them; reading one instance stores it.</li>
+        <li>The simulator and <code>POST /_api/state-machines/simulate</code> take wait steps, <code>{"wait": "30s"}</code>, that let time pass.</li>
+      </ul>
     </div>
 
     <div class="section" id="bindings">
@@ -206,7 +223,7 @@
           <tr><td>GET, PUT, DELETE</td><td><code>/_api/state-machines/:id</code></td><td>Get, update or delete a machine (<code>If-Match</code> revision)</td></tr>
           <tr><td>GET</td><td><code>/_api/state-machines/:id/bindings</code></td><td>Every binding of a machine</td></tr>
           <tr><td>POST</td><td><code>/_api/state-machines/lint</code></td><td>Lint a draft: <code>{valid, problems, machine}</code></td></tr>
-          <tr><td>POST</td><td><code>/_api/state-machines/simulate</code></td><td><code>{machine | machineId, start?, key?, events}</code>: run events on a throw-away instance and return every step</td></tr>
+          <tr><td>POST</td><td><code>/_api/state-machines/simulate</code></td><td><code>{machine | machineId, start?, key?, events}</code>: run events (or waits, <code>{"wait": "30s"}</code>) on a throw-away instance and return every step</td></tr>
           <tr><td>GET, POST</td><td><code>/_api/specs/:id/state-machine-bindings</code>, <code>/_api/operations/:id/state-machine-bindings</code>, <code>/_api/operations/:id/responses/:respId/state-machine-bindings</code></td><td>Bindings per scope</td></tr>
           <tr><td>GET, PUT, DELETE</td><td><code>/_api/state-machine-bindings/:id</code></td><td>One binding</td></tr>
         </tbody>

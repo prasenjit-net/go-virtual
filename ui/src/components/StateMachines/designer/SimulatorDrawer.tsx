@@ -5,12 +5,12 @@
  * replays the whole list, so what is shown is always what the draft does.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, FlaskConical, Loader2, Play, RotateCcw, Undo2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Clock, FlaskConical, Loader2, Play, RotateCcw, Undo2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { stateMachinesApi } from '../../../services/api'
-import type { MachineAttrValue, SimulateStep, StateEventInput, StateMachine } from '../../../types'
+import type { MachineAttrValue, SimulateInput, SimulateStep, StateEventInput, StateMachine } from '../../../types'
 import { ANY } from '../model/commands'
-import { MAX_SIM_EVENTS, NEW_INSTANCE, eventsFrom, fitStart, simPath, simulateRequest, type SimStart } from '../model/simulation'
+import { MAX_SIM_EVENTS, NEW_INSTANCE, durationMs, eventsFrom, fitStart, isWait, simPath, simulateRequest, timersFrom, type SimStart } from '../model/simulation'
 import type { Overlays } from '../model/toFlow'
 import { StatusBadge, TypedValueInput, inputCls, primaryBtn, showValue, smallBtn } from '../ui'
 
@@ -42,12 +42,13 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
 }) {
     const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === 'open')
     const [startRaw, setStart] = useState<SimStart>(NEW_INSTANCE)
-    const [events, setEvents] = useState<StateEventInput[]>([])
+    const [events, setEvents] = useState<SimulateInput[]>([])
     const [cursor, setCursor] = useState<number | null>(null)
     const [run, setRun] = useState<Run>({ steps: [], pending: false })
     const [eventText, setEventText] = useState('')
     const [attrText, setAttrText] = useState('')
     const [idemKey, setIdemKey] = useState('')
+    const [waitText, setWaitText] = useState('')
     const [inputError, setInputError] = useState('')
 
     const toggle = () => {
@@ -92,6 +93,7 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
 
     const here = path.state
     const suggestions = useMemo(() => eventsFrom(draft, here), [draft, here])
+    const timers = useMemo(() => timersFrom(draft, here), [draft, here])
 
     const send = (name = eventText.trim()) => {
         if (!name) return
@@ -106,6 +108,16 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
         setCursor(null)
         setEventText('')
         setIdemKey('')
+    }
+    /** Lets time pass: the timed transitions that fall due are taken. */
+    const wait = (text = waitText.trim()) => {
+        if (!text) return
+        if (!(durationMs(text) > 0)) { setInputError(`"${text}" is not a duration: use one such as 30s, 5m or 1h30m.`); return }
+        if (events.length >= MAX_SIM_EVENTS) { setInputError(`At most ${MAX_SIM_EVENTS} events can be simulated at once.`); return }
+        setInputError('')
+        setEvents((es) => [...es, { wait: text }])
+        setCursor(null)
+        setWaitText('')
     }
     const back = () => { setEvents((es) => es.slice(0, -1)); setCursor(null) }
     const restart = () => { setEvents([]); setCursor(null) }
@@ -160,6 +172,16 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
                                 <button type="button" className={primaryBtn} onClick={() => send()} disabled={!eventText.trim()}>
                                     <Play className="w-3.5 h-3.5" /> Send
                                 </button>
+                                <label className="text-xs text-gray-500 dark:text-slate-400">
+                                    Wait
+                                    <input className={clsx(inputCls, 'block w-20 font-mono mt-0.5')} value={waitText} placeholder="30s"
+                                        aria-label="Time to let pass"
+                                        onChange={(e) => setWaitText(e.target.value)}
+                                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); wait() } }} />
+                                </label>
+                                <button type="button" className={smallBtn} onClick={() => wait()} disabled={!waitText.trim()} title="Let time pass: timed transitions that fall due are taken">
+                                    <Clock className="w-3.5 h-3.5" /> Wait
+                                </button>
                                 <button type="button" className={smallBtn} onClick={back} disabled={events.length === 0} title="Remove the last event">
                                     <Undo2 className="w-3.5 h-3.5" /> Step back
                                 </button>
@@ -181,6 +203,17 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
                                     )}
                                 </div>
                             )}
+                            {timers.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 text-xs">
+                                    <span className="text-gray-400 dark:text-slate-500">Timers from {here}:</span>
+                                    {timers.map((t) => (
+                                        <button key={t} type="button" onClick={() => wait(t)}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900">
+                                            <Clock className="w-3 h-3" /> wait {t}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                             {inputError && <p className="text-xs text-red-600">{inputError}</p>}
                             {run.error && <p className="text-xs text-red-600">{run.error}</p>}
 
@@ -200,7 +233,7 @@ export default function SimulatorDrawer({ draft, blocked, onPath }: {
                                                     <button type="button" onClick={() => setCursor(i === steps.length - 1 ? null : i)}
                                                         className={clsx('w-full text-left px-2 py-1 flex items-center gap-2', shown === i && 'bg-indigo-50 dark:bg-indigo-950')}>
                                                         <span className="w-5 text-right text-gray-400">{i + 1}</span>
-                                                        <span className="font-mono">{ev.event}</span>
+                                                        <span className="font-mono">{isWait(ev) ? `wait ${ev.wait}` : ev.event}</span>
                                                         {s ? <StatusBadge status={s.result._status} /> : <Loader2 className="w-3 h-3 animate-spin text-gray-400" />}
                                                         {s && s.result._status === 'applied' && (
                                                             <span className="font-mono text-gray-500 dark:text-slate-400 truncate">
@@ -270,7 +303,7 @@ function StepDetail({ step, index }: { step?: SimulateStep; index: number }) {
         <div className="text-xs space-y-2 border border-gray-100 dark:border-slate-800 rounded-lg p-2 max-h-64 overflow-auto">
             <div className="flex items-center gap-2">
                 <span className="text-gray-400">Step {index + 1}</span>
-                <span className="font-mono">{step.event}</span>
+                <span className="font-mono">{step.wait ? `wait ${step.wait}` : step.event}</span>
                 <StatusBadge status={r._status} />
                 {r.created && <span className="text-emerald-600 dark:text-emerald-400">created the instance</span>}
             </div>
@@ -279,6 +312,19 @@ function StepDetail({ step, index }: { step?: SimulateStep; index: number }) {
                     {r.reason}{r.detail ? `: ${r.detail}` : ''}
                 </p>
             )}
+            {step.timed && step.timed.length > 0 && (
+                <div>
+                    <div className="text-gray-500 dark:text-slate-400 mb-0.5">{step.wait ? 'Timed transitions taken' : 'Timed transitions taken first'}</div>
+                    <ul className="space-y-0.5">
+                        {step.timed.map((t, i) => (
+                            <li key={i} className="font-mono flex items-center gap-1.5">
+                                <Clock className="w-3 h-3 text-sky-500" /> {t.transition}: {t.from} → {t.to}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            {step.wait && r.reason === 'nothing_due' && <p className="text-gray-500 dark:text-slate-400">No timed transition fell due.</p>}
             {r.candidates && r.candidates.length > 0 && (
                 <div>
                     <div className="text-gray-500 dark:text-slate-400 mb-0.5">Transitions tried, in order</div>

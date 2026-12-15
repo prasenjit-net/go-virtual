@@ -65,6 +65,26 @@ function nextTransitionId(d: Draft): string {
     }
 }
 
+/** Makes a transition timed (taken after a delay, with no event), or an event transition again. */
+export function setTimed(d: Draft, id: string, timed: boolean): Draft {
+    return {
+        ...d,
+        transitions: d.transitions.map((t) => {
+            if (t.id !== id || !!t.after === timed) return t
+            if (timed) return { ...t, event: '', after: '30s' }
+            const next: MachineTransition = { ...t, event: nextEventName(d) }
+            delete next.after
+            return next
+        }),
+    }
+}
+
+/** What takes a transition, for labels: "pay", "any event" or "after 30s". */
+export function transitionTrigger(t: MachineTransition): string {
+    if (t.after) return `after ${t.after}`
+    return t.event === ANY ? 'any event' : t.event
+}
+
 function nextEventName(d: Draft): string {
     const used = new Set(d.transitions.map((t) => t.event))
     for (let n = 1; ; n++) {

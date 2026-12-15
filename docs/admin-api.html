@@ -666,7 +666,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/state-machines/simulate</div>
-          <div class="desc">Run <code>events</code> against a draft (<code>machine</code>) or a stored machine (<code>machineId</code>), from an optional <code>start</code>. Stores nothing.</div>
+          <div class="desc">Run <code>events</code> against a draft (<code>machine</code>) or a stored machine (<code>machineId</code>), from an optional <code>start</code>. An entry <code>{"wait": "30s"}</code> lets time pass and takes the timed transitions that fall due; each step lists them under <code>timed</code>. Stores nothing.</div>
         </div>
       </div>
       <div class="endpoint">

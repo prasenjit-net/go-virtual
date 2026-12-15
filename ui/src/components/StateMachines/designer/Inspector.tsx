@@ -8,7 +8,7 @@ import { ArrowDown, ArrowUp, Flag, Play, Plus, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
 import ConditionEditor, { GUARD_SOURCES } from '../../shared/ConditionEditor'
 import type { MachineAttrType, StateMachine } from '../../../types'
-import { FromPicker, NameInput, StoreRules } from '../MachineTableEditor'
+import { FromPicker, NameInput, StoreRules, TriggerInput } from '../MachineTableEditor'
 import * as cmd from '../model/commands'
 import { deleteSelection } from '../model/canvasEdits'
 import { useDesigner } from '../store'
@@ -101,11 +101,15 @@ function TransitionInspector({ d, id, readOnly, focusEvent }: { d: StateMachine;
     return (
         <Section title={`Transition ${t.id}`}>
             <div>
-                <label className={label}>Event</label>
-                <input ref={eventRef} value={t.event} disabled={readOnly} list="sm-inspector-events" onBlur={seal}
-                    onChange={(e) => apply((x) => cmd.updateTransition(x, id, { event: e.target.value }), `t:${id}:event`)}
-                    className={clsx(inputCls, 'w-full font-mono')} />
+                <label className={label}>{t.after ? 'Taken after' : 'Event'}</label>
+                <TriggerInput t={t} readOnly={readOnly} list="sm-inspector-events" inputRef={eventRef} className="w-full" />
                 <datalist id="sm-inspector-events">{events.map((e) => <option key={e} value={e} />)}</datalist>
+                {t.after && (
+                    <p className="mt-1 text-[11px] text-gray-400 dark:text-slate-500">
+                        Taken on its own once an instance has been in a source state this long, when it is next read or sent an event.
+                        The guard can read the instance and its attributes; there is no event.
+                    </p>
+                )}
             </div>
             <div className="grid grid-cols-2 gap-2">
                 <div>

@@ -259,6 +259,8 @@ func Apply(m *models.StateMachine, inst *models.StateInstance, key string, ev Ev
 	next.MachineID = m.ID
 	next.Key = key
 	next.State = t.To
+	entered := now
+	next.StateSince = &entered
 	next.Version = inst.Version + 1
 	next.EventCount = inst.EventCount + 1
 	next.MachineRev = m.Rev
@@ -321,7 +323,7 @@ func selectTransition(m *models.StateMachine, inst *models.StateInstance, ev Eve
 	var tried []Candidate
 	for i := range m.Transitions {
 		t := &m.Transitions[i]
-		if t.Event != ev.Name && t.Event != models.AnyState {
+		if t.After != "" || (t.Event != ev.Name && t.Event != models.AnyState) {
 			continue
 		}
 		if !fromMatches(t.From, inst.State, state) {
@@ -565,26 +567,186 @@ func appendBounded[T any](list []T, v T, limit int) []T {
 	return list
 }
 
-// A Step is one event of a simulation and what it did.
+// A Step is one step of a simulation and what it did.
 type Step struct {
-	Event    Event                 `json:"-"`
+	Event Event `json:"-"`
+	// Wait is how long the step let pass; zero for an event.
+	Wait     time.Duration         `json:"-"`
 	Result   Result                `json:"result"`
 	Instance *models.StateInstance `json:"instance,omitempty"`
+	// Timed lists the timed transitions taken in the step: those that fell
+	// due during a wait, or before an event.
+	Timed []TimedStep `json:"timed,omitempty"`
 }
+
+// A SimInput is one step to simulate: an event, or, when Wait is set, time
+// passing.
+type SimInput struct {
+	Event Event
+	Wait  time.Duration
+}
+
+// ReasonNothingDue says a wait took no timed transition.
+const ReasonNothingDue = "nothing_due"
 
 // Simulate sends events one after another to an instance, starting from
 // start (nil for a new instance), exactly as Apply would. Nothing is stored.
 // Each step holds the instance after it, which is the previous one when the
 // event was not applied.
 func Simulate(m *models.StateMachine, start *models.StateInstance, key string, events []Event, now time.Time) []Step {
+	inputs := make([]SimInput, len(events))
+	for i, ev := range events {
+		inputs[i] = SimInput{Event: ev}
+	}
+	return SimulateSteps(m, start, key, inputs, now)
+}
+
+// SimulateSteps is Simulate with waits: a wait moves the clock on and takes
+// the timed transitions that fall due, as a later read would.
+func SimulateSteps(m *models.StateMachine, start *models.StateInstance, key string, inputs []SimInput, now time.Time) []Step {
 	cur := start.Clone()
-	steps := make([]Step, 0, len(events))
-	for _, ev := range events {
-		next, res := Apply(m, cur, key, ev, now)
+	steps := make([]Step, 0, len(inputs))
+	for _, in := range inputs {
+		if in.Wait > 0 {
+			now = now.Add(in.Wait)
+			next, timed := Advance(m, cur, now)
+			steps = append(steps, Step{Wait: in.Wait, Result: waitResult(m, cur, next, timed, key), Instance: next.Clone(), Timed: timed})
+			cur = next
+			continue
+		}
+		advanced, timed := Advance(m, cur, now)
+		next, res := Apply(m, advanced, key, in.Event, now)
+		cur = advanced
 		if next != nil {
 			cur = next
 		}
-		steps = append(steps, Step{Event: ev, Result: res, Instance: cur.Clone()})
+		steps = append(steps, Step{Event: in.Event, Result: res, Instance: cur.Clone(), Timed: timed})
 	}
 	return steps
+}
+
+// waitResult describes a wait: applied when it took timed transitions.
+func waitResult(m *models.StateMachine, before, after *models.StateInstance, timed []TimedStep, key string) Result {
+	if after == nil {
+		return Result{Status: StatusSkipped, Reason: ReasonNotFound, Key: key}
+	}
+	res := Result{
+		Status: StatusSkipped, Reason: ReasonNothingDue, State: after.State, Key: key,
+		Version: after.Version, EventCount: after.EventCount, Attributes: View(m, after.Attributes),
+	}
+	if len(timed) > 0 {
+		res.Status, res.Reason = StatusApplied, ""
+		res.PreviousState = before.State
+		res.Transition = timed[len(timed)-1].Transition
+	}
+	return res
+}
+
+// MinAfter and MaxAfter bound a timed transition's delay.
+const (
+	MinAfter = 100 * time.Millisecond
+	MaxAfter = 366 * 24 * time.Hour
+)
+
+// MaxTimedSteps bounds how many timed transitions one Advance takes, so a
+// timed self-loop read long after cannot run for ever; the next read goes on.
+const MaxTimedSteps = 100
+
+// AfterOf returns a timed transition's delay. ok is false for an event
+// transition, or a delay that does not parse.
+func AfterOf(t *models.MachineTransition) (time.Duration, bool) {
+	if t.After == "" {
+		return 0, false
+	}
+	d, err := time.ParseDuration(t.After)
+	if err != nil || d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
+// A TimedStep is one timed transition Advance took.
+type TimedStep struct {
+	Transition string    `json:"transition"`
+	From       string    `json:"from"`
+	To         string    `json:"to"`
+	At         time.Time `json:"at"`
+}
+
+// Advance takes the timed transitions that fell due by now, each at the
+// time it fell due, so a chain of them ends where it would have had each
+// been taken on time. From a state, the transition due first whose guard
+// holds is taken; ties go to the one listed first. inst is returned
+// unchanged (not copied) when nothing was due, and nil stays nil.
+func Advance(m *models.StateMachine, inst *models.StateInstance, now time.Time) (*models.StateInstance, []TimedStep) {
+	if inst == nil || !hasTimed(m) {
+		return inst, nil
+	}
+	cur := inst
+	var steps []TimedStep
+	for len(steps) < MaxTimedSteps {
+		t, due := dueTransition(m, cur, now)
+		if t == nil {
+			break
+		}
+		next := cur.Clone()
+		next.Attributes = declaredOnly(m, cur.Attributes)
+		ev := Event{Attributes: map[string]any{}}
+		failed := false
+		for _, r := range t.Store {
+			if reason, _ := applyStore(m, next, cur, cur.Key, ev, r, due); reason != "" {
+				failed = true
+				break
+			}
+		}
+		if failed {
+			break
+		}
+		next.State = t.To
+		at := due
+		next.StateSince = &at
+		next.Version = cur.Version + 1
+		next.MachineRev = m.Rev
+		next.UpdatedAt = due
+		next.History = appendBounded(next.History, models.StateHistoryEntry{
+			At: due, Transition: t.ID, From: cur.State, To: t.To,
+		}, MaxHistory)
+		steps = append(steps, TimedStep{Transition: t.ID, From: cur.State, To: t.To, At: due})
+		cur = next
+	}
+	return cur, steps
+}
+
+func hasTimed(m *models.StateMachine) bool {
+	for i := range m.Transitions {
+		if m.Transitions[i].After != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// dueTransition returns the timed transition inst takes next, and when it
+// fell due, or nil when none is due by now.
+func dueTransition(m *models.StateMachine, inst *models.StateInstance, now time.Time) (*models.MachineTransition, time.Time) {
+	state := m.State(inst.State)
+	since := inst.EnteredAt()
+	var best *models.MachineTransition
+	var bestAt time.Time
+	for i := range m.Transitions {
+		t := &m.Transitions[i]
+		d, ok := AfterOf(t)
+		if !ok || !fromMatches(t.From, inst.State, state) {
+			continue
+		}
+		at := since.Add(d)
+		if at.After(now) || (best != nil && !at.Before(bestAt)) {
+			continue
+		}
+		if !evalGuard(m, inst, Event{Attributes: map[string]any{}}, t.Guard) {
+			continue
+		}
+		best, bestAt = t, at
+	}
+	return best, bestAt
 }

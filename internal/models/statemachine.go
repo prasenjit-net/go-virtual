@@ -122,8 +122,14 @@ type MachineAttribute struct {
 type MachineTransition struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
-	// Event is the event name, or AnyState for every event.
+	// Event is the event name, or AnyState for every event. A timed
+	// transition has none.
 	Event string `json:"event"`
+	// After makes the transition timed: it is taken on its own once the
+	// instance has been in a source state this long, a Go duration such as
+	// "30s" or "5m". It is applied when the instance is next read or sent an
+	// event, at the time it fell due.
+	After string `json:"after,omitempty"`
 	// From lists source states, or is [AnyState] for every non-final state.
 	From []string `json:"from"`
 	To   string   `json:"to"`
