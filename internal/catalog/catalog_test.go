@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -661,6 +662,28 @@ func TestOnChange(t *testing.T) {
 	update(t, c, func(tx *Tx) error { return tx.Put(&models.Script{ID: "sc2", Name: "y"}) })
 	if len(got) != 1 || !got[0].Touches(models.KindScript) || got[0].Touches(models.KindSpec) || got[0].Remote {
 		t.Fatalf("change sets %+v", got)
+	}
+}
+
+// Listeners are called in the order they registered, every time.
+func TestOnChangeOrder(t *testing.T) {
+	c, _ := newCatalog(t)
+	var got []int
+	for i := 0; i < 8; i++ {
+		i := i
+		defer c.OnChange(func(ChangeSet) { got = append(got, i) })()
+	}
+	for n := 0; n < 10; n++ {
+		got = got[:0]
+		update(t, c, func(tx *Tx) error { return tx.Put(&models.Script{ID: "sc" + strconv.Itoa(n), Name: "x"}) })
+		for i, v := range got {
+			if v != i {
+				t.Fatalf("listeners ran in order %v", got)
+			}
+		}
+		if len(got) != 8 {
+			t.Fatalf("%d listeners ran, want 8", len(got))
+		}
 	}
 }
 

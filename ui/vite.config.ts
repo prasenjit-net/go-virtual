@@ -88,6 +88,8 @@ export default defineConfig({
                     react: ['react', 'react-dom', 'react-router-dom'],
                     tanstack: ['@tanstack/react-query'],
                     monaco: ['@monaco-editor/react'],
+                    // The state machine designer's canvas, loaded only on that page.
+                    flow: ['@xyflow/react'],
                     ui: ['lucide-react', '@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
                 },
             },
