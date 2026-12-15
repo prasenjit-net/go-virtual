@@ -1,13 +1,10 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -20,24 +17,6 @@ func (h *Handler) ListAIScenarios(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"scenarios": h.cat.View().AIScenarios()})
 }
 
-// normalizeAIScenario trims a scenario's text fields, normalises its kind
-// and checks its numbers.
-func normalizeAIScenario(s *models.AIScenario) error {
-	s.Name = strings.TrimSpace(s.Name)
-	s.Description = strings.TrimSpace(s.Description)
-	s.Instructions = strings.TrimSpace(s.Instructions)
-	s.ResponseKind = models.NormalizeAIScenarioKind(s.ResponseKind)
-	switch {
-	case s.Name == "":
-		return fmt.Errorf("scenario name is required")
-	case s.StatusCode < 0 || s.StatusCode > 999:
-		return fmt.Errorf("scenario %q has invalid status code %d", s.Name, s.StatusCode)
-	case s.Count < 0:
-		return fmt.Errorf("scenario %q count must be zero or greater", s.Name)
-	}
-	return nil
-}
-
 // CreateAIScenario creates a global AI scenario.
 func (h *Handler) CreateAIScenario(c *gin.Context) {
 	var input struct {
@@ -48,17 +27,9 @@ func (h *Handler) CreateAIScenario(c *gin.Context) {
 		return
 	}
 
-	scenario := input.Scenario
-	if err := normalizeAIScenario(&scenario); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	now := time.Now()
-	scenario.ID = uuid.NewString()
-	scenario.CreatedAt = now
-	scenario.UpdatedAt = now
-	scenario.Rev = 0
-	if !h.update(c, func(tx *catalog.Tx) error { return tx.Insert(&scenario) }) {
+	scenario, err := h.admin.CreateAIScenario(c.Request.Context(), input.Scenario)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 
@@ -81,27 +52,17 @@ func (h *Handler) UpdateAIScenario(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	updated := input.Scenario
-	if err := normalizeAIScenario(&updated); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if err := admin.NormalizeAIScenario(&input.Scenario); err != nil {
+		writeStoreError(c, err)
 		return
 	}
-	rev, ok := clientRev(c, updated.Rev)
+	rev, ok := clientRev(c, input.Scenario.Rev)
 	if !ok {
 		return
 	}
-
-	if !h.update(c, func(tx *catalog.Tx) error {
-		current, found := tx.AIScenario(id)
-		if !found {
-			return notFoundErr("Scenario not found")
-		}
-		updated.ID = current.ID
-		updated.CreatedAt = current.CreatedAt
-		updated.UpdatedAt = time.Now()
-		updated.Rev = rev
-		return tx.Put(&updated)
-	}) {
+	updated, err := h.admin.UpdateAIScenario(c.Request.Context(), id, rev, input.Scenario)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 

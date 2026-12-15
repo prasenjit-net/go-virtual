@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -11,8 +12,6 @@ import (
 // Script bindings attach a script to a spec, an operation or a response
 // config. The three sets of endpoints differ only in that target, so they
 // share one implementation over a scopeTarget.
-
-const bindingsNoun = "script bindings"
 
 func specBindings(c *gin.Context) scopeTarget      { return specTarget(c.Param("id")) }
 func operationBindings(c *gin.Context) scopeTarget { return operationTarget(c.Param("id")) }
@@ -29,7 +28,7 @@ func (h *Handler) listBindings(c *gin.Context, t scopeTarget) {
 }
 
 func (h *Handler) createBinding(c *gin.Context, t scopeTarget) {
-	if err := t.check(h.cat.View(), bindingsNoun); err != nil {
+	if err := t.check(h.cat.View(), "script bindings"); err != nil {
 		writeStoreError(c, err)
 		return
 	}
@@ -39,36 +38,9 @@ func (h *Handler) createBinding(c *gin.Context, t scopeTarget) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if input.ScriptID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "scriptId is required"})
-		return
-	}
-	if input.OutputKey == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "outputKey is required"})
-		return
-	}
-
-	binding := &models.ScriptBinding{
-		ID:               generateID(),
-		SpecID:           t.scope.SpecID,
-		OperationID:      t.scope.OperationID,
-		ResponseConfigID: t.scope.ResponseConfigID,
-		ScriptID:         input.ScriptID,
-		OutputKey:        input.OutputKey,
-		Order:            input.Order,
-		Enabled:          input.Enabled,
-	}
-	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, bindingsNoun); err != nil {
-			return err
-		}
-		script, ok := tx.Script(input.ScriptID)
-		if !ok {
-			return badRequestErr("script not found: " + input.ScriptID)
-		}
-		binding.ScriptName = script.Name
-		return tx.Insert(binding)
-	}) {
+	binding, err := h.admin.CreateBinding(c.Request.Context(), t.scope, input)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 
@@ -97,24 +69,12 @@ func (h *Handler) updateBinding(c *gin.Context, t scopeTarget) {
 		return
 	}
 
-	var stored *models.ScriptBinding
-	if !h.update(c, func(tx *catalog.Tx) error {
-		b, found := inScope(tx, t.scope, c.Param("bindingId"))
-		if !found {
-			return notFoundErr("script binding not found")
-		}
-		if input.OutputKey != "" {
-			b.OutputKey = input.OutputKey
-		}
-		b.Order = input.Order
-		b.Enabled = input.Enabled
-		b.Rev = rev
-		if err := tx.Put(b); err != nil {
-			return err
-		}
-		stored = b
-		return nil
-	}) {
+	scope := t.scope
+	stored, err := h.admin.UpdateBinding(c.Request.Context(), &scope, c.Param("bindingId"), rev, admin.BindingChange{
+		OutputKey: &input.OutputKey, Order: &input.Order, Enabled: &input.Enabled,
+	})
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 

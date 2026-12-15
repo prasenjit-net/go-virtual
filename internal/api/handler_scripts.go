@@ -2,14 +2,12 @@ package api
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/scripting"
-	"github.com/prasenjit/go-virtual/internal/statemachine"
-	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 // ListScripts returns all scripts (metadata only, no source).
@@ -39,32 +37,9 @@ func (h *Handler) CreateScript(c *gin.Context) {
 		return
 	}
 
-	if input.Name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
-		return
-	}
-
-	// Validate source
-	if input.Source != "" {
-		if err := h.scriptEngine.CompileAndValidate("validate", input.Source); err != nil {
-			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	now := time.Now()
-	script := &models.Script{
-		ID:          generateID(),
-		Name:        input.Name,
-		Description: input.Description,
-		Source:      input.Source,
-		Timeout:     input.Timeout,
-		Enabled:     input.Enabled,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}
-
-	if !h.update(c, func(tx *catalog.Tx) error { return tx.Insert(script) }) {
+	script, err := h.admin.CreateScript(c.Request.Context(), input)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 
@@ -97,42 +72,9 @@ func (h *Handler) UpdateScript(c *gin.Context) {
 		return
 	}
 
-	var stored *models.Script
-	if !h.update(c, func(tx *catalog.Tx) error {
-		existing, found := tx.Script(id)
-		if !found {
-			return notFoundErr("script not found")
-		}
-
-		// Validate source if provided
-		source := input.Source
-		if source == "" {
-			source = existing.Source
-		}
-		if source != "" {
-			if err := h.scriptEngine.CompileAndValidate(id, source); err != nil {
-				return &httpError{http.StatusUnprocessableEntity, err.Error()}
-			}
-		}
-
-		// Update fields
-		if input.Name != "" {
-			existing.Name = input.Name
-		}
-		existing.Description = input.Description
-		existing.Source = source
-		if input.Timeout >= 0 {
-			existing.Timeout = input.Timeout
-		}
-		existing.Enabled = input.Enabled
-		existing.UpdatedAt = time.Now()
-		existing.Rev = rev
-		if err := tx.Put(existing); err != nil {
-			return err
-		}
-		stored = existing
-		return nil
-	}) {
+	stored, err := h.admin.UpdateScript(c.Request.Context(), id, rev, input)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 
@@ -199,41 +141,12 @@ func (h *Handler) TestScriptSource(c *gin.Context) {
 		return
 	}
 
-	input := body.Input
-	if input == nil {
-		input = &scripting.ScriptInput{
-			Path:   map[string]string{},
-			Query:  map[string]string{},
-			Header: map[string]string{},
-			Body:   nil,
-		}
-	}
-
-	if !h.attachTestMachines(c, input, body.SpecID) {
-		return
-	}
-
-	// Use RunSource — bypasses the cache so every call compiles fresh from the provided source
-	output, logs, durationMs, execErr := h.scriptEngine.RunSource(c.Request.Context(), body.Source, body.Timeout, input)
-
-	resp := gin.H{
-		"output":     output,
-		"durationMs": durationMs,
-		"logs":       logs,
-		"error":      nil,
-	}
-	if execErr != nil {
-		resp["error"] = execErr.Error()
-		resp["output"] = nil
-	}
-
-	c.JSON(http.StatusOK, resp)
+	h.runScriptTest(c, admin.ScriptTest{Source: body.Source, Timeout: body.Timeout, Input: body.Input, SpecID: body.SpecID})
 }
 
 // TestScript executes a saved script with a mock input.
 func (h *Handler) TestScript(c *gin.Context) {
-	script, ok := h.cat.View().Script(c.Param("id"))
-	if !ok {
+	if _, ok := h.cat.View().Script(c.Param("id")); !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "script not found"})
 		return
 	}
@@ -248,55 +161,16 @@ func (h *Handler) TestScript(c *gin.Context) {
 		return
 	}
 
-	input := body.Input
-	if input == nil {
-		input = &scripting.ScriptInput{
-			Path:   map[string]string{},
-			Query:  map[string]string{},
-			Header: map[string]string{},
-			Body:   nil,
-		}
-	}
-
-	if !h.attachTestMachines(c, input, body.SpecID) {
-		return
-	}
-
-	output, logs, durationMs, execErr := h.scriptEngine.TestScript(c.Request.Context(), script, input)
-
-	resp := gin.H{
-		"output":     output,
-		"durationMs": durationMs,
-		"logs":       logs,
-		"error":      nil,
-	}
-	if execErr != nil {
-		resp["error"] = execErr.Error()
-		resp["output"] = nil
-	}
-
-	c.JSON(http.StatusOK, resp)
+	h.runScriptTest(c, admin.ScriptTest{ScriptID: c.Param("id"), Input: body.Input, SpecID: body.SpecID})
 }
 
-// testSessionID is the session a script test runs in, for session machines.
-const testSessionID = "script-test"
-
-// attachTestMachines gives a script test the state machines of spec specID
-// (none when it is empty). Instances live only for the test, starting from
-// none, and nothing it sends is stored. It answers 400 for an unknown spec.
-func (h *Handler) attachTestMachines(c *gin.Context, input *scripting.ScriptInput, specID string) bool {
-	if specID == "" {
-		return true
+// runScriptTest runs t and answers 200 with what it returned, whether the
+// script failed or not.
+func (h *Handler) runScriptTest(c *gin.Context, t admin.ScriptTest) {
+	res, err := h.admin.TestScript(c.Request.Context(), t)
+	if err != nil {
+		writeStoreError(c, err)
+		return
 	}
-	view := h.cat.View()
-	if _, ok := view.Spec(specID); !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "specId: spec not found"})
-		return false
-	}
-	input.Machines = &statemachine.ScriptMachines{
-		Service: statemachine.NewService(store.NewMemoryStateBackend(), statemachine.ServiceOptions{}),
-		Lookup:  func(name string) (*models.StateMachine, bool) { return view.StateMachineByName(specID, name) },
-		Session: func() string { return testSessionID },
-	}
-	return true
+	c.JSON(http.StatusOK, res)
 }

@@ -94,6 +94,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		AI:                  cfg.AIGenerator,
 		Tracing:             cfg.TracingService,
 		Proxy:               cfg.ProxyEngine,
+		Scripts:             h.scriptEngine,
 	})
 	return h
 }

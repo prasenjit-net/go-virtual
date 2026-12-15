@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 )
@@ -12,33 +13,9 @@ import (
 // response config. The list and create endpoints differ only in that
 // target; get, update and delete work on a binding by ID.
 
-const stateBindingsNoun = "state machine bindings"
-
 // stateBindingInput is the editable part of a binding. Enabled defaults to
 // true on create.
-type stateBindingInput struct {
-	Name           string                    `json:"name"`
-	MachineID      string                    `json:"machineId"`
-	OutputKey      string                    `json:"outputKey"`
-	Mode           string                    `json:"mode"`
-	Event          *models.FieldMappingRule  `json:"event"`
-	InstanceKey    models.FieldMappingRule   `json:"instanceKey"`
-	IdempotencyKey *models.FieldMappingRule  `json:"idempotencyKey"`
-	Attributes     []models.FieldMappingRule `json:"attributes"`
-	When           *models.ConditionNode     `json:"when"`
-	Order          int                       `json:"order"`
-	Enabled        *bool                     `json:"enabled"`
-	Rev            int64                     `json:"rev"`
-}
-
-func (in *stateBindingInput) apply(b *models.StateMachineBinding) {
-	b.Name, b.MachineID, b.OutputKey, b.Mode = in.Name, in.MachineID, in.OutputKey, in.Mode
-	b.Event, b.InstanceKey, b.IdempotencyKey = in.Event, in.InstanceKey, in.IdempotencyKey
-	b.Attributes, b.When, b.Order = in.Attributes, in.When, in.Order
-	if in.Enabled != nil {
-		b.Enabled = *in.Enabled
-	}
-}
+type stateBindingInput = admin.StateBindingInput
 
 // ListSpecStateBindings lists a spec's bindings.
 func (h *Handler) ListSpecStateBindings(c *gin.Context) {
@@ -82,7 +59,7 @@ func (h *Handler) listStateBindings(c *gin.Context, t scopeTarget) {
 }
 
 func (h *Handler) createStateBinding(c *gin.Context, t scopeTarget) {
-	if err := t.check(h.cat.View(), stateBindingsNoun); err != nil {
+	if err := t.check(h.cat.View(), "state machine bindings"); err != nil {
 		writeStoreError(c, err)
 		return
 	}
@@ -91,17 +68,9 @@ func (h *Handler) createStateBinding(c *gin.Context, t scopeTarget) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	b := &models.StateMachineBinding{
-		ID: generateID(), SpecID: t.scope.SpecID, OperationID: t.scope.OperationID,
-		ResponseConfigID: t.scope.ResponseConfigID, Enabled: true,
-	}
-	in.apply(b)
-	if !h.update(c, func(tx *catalog.Tx) error {
-		if err := t.check(tx, stateBindingsNoun); err != nil {
-			return err
-		}
-		return tx.Insert(b)
-	}) {
+	b, err := h.admin.CreateStateBinding(c.Request.Context(), t.scope, in)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 	setETag(c, b.Rev)
@@ -135,20 +104,9 @@ func (h *Handler) UpdateStateBinding(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var stored *models.StateMachineBinding
-	if !h.update(c, func(tx *catalog.Tx) error {
-		b, found := tx.StateMachineBinding(id)
-		if !found {
-			return notFoundErr("state machine binding not found")
-		}
-		in.apply(b)
-		b.Rev = rev
-		if err := tx.Put(b); err != nil {
-			return err
-		}
-		stored = b
-		return nil
-	}) {
+	stored, err := h.admin.UpdateStateBinding(c.Request.Context(), id, rev, in)
+	if err != nil {
+		writeStoreError(c, err)
 		return
 	}
 	setETag(c, stored.Rev)

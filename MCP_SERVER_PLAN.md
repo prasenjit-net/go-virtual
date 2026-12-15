@@ -1,6 +1,6 @@
 # MCP Server Plan
 
-Status: in progress (PR 1: MCP1; PR 2: MCP2 + MCP3).
+Status: in progress (PR 1: MCP1; PR 2: MCP2 + MCP3; PR 3: MCP4 + MCP5).
 
 ## Goal
 
@@ -307,6 +307,8 @@ Move binding, validation, mapping, state binding and reorder logic into the faca
 ### MCP5: reimport
 
 Move reimport planning into the facade (the largest move). `preview_spec_update` and `apply_spec_update`. Orphans in `get_spec` and `delete_config`.
+
+As built (MCP4 + MCP5): the step, script, state machine, AI scenario, reimport and orphan writes are in `internal/admin` (`steps.go`, `assets.go`, `machines.go`, `reimport.go`, `delete.go`) and the handlers call them. `upsert_*` tools merge: on update only the fields given change, and a rev of 0 is checked against the rev the tool read, so a merge never overwrites a change made in between (open question 2). Lint problems come back as `InvalidError.Problems`, compile errors as `CompileError` (422 on REST). `get_config` reads any one record. `test_script` and `simulate_state_machine` store nothing and are served in read-only mode too. Step warnings (`admin.StepWarnings`) flag disabled steps and output keys written twice in one scope; cross-scope reference checks stay in the response warnings.
 
 ### MCP6: prompts, evals and docs
 

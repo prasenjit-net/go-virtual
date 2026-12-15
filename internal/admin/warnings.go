@@ -190,3 +190,49 @@ func allConditions(cfg *models.ResponseConfig) []models.Condition {
 	walk(cfg.ConditionTree)
 	return out
 }
+
+// StepWarnings checks pipeline step id (any of the four types) of scope:
+// that it runs, and that its output key is not also written by another
+// step of the same scope, which would overwrite one with the other.
+func StepWarnings(view catalog.Reader, scope models.Scope, id string) []string {
+	warnings := []string{}
+	steps := PipelineSteps(view, scope)
+	var self *models.PipelineStep
+	for i := range steps {
+		if StepID(steps[i]) == id {
+			self = &steps[i]
+		}
+	}
+	if self == nil {
+		return warnings
+	}
+	source, key, enabled := stepOutput(*self)
+	if !enabled {
+		warnings = append(warnings, fmt.Sprintf("%s step %s is disabled: it does not run.", self.Type, id))
+	}
+	for _, other := range steps {
+		if StepID(other) == id {
+			continue
+		}
+		if s, k, _ := stepOutput(other); s == source && k == key {
+			warnings = append(warnings, fmt.Sprintf("%s step %s on this %s also writes %q: the later one replaces the other's output. Use a different outputKey (or rule name).", other.Type, StepID(other), scope.Kind(), key))
+		}
+	}
+	return warnings
+}
+
+// stepOutput returns the condition source and key a step's output is read
+// under, and whether the step is enabled.
+func stepOutput(step models.PipelineStep) (source, key string, enabled bool) {
+	switch {
+	case step.Script != nil:
+		return models.SourceScriptOutput, step.Script.OutputKey, step.Script.Enabled
+	case step.Validation != nil:
+		return models.SourceValidation, step.Validation.Name, step.Validation.Enabled
+	case step.Collection != nil:
+		return models.SourceCollectionOutput, step.Collection.OutputKey, step.Collection.Enabled
+	case step.State != nil:
+		return models.SourceState, step.State.OutputKey, step.State.Enabled
+	}
+	return "", "", false
+}

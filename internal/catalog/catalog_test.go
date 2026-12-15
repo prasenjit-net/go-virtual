@@ -450,6 +450,34 @@ func TestDeleteSpecCascades(t *testing.T) {
 	}
 }
 
+// Deleted reports the record and everything its delete cascaded to.
+func TestTxDeletedListsCascade(t *testing.T) {
+	c, _ := newCatalog(t)
+	buildTree(t, c)
+	var deleted []storage.RecordRef
+	update(t, c, func(tx *Tx) error {
+		if err := tx.Delete(models.KindResponse, "r1"); err != nil {
+			return err
+		}
+		deleted = tx.Deleted()
+		return nil
+	})
+	want := map[storage.RecordRef]bool{
+		{Kind: models.KindResponse, ID: "r1"}:              true,
+		{Kind: models.KindScriptBinding, ID: "b-resp"}:     true,
+		{Kind: models.KindCollectionMapping, ID: "m-resp"}: true,
+	}
+	for _, r := range deleted {
+		if !want[r] {
+			t.Errorf("unexpected %s", r)
+		}
+		delete(want, r)
+	}
+	for r := range want {
+		t.Errorf("missing %s", r)
+	}
+}
+
 func TestDeleteResponseAndScriptCascade(t *testing.T) {
 	c, _ := newCatalog(t)
 	get := buildTree(t, c)

@@ -6,6 +6,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -62,10 +63,15 @@ func NewServer(opts Options) *sdk.Server {
 		Capabilities: &sdk.ServerCapabilities{},
 	})
 	s.addReadTools()
+	s.addConfigReadTool()
 	s.addGuides()
 	if !readOnly {
 		s.addWriteTools()
+		s.addPipelineTools()
+		s.addAssetTools()
+		s.addChangeTools()
 	}
+	s.addTestTools()
 	s.addVerifyTools()
 	return s.sdk
 }
@@ -143,12 +149,14 @@ func addTool[In any](s *server, t toolSpec, fn func(ctx context.Context, in In) 
 func errorClass(err error) string {
 	var nf *admin.NotFoundError
 	var inv *admin.InvalidError
+	var ce *admin.CompileError
+	var pc *admin.PlanChangedError
 	switch {
 	case errors.As(err, &nf), errors.Is(err, catalog.ErrNotFound):
 		return "not_found"
-	case errors.As(err, &inv), errors.Is(err, catalog.ErrInvalid):
+	case errors.As(err, &inv), errors.As(err, &ce), errors.Is(err, catalog.ErrInvalid):
 		return "invalid"
-	case errors.Is(err, catalog.ErrConflict):
+	case errors.As(err, &pc), errors.Is(err, catalog.ErrConflict):
 		return "conflict"
 	case errors.Is(err, catalog.ErrReadOnly):
 		return "read_only"
@@ -160,10 +168,19 @@ func errorClass(err error) string {
 func toolErrorText(err error) string {
 	var nf *admin.NotFoundError
 	var inv *admin.InvalidError
+	var ce *admin.CompileError
+	var pc *admin.PlanChangedError
 	var rc *storage.RevisionConflict
 	switch {
 	case errors.As(err, &nf):
 		return nf.Msg + ". Look up IDs with get_overview, get_spec or get_operation."
+	case errors.As(err, &ce):
+		return "The script does not compile: " + ce.Msg + ". Nothing was stored; fix the source (test_script runs a draft)."
+	case errors.As(err, &pc):
+		p := pc.Preview
+		return fmt.Sprintf("The plan changed since your preview; nothing was applied. The plan now: %+v, planHash %s, spec rev %d. Review it with preview_spec_update, then apply with that planHash and rev.", p.Summary, p.PlanHash, p.Rev)
+	case errors.As(err, &inv) && inv.Problems != nil:
+		return "Refused: " + inv.Msg + "\nProblems: " + problemsText(inv.Problems)
 	case errors.As(err, &inv) && len(inv.Fields) > 0:
 		return "Refused:\n- " + strings.Join(inv.Fields, "\n- ")
 	case errors.As(err, &inv):
@@ -182,6 +199,15 @@ func toolErrorText(err error) string {
 		return "Refused: " + strings.TrimPrefix(err.Error(), "catalog: invalid: ")
 	}
 	return err.Error()
+}
+
+// problemsText renders a structured problem list for the model.
+func problemsText(problems any) string {
+	b, err := json.Marshal(problems)
+	if err != nil {
+		return fmt.Sprint(problems)
+	}
+	return string(b)
 }
 
 // withWarnings is a write tool's result: the stored record and anything

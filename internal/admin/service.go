@@ -18,6 +18,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/collectionresponse"
 	"github.com/prasenjit/go-virtual/internal/parser"
 	"github.com/prasenjit/go-virtual/internal/proxy"
+	"github.com/prasenjit/go-virtual/internal/scripting"
 	"github.com/prasenjit/go-virtual/internal/template"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
@@ -34,6 +35,9 @@ type Config struct {
 	Tracing *tracing.Service
 	// Proxy serves SendTestRequest. Nil refuses test requests.
 	Proxy *proxy.Engine
+	// Scripts compiles and tests scripts. Nil refuses script source and
+	// script tests.
+	Scripts *scripting.ScriptEngine
 }
 
 // Service makes configuration changes through the catalog.
@@ -44,6 +48,7 @@ type Service struct {
 	ai       *ai.Generator
 	tracing  *tracing.Service
 	proxy    *proxy.Engine
+	scripts  *scripting.ScriptEngine
 	tmpl     *template.Engine
 }
 
@@ -56,6 +61,7 @@ func New(cfg Config) *Service {
 		ai:       cfg.AI,
 		tracing:  cfg.Tracing,
 		proxy:    cfg.Proxy,
+		scripts:  cfg.Scripts,
 		tmpl:     template.NewEngine(),
 	}
 }

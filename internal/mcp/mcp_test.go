@@ -13,8 +13,12 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog/catalogtest"
+	"github.com/prasenjit/go-virtual/internal/config"
 	"github.com/prasenjit/go-virtual/internal/proxy"
+	"github.com/prasenjit/go-virtual/internal/scripting"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/stats"
+	"github.com/prasenjit/go-virtual/internal/store"
 	"github.com/prasenjit/go-virtual/internal/tracing"
 )
 
@@ -48,7 +52,10 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	tr := tracing.NewService(100)
 	engine := proxy.NewEngine(cat, stats.NewCollector(), tr)
 	t.Cleanup(engine.Close)
-	opts.Admin = admin.New(admin.Config{Catalog: cat, Tracing: tr, Proxy: engine})
+	engine.SetSessionManager(store.NewSessionManager(context.Background(), nil, config.SessionConfig{}), "X-Session-Id")
+	engine.SetCollectionBackend(store.NewMemoryCollectionBackend())
+	engine.SetStateService(statemachine.NewService(store.NewMemoryStateBackend(), statemachine.ServiceOptions{}))
+	opts.Admin = admin.New(admin.Config{Catalog: cat, Tracing: tr, Proxy: engine, Scripts: scripting.NewScriptEngine(100)})
 	opts.Tracing = tr
 	if opts.Docs == nil {
 		opts.Docs = os.DirFS("../../docs")
@@ -162,7 +169,10 @@ func TestTools(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"get_overview", "get_spec", "get_operation", "get_pipeline", "list_traces", "get_trace", "get_guide",
-		"create_spec", "configure_spec", "upsert_response", "clone_response", "send_test_request"} {
+		"create_spec", "configure_spec", "upsert_response", "clone_response", "send_test_request",
+		"get_config", "upsert_script_binding", "upsert_validation_rule", "upsert_collection_mapping", "upsert_state_binding",
+		"reorder_pipeline", "upsert_script", "test_script", "upsert_state_machine", "simulate_state_machine",
+		"upsert_ai_scenario", "delete_config", "preview_spec_update", "apply_spec_update"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("missing tool %s (have %v)", want, names)
 		}
