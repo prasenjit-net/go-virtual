@@ -3,21 +3,26 @@
  * live instances and its bindings. Save sends the draft with the revision it
  * was loaded at.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Redo2, Save, Undo2, Workflow } from 'lucide-react'
+import { ArrowLeft, Loader2, Network, Redo2, Save, Table2, Undo2, Workflow } from 'lucide-react'
 import clsx from 'clsx'
 import { stateMachinesApi } from '../../services/api'
 import type { StateMachine } from '../../types'
 import InstanceBrowser from './InstanceBrowser'
 import LintPanel, { useLint } from './LintPanel'
 import MachineTableEditor from './MachineTableEditor'
+import SelectionSummary from './designer/SelectionSummary'
 import { removedLiveStates } from './model/commands'
 import { useDesigner, useDirty } from './store'
 import { Card, primaryBtn, smallBtn } from './ui'
 
 type Tab = 'definition' | 'instances' | 'bindings'
+type View = 'diagram' | 'table'
+
+// React Flow is loaded only when the diagram is shown.
+const Canvas = lazy(() => import('./designer/Canvas'))
 
 function scopeLabel(b: { specId?: string; operationId?: string; responseConfigId?: string }) {
     if (b.responseConfigId) return 'response'
@@ -74,6 +79,8 @@ export default function MachinePage() {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const [tab, setTab] = useState<Tab>('definition')
+    const [view, setView] = useState<View>(() => (localStorage.getItem('sm.view') === 'table' ? 'table' : 'diagram'))
+    const chooseView = (v: View) => { setView(v); localStorage.setItem('sm.view', v) }
 
     const q = useQuery({ queryKey: ['stateMachine', machineId], queryFn: () => stateMachinesApi.get(machineId!) })
     const { draft, saved, baseRev, load, reset, undo, redo, saved_, history } = useDesigner()
@@ -198,12 +205,35 @@ export default function MachinePage() {
             </div>
 
             {tab === 'definition' && (
-                <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem] gap-4 items-start">
-                    <MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} />
-                    <div className="lg:sticky lg:top-4 mt-4">
-                        <LintPanel lint={lint} />
+                <>
+                    <div className="mt-4 inline-flex rounded-lg border border-gray-300 dark:border-slate-700 overflow-hidden text-xs">
+                        {([['diagram', Network, 'Diagram'], ['table', Table2, 'Table']] as const).map(([v, Icon, label]) => (
+                            <button key={v} type="button" onClick={() => chooseView(v)}
+                                className={clsx('flex items-center gap-1 px-3 py-1.5',
+                                    view === v ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800')}>
+                                <Icon className="w-3.5 h-3.5" /> {label}
+                            </button>
+                        ))}
                     </div>
-                </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem] gap-4 items-start">
+                        {view === 'table' ? (
+                            <MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} />
+                        ) : (
+                            <div className="mt-4">
+                                <Suspense fallback={<div className="h-[70vh] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}>
+                                    <Canvas problems={lint.problems} counts={summary.data?.counts} />
+                                </Suspense>
+                                <p className="mt-2 text-xs text-gray-400 dark:text-slate-500">
+                                    Click a state or a transition to see it. Edit in the table view; the diagram follows.
+                                </p>
+                            </div>
+                        )}
+                        <div className="lg:sticky lg:top-4 mt-4 space-y-4">
+                            {view === 'diagram' && <SelectionSummary onEdit={() => chooseView('table')} counts={summary.data?.counts} />}
+                            <LintPanel lint={lint} />
+                        </div>
+                    </div>
+                </>
             )}
             {tab === 'instances' && <InstanceBrowser m={saved} />}
             {tab === 'bindings' && <MachineBindings m={saved} />}
