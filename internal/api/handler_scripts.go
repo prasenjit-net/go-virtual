@@ -8,6 +8,8 @@ import (
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/scripting"
+	"github.com/prasenjit/go-virtual/internal/statemachine"
+	"github.com/prasenjit/go-virtual/internal/store"
 )
 
 // ListScripts returns all scripts (metadata only, no source).
@@ -185,6 +187,8 @@ func (h *Handler) TestScriptSource(c *gin.Context) {
 		Source  string                 `json:"source"`
 		Timeout int                    `json:"timeout"`
 		Input   *scripting.ScriptInput `json:"input"`
+		// SpecID, when set, gives the script that spec's state machines.
+		SpecID string `json:"specId"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -203,6 +207,10 @@ func (h *Handler) TestScriptSource(c *gin.Context) {
 			Header: map[string]string{},
 			Body:   nil,
 		}
+	}
+
+	if !h.attachTestMachines(c, input, body.SpecID) {
+		return
 	}
 
 	// Use RunSource — bypasses the cache so every call compiles fresh from the provided source
@@ -232,6 +240,8 @@ func (h *Handler) TestScript(c *gin.Context) {
 
 	var body struct {
 		Input *scripting.ScriptInput `json:"input"`
+		// SpecID, when set, gives the script that spec's state machines.
+		SpecID string `json:"specId"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -248,6 +258,10 @@ func (h *Handler) TestScript(c *gin.Context) {
 		}
 	}
 
+	if !h.attachTestMachines(c, input, body.SpecID) {
+		return
+	}
+
 	output, logs, durationMs, execErr := h.scriptEngine.TestScript(c.Request.Context(), script, input)
 
 	resp := gin.H{
@@ -262,4 +276,27 @@ func (h *Handler) TestScript(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, resp)
+}
+
+// testSessionID is the session a script test runs in, for session machines.
+const testSessionID = "script-test"
+
+// attachTestMachines gives a script test the state machines of spec specID
+// (none when it is empty). Instances live only for the test, starting from
+// none, and nothing it sends is stored. It answers 400 for an unknown spec.
+func (h *Handler) attachTestMachines(c *gin.Context, input *scripting.ScriptInput, specID string) bool {
+	if specID == "" {
+		return true
+	}
+	view := h.cat.View()
+	if _, ok := view.Spec(specID); !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "specId: spec not found"})
+		return false
+	}
+	input.Machines = &statemachine.ScriptMachines{
+		Service: statemachine.NewService(store.NewMemoryStateBackend(), statemachine.ServiceOptions{}),
+		Lookup:  func(name string) (*models.StateMachine, bool) { return view.StateMachineByName(specID, name) },
+		Session: func() string { return testSessionID },
+	}
+	return true
 }

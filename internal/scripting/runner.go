@@ -34,7 +34,7 @@ func (r *StarlarkRunner) Compile(scriptID, source string) (CompiledScript, error
 	filename := scriptID + ".star"
 	_, prog, err := starlark.SourceProgram(filename, source, func(name string) bool {
 		// Allow names injected at runtime: store, log, and all registered builtins
-		return name == "store" || name == "log" || builtinNames[name]
+		return name == "store" || name == "log" || name == "state_machine" || builtinNames[name]
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compile error: %w", err)
@@ -103,6 +103,11 @@ func (s *starlarkScript) Execute(ctx context.Context, input *ScriptInput, timeou
 	//nolint:gosec — script RNG does not need cryptographic quality
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	injectBuiltins(predeclared, rng, sess)
+	var machines Machines
+	if input != nil {
+		machines = input.Machines
+	}
+	predeclared["state_machine"] = newStateMachineModule(machines)
 
 	globals, execErr := s.prog.Init(thread, predeclared)
 	close(done)

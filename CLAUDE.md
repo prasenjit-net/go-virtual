@@ -225,6 +225,8 @@ Scripts are written in Starlark (a deterministic Python subset). A `ScriptBindin
 
 `Script.Source` is a normal JSON field. The file backend writes it to a companion `.star` side file.
 
+The `state_machine` module (`internal/scripting/statemachine.go`) gives scripts the request's spec's machines: `state_machine.send(name, key, event, attributes?, idempotency_key?)` and `state_machine.get(name, key)`, returning the same result maps as bindings. It reaches them through `ScriptInput.Machines` (`statemachine.ScriptMachines`, set by the proxy). Script tests get an ephemeral in-memory instance store when the request names a `specId`.
+
 ---
 
 ## Multi-instance sync

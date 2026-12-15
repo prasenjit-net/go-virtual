@@ -76,6 +76,7 @@
         <li><a href="#output-in-templates">Using Output in Templates</a></li>
         <li><a href="#builtins">Standard Builtins</a></li>
         <li><a href="#store-builtin">Store Builtin</a></li>
+        <li><a href="#state-machine-module">State Machine Module</a></li>
         <li><a href="#lifecycle">Script Lifecycle</a></li>
         <li><a href="#testing">Testing Scripts</a></li>
         <li><a href="#security">Security &amp; Sandboxing</a></li>
@@ -391,6 +392,35 @@ val = obj[<span class="str">"key"</span>]  <span class="cm"># 1</span></code></p
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- State machine module -->
+    <div class="section" id="state-machine-module">
+      <h2>State Machine Module</h2>
+      <p>The <code>state_machine</code> module reaches the <a href="state-machines.html">state machines</a> of the request's spec, by name, where the no-code bindings stop: a key built from several values, an event chosen by logic, or several machines in one step. It uses the same engine and the same instances as bindings, in the request's scope: a session machine needs the request's session, and a global machine needs none.</p>
+
+      <pre><code><span class="kw">def</span> <span class="fn">run</span>(req):
+    key = req.path(<span class="str">"orderId"</span>, <span class="str">""</span>)
+    r = state_machine.send(<span class="str">"order"</span>, key=key, event=<span class="str">"pay"</span>,
+                           attributes={<span class="str">"amount"</span>: req.body(<span class="str">"amount"</span>, <span class="num">0</span>)},
+                           idempotency_key=req.header(<span class="str">"idempotency-key"</span>, <span class="str">""</span>))
+    <span class="kw">if</span> r[<span class="str">"_status"</span>] == <span class="str">"rejected"</span>:
+        <span class="kw">return</span> {<span class="str">"ok"</span>: <span class="kw">False</span>, <span class="str">"why"</span>: r[<span class="str">"reason"</span>], <span class="str">"state"</span>: r[<span class="str">"state"</span>]}
+    o = state_machine.get(<span class="str">"order"</span>, key=key)
+    <span class="kw">return</span> {<span class="str">"ok"</span>: <span class="kw">True</span>, <span class="str">"state"</span>: o[<span class="str">"state"</span>], <span class="str">"amount"</span>: o[<span class="str">"attributes"</span>][<span class="str">"amount"</span>]}
+</code></pre>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Function</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>state_machine.send(name, key, event, attributes=None, idempotency_key="")</td><td>Sends an event to an instance, as an event binding does. The result has the same fields as <code>.State.&lt;outputKey&gt;</code>: <code>_status</code> (<code>applied</code>, <code>duplicate</code>, <code>rejected</code>, <code>skipped</code> or <code>error</code>), <code>reason</code>, <code>state</code>, <code>previousState</code>, <code>transition</code>, <code>created</code>, <code>version</code>, <code>attributes</code>, …</td></tr>
+            <tr><td>state_machine.get(name, key)</td><td>Reads an instance without changing it, as a query binding does. <code>_status</code> is <code>found</code> or <code>not_found</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>An unknown machine name gives <code>_status: "error"</code> with <code>reason: "not_found"</code>; a disabled machine gives <code>skipped</code>; a session machine without a session gives <code>error</code> with <code>reason: "no_session"</code>. Calls count in the <code>govirtual_state_machine_events_total</code> metric like bindings. They are not listed in the trace's state machine section; log what you need with <code>log()</code>.</p>
+      <p>When testing a script, from the API (<code>"specId"</code> in the body) or the Admin UI (<em>State machines from</em>), choose the spec whose machines it may use. They start with no instances, and nothing the test sends is kept. Without a spec, every <code>state_machine</code> call fails.</p>
     </div>
 
     <!-- Lifecycle -->

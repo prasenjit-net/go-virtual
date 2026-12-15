@@ -15,6 +15,7 @@ import (
 	"github.com/prasenjit/go-virtual/internal/logging"
 	"github.com/prasenjit/go-virtual/internal/metrics"
 	"github.com/prasenjit/go-virtual/internal/models"
+	"github.com/prasenjit/go-virtual/internal/scripting"
 	"github.com/prasenjit/go-virtual/internal/statemachine"
 	"github.com/prasenjit/go-virtual/internal/store"
 )
@@ -22,6 +23,23 @@ import (
 // SetStateService wires the state machine service into the engine. Without
 // one, state machine bindings do not run.
 func (e *Engine) SetStateService(s *statemachine.Service) { e.stateService = s }
+
+// scriptMachines gives a request's scripts the spec's machines through the
+// state_machine module, in the request's scope. It is nil when state
+// machines are off.
+func (e *Engine) scriptMachines(view catalog.Reader, specID string, sess store.SessionState) scripting.Machines {
+	if e.stateService == nil {
+		return nil
+	}
+	return &statemachine.ScriptMachines{
+		Service: e.stateService,
+		Lookup:  func(name string) (*models.StateMachine, bool) { return view.StateMachineByName(specID, name) },
+		Session: func() string { _, id := sessionOf(sess); return id },
+		Observe: func(m *models.StateMachine, label string, res statemachine.Result) {
+			metrics.StateMachineEventsTotal.WithLabelValues(specID, m.ID, label, res.Status).Inc()
+		},
+	}
+}
 
 // machineRun carries one request's state machine results through the
 // pipeline: the outputs (.State and the "state" condition source) and the
