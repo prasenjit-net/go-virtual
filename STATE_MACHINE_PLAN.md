@@ -195,6 +195,8 @@ Rules for the definition:
   → ⑧ template render     (.State.<outputKey>.*)
 ```
 
+> **Changed in SM9:** bindings are now steps of their scope's pipeline (④ spec, ⑥ operation, ⑦.5 response), run by `order` with that scope's scripts, validations and collection mappings, instead of the separate phases ⑥.7 and ⑦.7 above. Ties run scripts, validations, collections, then bindings. A failing validation skips the bindings after it, and spec-scope bindings run before the proxy check.
+
 - Bindings at one level run in `order`. Each binding loads the instance fresh, so two bindings on the same instance in one request see each other's changes.
 - Bindings are independent: there is no transaction across bindings, or across a binding and a collection mapping. A later failure does not undo an earlier applied event. Real APIs behave the same way, and it keeps the store simple.
 - A binding never fails the request. Every outcome is reported in its result (next section); the user decides the HTTP answer with response conditions.
@@ -660,6 +662,7 @@ The React Flow canvas with drag and drop, the inspector, auto layout, the live l
 | SM8b | Timed transitions |
 | SM8c | Archive and export of global instances |
 | SM8d | Seeds and session copy-on-write |
+| SM9 | Bindings as pipeline steps: run, listed, reordered and edited with scripts, validations and collections |
 
 Each PR is stacked on the previous one, with the same workflow as the storage and re-import work. SM1–SM3 can be reviewed without any UI.
 

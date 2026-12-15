@@ -221,7 +221,7 @@ func TestPipelineTiesRunByID(t *testing.T) {
 	rules := []*models.ValidationRule{{ID: "v", OperationID: opID, Name: "v", Enabled: true}}
 
 	_, _, _, items, _ := engine.runScopePipeline(t.Context(), engine.cat.View(), "operation",
-		bindings, rules, nil, &scripting.ScriptInput{}, nil, nil, &condition.RequestData{})
+		bindings, rules, nil, nil, &scripting.ScriptInput{}, nil, nil, &condition.RequestData{}, nil)
 	var got []string
 	for _, it := range items {
 		switch {

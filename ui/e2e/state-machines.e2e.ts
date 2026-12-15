@@ -257,3 +257,41 @@ test('seed an instance that every session sees', async ({ page, request }) => {
     await expect(rows.filter({ hasText: 's1' })).toContainText('shipped')
     await expect(rows.filter({ hasText: 'seed' })).toContainText('paid')
 })
+
+test('a state machine binding is a step of the processing pipeline', async ({ page, request }) => {
+    const specId = await createSpec(request, 'e2e-pipeline')
+    const ops = await (await request.get(`/_api/specs/${specId}/operations`)).json()
+    const opId = ops[0].id
+    const m = await request.post(`/_api/specs/${specId}/state-machines`, {
+        data: {
+            name: 'order', enabled: true, visibility: 'global', onMissingInstance: 'create', initialState: 'created',
+            states: [{ name: 'created' }, { name: 'paid', final: true }],
+            attributes: [],
+            transitions: [{ id: 'pay', event: 'pay', from: ['created'], to: 'paid' }],
+        },
+    })
+    expect(m.ok(), await m.text()).toBeTruthy()
+    const v = await request.post(`/_api/operations/${opId}/validations`, { data: { name: 'auth', order: 0, enabled: true } })
+    expect(v.ok(), await v.text()).toBeTruthy()
+    const types = async () => ((await (await request.get(`/_api/operations/${opId}/pipeline`)).json()).steps as { type: string }[]).map((s) => s.type)
+
+    await page.goto(`/_ui/operations/${opId}`)
+    const pipeline = page.getByRole('region', { name: 'Processing pipeline' })
+    await expect(pipeline.getByRole('list', { name: 'Request processing' }).locator('[aria-current="step"]')).toHaveText('Operation pipeline (this one)')
+
+    // Add a binding from the pipeline: it goes after the validation.
+    await pipeline.getByRole('button', { name: 'State machine' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New state machine binding' })
+    await expect(dialog.getByLabel('Event', { exact: true })).toHaveValue('pay')
+    await dialog.getByLabel('Instance key', { exact: true }).fill('id')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(pipeline.getByText('pay → order[path:id] → .State.order')).toBeVisible()
+    expect(await types()).toEqual(['validation', 'state'])
+
+    // Drag it above the validation.
+    const from = await centre(pipeline.getByRole('button', { name: 'Drag order' }))
+    const to = await centre(pipeline.getByRole('button', { name: 'Drag auth' }))
+    await drag(page, from, { x: to.x, y: to.y - 12 })
+    await expect.poll(types).toEqual(['state', 'validation'])
+})

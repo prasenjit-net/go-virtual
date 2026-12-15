@@ -5,7 +5,6 @@ import type * as Monaco from 'monaco-editor'
 import { responsesApi, scriptBindingsApi, tagsApi, templatesApi } from '../../services/api'
 import type { ConditionNode, ResponseConfig, ResponseConfigInput, ScriptBinding, SpecExample } from '../../types'
 import PipelinePanel from '../Pipeline/PipelinePanel'
-import StateBindingsPanel from '../StateMachines/StateBindingsPanel'
 import ConditionEditor, { conditionsToTree } from '../shared/ConditionEditor'
 import { useIsDark } from '../../hooks/useIsDark'
 import ExamplePickerModal from './ExamplePickerModal'
@@ -885,16 +884,13 @@ export default function ResponseConfigEditor({
                 </div>
             </div>
         </div>
-        {/* Response-scope pipeline: scripts + collections interleaved */}
+        {/* Response-scope pipeline: scripts, collections and state machines interleaved */}
         {!isModal && config?.id && !readOnly && (
             <PipelinePanel
                 scope="response"
                 scopeId={config.id}
                 operationId={operationId}
             />
-        )}
-        {!isModal && config?.id && !readOnly && (
-            <StateBindingsPanel scope="response" operationId={operationId} responseId={config.id} />
         )}
         {showExamplePicker && (
             <ExamplePickerModal

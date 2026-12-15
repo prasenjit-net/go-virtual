@@ -120,7 +120,7 @@
         </li>
         <li>
           <div>
-            <p><strong>Scripts, Validation &amp; Collections</strong> — Starlark scripts run first. Then validation rules evaluate their condition trees and attach named pass/fail properties. Spec/operation collection mappings run next, performing database-style CRUD against the session store. All results are available in conditions and templates.</p>
+            <p><strong>Processing pipelines</strong> — The spec's, then the operation's pipeline: Starlark scripts, validation rules (named pass/fail properties), collection mappings (database-style CRUD against the session store) and state machine bindings (events and reads on persisted instances), run in the order you set. Each step sees the results of the steps before it, and all results are available in conditions and templates.</p>
           </div>
         </li>
         <li>

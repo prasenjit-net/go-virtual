@@ -11,7 +11,6 @@ import clsx from 'clsx'
 import { responsesApi, tagsApi, templatesApi } from '../../services/api'
 import type { ConditionNode, ResponseConfig, ResponseConfigInput, SpecExample } from '../../types'
 import PipelinePanel from '../Pipeline/PipelinePanel'
-import StateBindingsPanel from '../StateMachines/StateBindingsPanel'
 import ConditionEditor, { conditionsToTree } from '../shared/ConditionEditor'
 import { useIsDark } from '../../hooks/useIsDark'
 import ExamplePickerModal from './ExamplePickerModal'
@@ -1031,14 +1030,11 @@ export default function ResponseConfigIDE({
                             {ideActiveTab === 'pipeline' && (
                                 <div className="p-3">
                                     {config?.id ? (
-                                        <>
-                                            <PipelinePanel
-                                                scope="response"
-                                                scopeId={config.id}
-                                                operationId={operationId}
-                                            />
-                                            <StateBindingsPanel scope="response" operationId={operationId} responseId={config.id} />
-                                        </>
+                                        <PipelinePanel
+                                            scope="response"
+                                            scopeId={config.id}
+                                            operationId={operationId}
+                                        />
                                     ) : (
                                         <div className="flex flex-col items-center justify-center py-12 text-center text-gray-400 dark:text-slate-500">
                                             <Layers className="w-8 h-8 mb-3 text-gray-300 dark:text-slate-700" />

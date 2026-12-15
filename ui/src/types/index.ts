@@ -510,13 +510,15 @@ export interface RegexPatternToken {
 }
 
 // Pipeline trace types
-export type PipelineTraceItemType = 'script' | 'validation' | 'collection'
+export type PipelineTraceItemType = 'script' | 'validation' | 'collection' | 'state'
 
 export interface PipelineTraceItem {
     type: PipelineTraceItemType
     script?: ScriptTrace
     validation?: ValidationTrace
     collection?: CollectionTrace
+    /** A state machine binding; trace.stateMachines has it too. */
+    state?: StateMachineTrace
     aborted?: boolean
 }
 
@@ -856,7 +858,7 @@ export interface ArchiveMeta {
 
 // ---- Pipeline ----
 
-export type PipelineStepType = 'script' | 'validation' | 'collection'
+export type PipelineStepType = 'script' | 'validation' | 'collection' | 'state'
 
 export interface PipelineStep {
     type: PipelineStepType
@@ -864,6 +866,7 @@ export interface PipelineStep {
     script?: ScriptBinding
     validation?: ValidationRule
     collection?: CollectionMapping
+    state?: StateMachineBinding
 }
 
 export interface PipelineReorderItem {

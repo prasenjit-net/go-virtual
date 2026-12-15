@@ -18,7 +18,6 @@ import clsx from 'clsx'
 import { operationsApi, responsesApi, specsApi, aiApi } from '../services/api'
 import type { AIStatus, Operation, ResponseConfig, ResponseConfigInput, SignatureAvailableInputs, SignatureConfig, SignatureConfigResponse, Spec } from '../types'
 import PipelinePanel from './Pipeline/PipelinePanel'
-import StateBindingsPanel from './StateMachines/StateBindingsPanel'
 import AIGenerateModal from './ResponseDesigner/AIGenerateModal'
 import ResponseConfigList from './ResponseDesigner/ResponseConfigList'
 import ResponseImportModal from './ResponseDesigner/ResponseImportModal'
@@ -214,7 +213,6 @@ export default function OperationDetail() {
 
             {/* Processing Pipeline */}
             <PipelinePanel scope="operation" scopeId={operationId!} />
-            <StateBindingsPanel scope="operation" operationId={operationId!} specId={operation.specId} />
 
             {/* Response Configurations */}
             <div className="mt-6 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">

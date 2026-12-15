@@ -1,25 +1,21 @@
 /**
- * State machine bindings on a spec, an operation or a response config: send
- * an event to an instance, or read one, on each matching request. The result
- * is in templates as {{.State.<outputKey>.*}} and in conditions as source
- * "state".
+ * The editor of a state machine binding: a step of a spec's, an operation's
+ * or a response config's processing pipeline that sends an event to an
+ * instance, or reads one. The result is in templates as
+ * {{.State.<outputKey>.*}} and in conditions as source "state".
  */
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Edit2, Loader2, Plus, ToggleLeft, ToggleRight, Trash2, Workflow, X } from 'lucide-react'
+import { useState } from 'react'
+import { Loader2, Plus, ToggleLeft, ToggleRight, Workflow, X } from 'lucide-react'
 import clsx from 'clsx'
-import { operationsApi, stateBindingsApi, stateMachinesApi, type StateBindingTarget } from '../../services/api'
 import ConditionEditor from '../shared/ConditionEditor'
 import type {
     FieldMappingRule, Operation, StateBindingInput, StateBindingMode, StateMachine, StateMachineBinding,
 } from '../../types'
 import { ANY, eventNames } from './model/commands'
-import { Card, inputCls, primaryBtn, smallBtn } from './ui'
+import { inputCls, primaryBtn, smallBtn } from './ui'
 
-type Props =
-    | { scope: 'spec'; specId: string }
-    | { scope: 'operation'; operationId: string; specId?: string }
-    | { scope: 'response'; operationId: string; responseId: string; specId?: string }
+/** Where a binding is attached. */
+export type BindingScope = 'spec' | 'operation' | 'response'
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -35,15 +31,15 @@ const SOURCES: { value: FieldMappingRule['sourceType']; label: string }[] = [
     { value: 'validation', label: 'validation output' },
 ]
 
-const SCOPE_HINT: Record<Props['scope'], string> = {
-    spec: 'Runs on every request to the spec, after the operation\'s pipeline and before a response is chosen, so response conditions can use the result.',
-    operation: 'Runs on every request to this operation, after its pipeline and before a response is chosen, so response conditions can use the result.',
-    response: 'Runs only when this response is chosen, after matching: use it to change state only on the outcome this response stands for.',
+const SCOPE_HINT: Record<BindingScope, string> = {
+    spec: 'A step of the spec pipeline: it runs on every request to the spec, before the proxy check and the operation\'s pipeline. Later steps, response conditions and templates can use the result.',
+    operation: 'A step of this operation\'s pipeline: it runs on every request to the operation, before a response is chosen. Later steps, response conditions and templates can use the result.',
+    response: 'A step of this response\'s pipeline: it runs only when this response is chosen, so use it to change state only on the outcome this response stands for.',
 }
 
-interface Hints { path: string[]; query: string[]; header: string[]; body: string[] }
+export interface Hints { path: string[]; query: string[]; header: string[]; body: string[] }
 
-function hintsOf(op?: Operation): Hints {
+export function hintsOf(op?: Operation): Hints {
     return {
         path: op?.declaredPathParams ?? [],
         query: op?.declaredQueryParams ?? [],
@@ -60,21 +56,23 @@ function keyOptions(t: FieldMappingRule['sourceType'], h: Hints): string[] {
     return []
 }
 
-function RuleInput({ rule, onChange, hints, id, keyPlaceholder, literalOptions }: {
+function RuleInput({ rule, onChange, hints, id, label, keyPlaceholder, literalOptions }: {
     rule: FieldMappingRule
     onChange: (r: FieldMappingRule) => void
     hints: Hints
     id: string
+    /** The accessible name of the value input; its source select gets "<label> source". */
+    label: string
     keyPlaceholder?: string
     literalOptions?: string[]
 }) {
     const options = rule.sourceType === 'literal' ? (literalOptions ?? []) : keyOptions(rule.sourceType, hints)
     return (
         <div className="flex items-center gap-1.5">
-            <select value={rule.sourceType} onChange={(e) => onChange({ ...rule, sourceType: e.target.value as FieldMappingRule['sourceType'] })} className={inputCls}>
+            <select aria-label={`${label} source`} value={rule.sourceType} onChange={(e) => onChange({ ...rule, sourceType: e.target.value as FieldMappingRule['sourceType'] })} className={inputCls}>
                 {SOURCES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
-            <input value={rule.sourceKey} onChange={(e) => onChange({ ...rule, sourceKey: e.target.value })}
+            <input aria-label={label} value={rule.sourceKey} onChange={(e) => onChange({ ...rule, sourceKey: e.target.value })}
                 list={options.length ? id : undefined}
                 placeholder={rule.sourceType === 'literal' ? (keyPlaceholder ?? 'value') : 'key'}
                 className={clsx(inputCls, 'flex-1 font-mono')} />
@@ -99,7 +97,7 @@ function eventAttributeNames(m?: StateMachine): string[] {
     return [...names].sort()
 }
 
-function emptyInput(m?: StateMachine): StateBindingInput {
+function emptyInput(m: StateMachine | undefined, order: number): StateBindingInput {
     const first = m ? eventNames(m)[0] : undefined
     return {
         machineId: m?.id ?? '',
@@ -109,12 +107,12 @@ function emptyInput(m?: StateMachine): StateBindingInput {
         event: { targetField: '', sourceType: 'literal', sourceKey: first ?? '' },
         instanceKey: { targetField: '', sourceType: 'path', sourceKey: '' },
         attributes: [],
-        order: 0,
+        order,
         enabled: true,
     }
 }
 
-function toInput(b: StateMachineBinding): StateBindingInput {
+export function toInput(b: StateMachineBinding): StateBindingInput {
     return {
         machineId: b.machineId, name: b.name, outputKey: b.outputKey, mode: b.mode,
         event: b.event ?? { targetField: '', sourceType: 'literal', sourceKey: '' },
@@ -123,17 +121,19 @@ function toInput(b: StateMachineBinding): StateBindingInput {
     }
 }
 
-function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving, error }: {
+export function BindingModal({ binding, machines, hints, scope, order = 0, onSave, onClose, saving, error }: {
     binding?: StateMachineBinding
     machines: StateMachine[]
     hints: Hints
-    scope: Props['scope']
+    scope: BindingScope
+    /** The order a new binding starts with: the end of the pipeline. */
+    order?: number
     onSave: (input: StateBindingInput) => void
     onClose: () => void
     saving: boolean
     error: string | null
 }) {
-    const [f, setF] = useState<StateBindingInput>(() => binding ? toInput(binding) : emptyInput(machines[0]))
+    const [f, setF] = useState<StateBindingInput>(() => binding ? toInput(binding) : emptyInput(machines[0], order))
     const m = machines.find((x) => x.id === f.machineId)
     const events = m ? eventNames(m) : []
     const attrNames = eventAttributeNames(m)
@@ -158,7 +158,8 @@ function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-            <div className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col border border-gray-200 dark:border-slate-700">
+            <div role="dialog" aria-modal="true" aria-label={`${binding ? 'Edit' : 'New'} state machine binding`}
+                className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col border border-gray-200 dark:border-slate-700">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-slate-700">
                     <div className="flex items-center gap-2">
                         <Workflow className="w-5 h-5 text-indigo-500" />
@@ -199,14 +200,14 @@ function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving
 
                     <div>
                         <label className="block text-xs font-medium text-gray-600 dark:text-slate-400 mb-1">Instance key: which instance, such as the order ID in the path</label>
-                        <RuleInput id="smb-key" rule={f.instanceKey} hints={hints} onChange={(r) => set({ instanceKey: r })} />
+                        <RuleInput id="smb-key" label="Instance key" rule={f.instanceKey} hints={hints} onChange={(r) => set({ instanceKey: r })} />
                     </div>
 
                     {f.mode === 'event' && (
                         <>
                             <div>
                                 <label className="block text-xs font-medium text-gray-600 dark:text-slate-400 mb-1">Event</label>
-                                <RuleInput id="smb-event" rule={f.event!} hints={hints} literalOptions={events} keyPlaceholder="event name"
+                                <RuleInput id="smb-event" label="Event" rule={f.event!} hints={hints} literalOptions={events} keyPlaceholder="event name"
                                     onChange={(r) => set({ event: r })} />
                                 {m && f.event?.sourceType === 'literal' && f.event.sourceKey && !events.includes(f.event.sourceKey)
                                     && !m.transitions.some((t) => t.event === ANY) && (
@@ -230,7 +231,7 @@ function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving
                                                 className={clsx(inputCls, 'w-32 font-mono')} />
                                             <span className="text-gray-400">=</span>
                                             <div className="flex-1">
-                                                <RuleInput id={`smb-attr-${i}`} rule={a} hints={hints}
+                                                <RuleInput id={`smb-attr-${i}`} label={`Attribute ${a.targetField || i + 1}`} rule={a} hints={hints}
                                                     onChange={(r) => set({ attributes: attrs.map((x, j) => (j === i ? { ...r, targetField: x.targetField } : x)) })} />
                                             </div>
                                             <button type="button" className="text-gray-400 hover:text-red-500" onClick={() => set({ attributes: attrs.filter((_, j) => j !== i) })}>
@@ -249,7 +250,7 @@ function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving
                                     <input type="checkbox" checked={!!f.idempotencyKey}
                                         onChange={(e) => set({ idempotencyKey: e.target.checked ? { targetField: '', sourceType: 'header', sourceKey: 'Idempotency-Key' } : undefined })} />
                                     {f.idempotencyKey && (
-                                        <div className="flex-1"><RuleInput id="smb-idem" rule={f.idempotencyKey} hints={hints} onChange={(r) => set({ idempotencyKey: r })} /></div>
+                                        <div className="flex-1"><RuleInput id="smb-idem" label="Idempotency key" rule={f.idempotencyKey} hints={hints} onChange={(r) => set({ idempotencyKey: r })} /></div>
                                     )}
                                 </div>
                             </div>
@@ -291,124 +292,10 @@ function BindingModal({ binding, machines, hints, scope, onSave, onClose, saving
     )
 }
 
-function describe(b: StateMachineBinding, m?: StateMachine): string {
+/** One line for a binding: what it sends or reads, on which instance. */
+export function describe(b: StateMachineBinding, m?: StateMachine): string {
     const key = `${b.instanceKey.sourceType}:${b.instanceKey.sourceKey}`
     if (b.mode === 'query') return `read ${m?.name ?? '?'}[${key}]`
     const ev = b.event?.sourceType === 'literal' ? b.event.sourceKey : `${b.event?.sourceType}:${b.event?.sourceKey}`
     return `${ev} → ${m?.name ?? '?'}[${key}]`
-}
-
-export default function StateBindingsPanel(props: Props) {
-    const queryClient = useQueryClient()
-    const target: StateBindingTarget = props.scope === 'spec'
-        ? { scope: 'spec', specId: props.specId }
-        : props.scope === 'operation'
-            ? { scope: 'operation', operationId: props.operationId }
-            : { scope: 'response', operationId: props.operationId, responseId: props.responseId }
-    const operationId = props.scope === 'spec' ? undefined : props.operationId
-    const op = useQuery({
-        queryKey: ['operation', operationId],
-        queryFn: () => operationsApi.get(operationId!),
-        enabled: !!operationId,
-    })
-    const specId = props.specId ?? op.data?.specId
-    const machines = useQuery({
-        queryKey: ['stateMachines', specId],
-        queryFn: () => stateMachinesApi.listBySpec(specId!),
-        enabled: !!specId,
-    })
-    const queryKey = ['stateBindings', props.scope, props.scope === 'spec' ? props.specId : props.scope === 'operation' ? props.operationId : props.responseId]
-    const list = useQuery({ queryKey, queryFn: () => stateBindingsApi.list(target) })
-    const hints = useMemo(() => hintsOf(op.data), [op.data])
-
-    const [editing, setEditing] = useState<StateMachineBinding | 'new' | null>(null)
-    const [error, setError] = useState<string | null>(null)
-    const done = () => {
-        queryClient.invalidateQueries({ queryKey: ['stateBindings'] })
-        queryClient.invalidateQueries({ queryKey: ['smBindings'] })
-        setEditing(null)
-        setError(null)
-    }
-    const save = useMutation({
-        mutationFn: (input: StateBindingInput) => editing && editing !== 'new'
-            ? stateBindingsApi.update(editing.id, input, editing.rev)
-            : stateBindingsApi.create(target, input),
-        onSuccess: done,
-        onError: (e: Error) => setError(e.message),
-    })
-    const toggle = useMutation({
-        mutationFn: (b: StateMachineBinding) => stateBindingsApi.update(b.id, { ...toInput(b), enabled: !b.enabled }, b.rev),
-        onSuccess: done,
-    })
-    const del = useMutation({
-        mutationFn: (b: StateMachineBinding) => stateBindingsApi.delete(b.id, b.rev),
-        onSuccess: done,
-    })
-
-    const ms = machines.data ?? []
-    const bindings = [...(list.data ?? [])].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
-    const noMachines = machines.isSuccess && ms.length === 0
-
-    return (
-        <Card
-            className="mt-6"
-            icon={<Workflow className="w-4 h-4 text-indigo-500" />}
-            title={<>State Machine Bindings <span className="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-400">{props.scope}-scoped</span></>}
-            actions={
-                <button type="button" className={primaryBtn} disabled={ms.length === 0}
-                    title={noMachines ? 'The spec has no state machines yet' : undefined}
-                    onClick={() => { setError(null); setEditing('new') }}>
-                    <Plus className="w-3.5 h-3.5" /> New Binding
-                </button>
-            }
-        >
-            {list.isLoading && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
-            {!list.isLoading && bindings.length === 0 && (
-                <p className="text-xs text-gray-400 dark:text-slate-500">
-                    {noMachines
-                        ? 'Create a state machine on the spec page first.'
-                        : <>No bindings. {SCOPE_HINT[props.scope]}</>}
-                </p>
-            )}
-            {bindings.length > 0 && (
-                <div className="divide-y divide-gray-100 dark:divide-slate-800">
-                    {bindings.map((b) => {
-                        const m = ms.find((x) => x.id === b.machineId)
-                        return (
-                            <div key={b.id} className="py-2 flex items-center gap-2">
-                                <span className="text-xs font-mono text-gray-400 w-6 text-right">{b.order}</span>
-                                <span className="text-sm font-medium text-gray-800 dark:text-slate-200">{b.name}</span>
-                                <span className="text-xs font-mono text-gray-500 dark:text-slate-400 flex-1 truncate">{describe(b, m)}</span>
-                                <code className="text-xs font-mono text-indigo-600 dark:text-indigo-300">{`.State.${b.outputKey}`}</code>
-                                {b.when && <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-slate-800 text-gray-500">when</span>}
-                                <button type="button" onClick={() => toggle.mutate(b)}
-                                    className={b.enabled ? 'text-green-500 hover:text-green-600' : 'text-gray-300 dark:text-slate-600'}>
-                                    {b.enabled ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
-                                </button>
-                                <button type="button" className="p-1 text-gray-400 hover:text-indigo-600" onClick={() => { setError(null); setEditing(b) }}>
-                                    <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button type="button" className="p-1 text-gray-400 hover:text-red-500"
-                                    onClick={() => { if (window.confirm(`Delete binding ${b.name}?`)) del.mutate(b) }}>
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
-                        )
-                    })}
-                </div>
-            )}
-            {editing && (
-                <BindingModal
-                    binding={editing === 'new' ? undefined : editing}
-                    machines={ms}
-                    hints={hints}
-                    scope={props.scope}
-                    onSave={(input) => save.mutate(input)}
-                    onClose={() => setEditing(null)}
-                    saving={save.isPending}
-                    error={error}
-                />
-            )}
-        </Card>
-    )
 }

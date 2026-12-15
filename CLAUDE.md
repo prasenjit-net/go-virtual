@@ -209,7 +209,9 @@ CORS (`internal/api/cors.go`): the admin API is same-origin only. It sends no CO
 
 ## Request pipeline (ServeHTTP)
 
-① Route match → ② Session resolve → ③ Recorded-response check → ④ Scripts (spec/op/response) → ⑤ Proxy mode check → ⑥ Validation rules (spec then op) → ⑥.5 Collection mappings (spec then op) → ⑥.7 State machine bindings (spec then op) → ⑦ Response config matching (conditions can use script/validation/collection/state output) → ⑦.5 Response-level collection mappings → ⑦.7 Response-level state machine bindings → ⑧ Template render.
+① Route match → ② Session resolve → ③ Recorded-response check → ④ Spec pipeline → ⑤ Proxy mode check → ⑥ Operation pipeline → ⑦ Response config matching (conditions can use script/validation/collection/state output) → ⑦.5 Response pipeline (the chosen response's) → ⑧ Template render.
+
+A pipeline (`runScopePipeline`) is one scope's scripts, validation rules (not at response scope), collection mappings and state machine bindings, run together by `Order`; ties go by `models.PipelineStepRank` (script, validation, collection, state), then ID. Each step sees the earlier steps' results; a failing validation skips the rest of its scope. The `/pipeline` admin routes list and reorder the same steps, and the UI's Processing Pipeline panel (`ui/src/components/Pipeline`) manages them, state machine bindings included.
 
 On a traced spec, `recordTrace` then checks the request and the response against the spec (`internal/contract`), stores the issues on the trace as `schemaCheck` and logs one WARN line when there are any. The response has already been written: never let this check change it. go-virtual's own error responses get only the request checked.
 
@@ -246,5 +248,4 @@ Source in `ui/src/`. Built output embedded in the binary via `go:embed`. In `--d
 
 Main UI sections: Specs, Operations, Responses, Scripts, AI Scenarios, Store, Sessions, Archives, Traces.
 
-Collection Mappings panels appear on Spec Detail, Operation Detail, and inside the Response Config editor.
-Validation Rules panels appear on Spec Detail and Operation Detail pages.
+The Processing Pipeline panel (scripts, validation rules, collection mappings, state machine bindings) appears on Spec Detail, Operation Detail, and inside the Response Config editor.
