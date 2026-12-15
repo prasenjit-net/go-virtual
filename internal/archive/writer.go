@@ -22,17 +22,34 @@ type storeFileFormat struct {
 	Entries   map[string]any `json:"entries"`
 }
 
+// Data is the runtime data an archive carries besides the catalog. Store is
+// required; Collections and States may be nil, and are then left out of
+// archives and restores.
+type Data struct {
+	Store       store.GlobalStoreBackend
+	Collections store.CollectionBackend
+	States      store.StateBackend
+}
+
 // BuildZIP creates an archive of the catalog, the global store and the
-// collections. The ZIP holds a data folder in the file backend's layout:
+// collections. cb may be nil (collections skipped). See Build.
+func BuildZIP(label string, cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) ([]byte, *Manifest, error) {
+	return Build(label, cat, Data{Store: gs, Collections: cb})
+}
+
+// Build creates an archive of the catalog and the runtime data. The ZIP
+// holds a data folder in the file backend's layout:
 //
 //	meta.json, <kind>/<name>.json and side files   every catalog record
 //	store.json                                    the global store
 //	collections/<name>.json                       each collection's documents
+//	states/<hash>/<hash>.json                     each global machine instance
 //	manifest.json                                 counts and checksums
 //
 // so unzipping it gives a folder the file backend (and headless mode) can
-// serve. cb may be nil (collections skipped).
-func BuildZIP(label string, cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) ([]byte, *Manifest, error) {
+// serve. Instances of session machines are not archived.
+func Build(label string, cat *catalog.Catalog, d Data) ([]byte, *Manifest, error) {
+	gs, cb := d.Store, d.Collections
 	snap, err := cat.Snapshot()
 	if err != nil {
 		return nil, nil, fmt.Errorf("archive: snapshot: %w", err)
@@ -112,6 +129,15 @@ func BuildZIP(label string, cat *catalog.Catalog, gs store.GlobalStoreBackend, c
 			}
 		}
 		counts.Collections = len(names)
+	}
+
+	// ── State machine instances (global machines only) ──────────────────────
+	if d.States != nil {
+		n, err := addStates(cat.View(), d.States, addFile)
+		if err != nil {
+			return nil, nil, err
+		}
+		counts.StateInstances = n
 	}
 
 	// ── Manifest (written last; not included in its own checksums) ───────────

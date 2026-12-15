@@ -34,7 +34,22 @@ func TestExportFileStorage(t *testing.T) {
 	}
 	live := catalogtest.Open(t, b) // stays open: export must not need the lock
 	spec := &models.Spec{ID: "s1", Name: "S", Content: catalogtest.SpecContent(&models.Operation{Method: "GET", Path: "/x"})}
-	if err := live.Update(context.Background(), func(tx *catalog.Tx) error { return tx.Put(spec) }); err != nil {
+	machine := &models.StateMachine{ID: "sm1", SpecID: "s1", Name: "orders", Visibility: models.StateMachineGlobal,
+		Enabled: true, InitialState: "open", States: []models.MachineState{{Name: "open"}}}
+	if err := live.Update(context.Background(), func(tx *catalog.Tx) error {
+		if err := tx.Put(spec); err != nil {
+			return err
+		}
+		return tx.Put(machine)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	states, err := gvstore.NewFileStateBackend(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := &models.StateInstance{MachineID: "sm1", Scope: models.StateScopeGlobal, Key: "o-1", State: "open", Version: 2}
+	if err := states.CompareAndSwap(inst, 0); err != nil {
 		t.Fatal(err)
 	}
 	gs, err := gvstore.NewGlobalStore(filepath.Join(dir, "store.json"))
@@ -56,7 +71,7 @@ func TestExportFileStorage(t *testing.T) {
 	if err := runExport(exportCmd, nil); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "1 specs") {
+	if !strings.Contains(stdout.String(), "1 specs") || !strings.Contains(stdout.String(), "1 state machine instances") {
 		t.Errorf("output = %q", stdout.String())
 	}
 
@@ -69,7 +84,8 @@ func TestExportFileStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := archive.ApplyZIP(data, archive.RestoreOptions{WipeFirst: true}, to, toStore, nil); err != nil {
+	toStates := gvstore.NewMemoryStateBackend()
+	if _, err := archive.Apply(data, archive.RestoreOptions{WipeFirst: true}, to, archive.Data{Store: toStore, States: toStates}); err != nil {
 		t.Fatalf("restore export: %v", err)
 	}
 	if got, ok := to.View().Spec("s1"); !ok || got.Name != "S" {
@@ -77,6 +93,9 @@ func TestExportFileStorage(t *testing.T) {
 	}
 	if v, ok := toStore.Get("greeting"); !ok || v != "hello" {
 		t.Fatalf("restored store entry = %v", v)
+	}
+	if got, ok, err := toStates.Get("sm1", models.StateScopeGlobal, "o-1"); err != nil || !ok || got.Version != 2 {
+		t.Fatalf("restored instance = %+v, %v, %v", got, ok, err)
 	}
 }
 

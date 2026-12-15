@@ -200,6 +200,7 @@
         <li><strong>Idempotency</strong>: an event with an idempotency key that the instance has seen returns the first result as <code>duplicate</code>; the same key with another payload is <code>idempotency_conflict</code>. The last 100 keys are kept.</li>
         <li><strong>Editing a machine</strong> keeps instances. A state the machine no longer has is <code>unknown_state</code> until a <code>from: ["*"]</code> transition moves it; a stored value that no longer fits a changed type reads as null.</li>
         <li><strong>Deleting a machine</strong> deletes its bindings and its instances.</li>
+        <li><strong>Archives</strong> carry machine definitions and bindings with the rest of the configuration, and the instances of <em>global</em> machines in <code>states/</code>, with checksums in the manifest. Session instances belong to a client's session and are not archived. Restoring with "wipe first" replaces every global instance; a merging restore replaces the instances of the machines the archive holds instances for and keeps the others. <code>go-virtual export</code> includes them too.</li>
       </ul>
     </div>
 

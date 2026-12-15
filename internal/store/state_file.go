@@ -48,6 +48,13 @@ func hashName(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
+// StateFilePath returns where the file backend keeps an instance, relative
+// to the data folder and with forward slashes: states/<hash>/<hash>.json.
+// Archives use the same paths, so an unzipped archive is a data folder.
+func StateFilePath(machineID, scope, key string) string {
+	return "states/" + hashName(machineID) + "/" + hashName(scope, key) + ".json"
+}
+
 func (f *FileStateBackend) machineDir(machineID string) string {
 	return filepath.Join(f.dir, hashName(machineID))
 }

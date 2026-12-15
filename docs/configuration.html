@@ -189,7 +189,7 @@
       </div>
 
       <h3>File storage</h3>
-      <p>Each record is one JSON file at <code>&lt;storage.path&gt;/&lt;kind&gt;/&lt;id&gt;.json</code> (for example <code>spec/</code>, <code>response/</code>, <code>script/</code>). Large text lives next to it in a side file you can read and diff: spec content in <code>.openapi.yaml</code> or <code>.openapi.json</code>, response bodies in <code>.body</code>, script source in <code>.star</code>. <code>meta.json</code> marks the folder's layout version. The global store is <code>store.json</code> and collection documents are in <code>collections/</code>.</p>
+      <p>Each record is one JSON file at <code>&lt;storage.path&gt;/&lt;kind&gt;/&lt;id&gt;.json</code> (for example <code>spec/</code>, <code>response/</code>, <code>script/</code>). Large text lives next to it in a side file you can read and diff: spec content in <code>.openapi.yaml</code> or <code>.openapi.json</code>, response bodies in <code>.body</code>, script source in <code>.star</code>. <code>meta.json</code> marks the folder's layout version. The global store is <code>store.json</code>, collection documents are in <code>collections/</code> and state machine instances in <code>states/</code>.</p>
       <p>Every file is written atomically (write to a temporary file, then rename). A change that touches several records, such as deleting a spec with its responses, is first written to <code>journal.json</code> and replayed at the next start if the process stopped midway. The folder is locked, so only one go-virtual process can open it for writing; a <a href="clustering.html#read-only">headless</a> server opens it read-only and takes no lock.</p>
 
       <h3>Data from older versions</h3>

@@ -21,12 +21,21 @@ type SnapshotArchiveManager struct {
 	cat *catalog.Catalog
 	gs  store.GlobalStoreBackend
 	cb  store.CollectionBackend
+	sb  store.StateBackend
 }
 
 // NewSnapshotArchiveManager creates a SnapshotArchiveManager.
 // cb may be nil (collections are skipped in exports/imports).
 func NewSnapshotArchiveManager(cat *catalog.Catalog, gs store.GlobalStoreBackend, cb store.CollectionBackend) *SnapshotArchiveManager {
 	return &SnapshotArchiveManager{cat: cat, gs: gs, cb: cb}
+}
+
+// SetStateBackend makes snapshots carry the instances of global state
+// machines, and restores replace them. Without it they are left out.
+func (s *SnapshotArchiveManager) SetStateBackend(sb store.StateBackend) { s.sb = sb }
+
+func (s *SnapshotArchiveManager) data() Data {
+	return Data{Store: s.gs, Collections: s.cb, States: s.sb}
 }
 
 // Mode returns ModeSnapshot.
@@ -36,7 +45,7 @@ func (s *SnapshotArchiveManager) Mode() ArchiveMode { return ModeSnapshot }
 // the raw bytes together with summary metadata.
 func (s *SnapshotArchiveManager) DownloadSnapshot() ([]byte, *ArchiveMeta, error) {
 	label := "snapshot-" + time.Now().UTC().Format("20060102-150405")
-	zipBytes, manifest, err := BuildZIP(label, s.cat, s.gs, s.cb)
+	zipBytes, manifest, err := Build(label, s.cat, s.data())
 	if err != nil {
 		return nil, nil, fmt.Errorf("snapshot: build zip: %w", err)
 	}
@@ -57,7 +66,7 @@ func (s *SnapshotArchiveManager) RestoreSnapshot(data []byte) (*RestoreResponse,
 	logger := logging.Logger("archive.snapshot")
 	logger.Info("Starting snapshot restore", "event", "snapshot_restore_started", "bytes", len(data))
 
-	result, err := ApplyZIP(data, RestoreOptions{WipeFirst: true}, s.cat, s.gs, s.cb)
+	result, err := Apply(data, RestoreOptions{WipeFirst: true}, s.cat, s.data())
 	if err != nil {
 		errCount := 0
 		if result != nil {

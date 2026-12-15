@@ -101,11 +101,11 @@ The only MongoDB index is `kind` on the config collection, created by `go-virtua
 
 Writes in the admin API take an optional revision (`If-Match` header, a `rev` field in the body, or `?rev=` on DELETE). A stale one returns `409` with `{error, kind, id, rev}`; a read-only catalog returns `403`. Responses carry an `ETag`. `GET /_api/system/integrity` lists records skipped at load (`storage.allowInvalidOnLoad`).
 
-The global key/value store and collection documents are separate from the catalog (`internal/store`), stored in `data/store.json` and `data/collections/`, or in MongoDB. State machine instances (`models.StateInstance`) are runtime data too: `store.StateBackend`, stored in `data/states/` or the `<prefix>states` collection, written with compare-and-set on `Version`. They are not in archives.
+The global key/value store and collection documents are separate from the catalog (`internal/store`), stored in `data/store.json` and `data/collections/`, or in MongoDB. State machine instances (`models.StateInstance`) are runtime data too: `store.StateBackend`, stored in `data/states/` or the `<prefix>states` collection, written with compare-and-set on `Version`. Archives carry only the instances of global machines (session ones are left out).
 
 ### Archives and `export`
 
-`internal/archive` builds an archive ZIP from the catalog snapshot. Its config records use the same layout as the data folder, so an unzipped archive is a valid data folder. It also holds `store.json`, `collections/` and `manifest.json` (version `"2"`, with checksums). Restoring makes one `cat.Restore` call (all or nothing) and then restores the store and collections. `go-virtual export --out file.zip` writes the same archive straight from the configured storage, without a running server (for baking a headless image).
+`internal/archive` builds an archive ZIP from the catalog snapshot. Its config records use the same layout as the data folder, so an unzipped archive is a valid data folder. It also holds `store.json`, `collections/`, `states/` (global machine instances, at `store.StateFilePath`) and `manifest.json` (version `"2"`, with checksums). `archive.Data` names the runtime backends; a nil `Collections` or `States` is skipped. Restoring makes one `cat.Restore` call (all or nothing) and then restores the store, collections and global instances. `go-virtual export --out file.zip` writes the same archive straight from the configured storage, without a running server (for baking a headless image).
 
 ---
 

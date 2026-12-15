@@ -324,7 +324,7 @@ curl http://localhost:8080/pets/0
       </div>
 
       <h3>go-virtual export</h3>
-      <p>Writes an archive of everything in the configured storage (file or MongoDB) without starting a server. The archive is the same as one downloaded from the Archives page, and it unzips into a data folder that a headless server can serve directly.</p>
+      <p>Writes an archive of everything in the configured storage (file or MongoDB), including the global store, collections and the instances of global state machines, without starting a server. The archive is the same as one downloaded from the Archives page, and it unzips into a data folder that a headless server can serve directly.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Flag</th><th>Short</th><th>Default</th><th>Description</th></tr></thead>
@@ -379,7 +379,9 @@ go-virtual reimport --spec Pets --undo --yes</code></pre>
 ├── operation_settings/               <span class="cm"># Per-operation settings (signature config)</span>
 ├── script_binding/  collection_mapping/  validation_rule/
 ├── tag/  ai_scenario/
+├── state_machine/  state_machine_binding/
 ├── collections/                      <span class="cm"># Collection mapping documents</span>
+├── states/                           <span class="cm"># State machine instances, one file each</span>
 ├── certs/                            <span class="cm"># Auto-generated TLS cert and key</span>
 └── store.json                        <span class="cm"># Global key-value store</span>
 </code></pre>
