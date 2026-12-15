@@ -1,11 +1,7 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"strings"
-	"time"
-
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/ai"
 	"github.com/prasenjit/go-virtual/internal/archive"
 	"github.com/prasenjit/go-virtual/internal/catalog"
@@ -27,19 +23,20 @@ type HandlerConfig struct {
 	StatsCollector    *stats.Collector
 	TracingService    *tracing.Service
 	ProxyEngine       *proxy.Engine
-	GlobalStore       store.GlobalStoreBackend  // optional; nil = Phase 1 mode
-	CollectionBackend store.CollectionBackend   // optional; nil disables collection admin endpoints
-	SessionManager    store.SessionRegistry     // optional; nil = Phase 1 mode
-	ArchiveManager    archive.ArchiveService    // optional; nil disables archive endpoints
+	GlobalStore       store.GlobalStoreBackend // optional; nil = Phase 1 mode
+	CollectionBackend store.CollectionBackend  // optional; nil disables collection admin endpoints
+	SessionManager    store.SessionRegistry    // optional; nil = Phase 1 mode
+	ArchiveManager    archive.ArchiveService   // optional; nil disables archive endpoints
 	Branding          config.BrandingConfig
-	ScriptTimeout     int           // ms; 0 = use default (100)
-	AIGenerator       *ai.Generator // optional; nil = AI generation disabled
+	ScriptTimeout     int                   // ms; 0 = use default (100)
+	AIGenerator       *ai.Generator         // optional; nil = AI generation disabled
 	StateService      *statemachine.Service // optional; nil disables the instance endpoints
 }
 
 // Handler handles API requests
 type Handler struct {
-	cat *catalog.Catalog
+	cat               *catalog.Catalog
+	admin             *admin.Service
 	statsCollector    *stats.Collector
 	tracingService    *tracing.Service
 	proxyEngine       *proxy.Engine
@@ -91,22 +88,17 @@ func NewHandler(cfg HandlerConfig) *Handler {
 	if cfg.CollectionBackend != nil {
 		h.collResponseSvc = collectionresponse.NewService(cfg.CollectionBackend)
 	}
+	h.admin = admin.New(admin.Config{
+		Catalog:             cfg.Catalog,
+		CollectionResponses: h.collResponseSvc,
+		AI:                  cfg.AIGenerator,
+		Tracing:             cfg.TracingService,
+	})
 	return h
 }
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
 
-// generateID generates a unique ID: a timestamp for readability plus 64
-// random bits, so IDs created in the same second never collide.
-func generateID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err) // crypto/rand does not fail on supported platforms
-	}
-	return time.Now().Format("20060102150405") + "-" + hex.EncodeToString(b[:])
-}
+func generateID() string { return admin.NewID() }
 
-// normalizeTag returns a lower-cased, trimmed tag name.
-func normalizeTag(tag string) string {
-	return strings.ToLower(strings.TrimSpace(tag))
-}
+func normalizeTag(tag string) string { return admin.NormalizeTag(tag) }

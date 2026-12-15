@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prasenjit/go-virtual/internal/admin"
 	"github.com/prasenjit/go-virtual/internal/catalog"
 	"github.com/prasenjit/go-virtual/internal/models"
 	"github.com/prasenjit/go-virtual/internal/storage"
@@ -21,20 +22,16 @@ type httpError struct {
 
 func (e *httpError) Error() string { return e.msg }
 
-func notFoundErr(msg string) error { return &httpError{http.StatusNotFound, msg} }
+func notFoundErr(msg string) error { return admin.NotFound(msg) }
 
-func badRequestErr(msg string) error { return &httpError{http.StatusBadRequest, msg} }
-
-// fieldErrors is a 400 that lists field-specific validation errors.
-type fieldErrors []string
-
-func (e fieldErrors) Error() string { return strings.Join(e, "; ") }
+func badRequestErr(msg string) error { return admin.Invalid(msg) }
 
 // writeStoreError writes the response for an error from a handler or the
 // catalog:
 //
 //	httpError            its own status and message
-//	fieldErrors          400 with the list in fieldErrors
+//	admin.NotFoundError  404
+//	admin.InvalidError   400, with the list in fieldErrors when it has one
 //	catalog.ErrNotFound  404
 //	catalog.ErrInvalid   400 with the validation message
 //	catalog.ErrConflict  409, with the record and its current rev
@@ -42,13 +39,18 @@ func (e fieldErrors) Error() string { return strings.Join(e, "; ") }
 //	anything else        500
 func writeStoreError(c *gin.Context, err error) {
 	var he *httpError
-	var fe fieldErrors
+	var nf *admin.NotFoundError
+	var inv *admin.InvalidError
 	var rc *storage.RevisionConflict
 	switch {
 	case errors.As(err, &he):
 		c.JSON(he.status, gin.H{"error": he.msg})
-	case errors.As(err, &fe):
-		c.JSON(http.StatusBadRequest, gin.H{"error": fe.Error(), "fieldErrors": []string(fe)})
+	case errors.As(err, &nf):
+		c.JSON(http.StatusNotFound, gin.H{"error": nf.Msg})
+	case errors.As(err, &inv) && len(inv.Fields) > 0:
+		c.JSON(http.StatusBadRequest, gin.H{"error": inv.Msg, "fieldErrors": inv.Fields})
+	case errors.As(err, &inv):
+		c.JSON(http.StatusBadRequest, gin.H{"error": inv.Msg})
 	case errors.As(err, &rc):
 		body := gin.H{"error": "changed by someone else: " + err.Error(), "kind": rc.Ref.Kind, "id": rc.Ref.ID}
 		if rc.Found >= 0 {
