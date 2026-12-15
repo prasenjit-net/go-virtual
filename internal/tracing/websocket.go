@@ -15,16 +15,17 @@ type WebSocketHandler struct {
 	upgrader websocket.Upgrader
 }
 
-// NewWebSocketHandler creates a new WebSocket handler
-func NewWebSocketHandler(service *Service) *WebSocketHandler {
+// NewWebSocketHandler creates a new WebSocket handler. checkOrigin decides
+// which pages may open the stream: browsers do not apply CORS to WebSockets,
+// and traces hold request headers and bodies. A nil checkOrigin allows only
+// the page's own origin.
+func NewWebSocketHandler(service *Service, checkOrigin func(*http.Request) bool) *WebSocketHandler {
 	return &WebSocketHandler{
 		service: service,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  1024,
 			WriteBufferSize: 1024,
-			CheckOrigin: func(r *http.Request) bool {
-				return true // Allow all origins for development
-			},
+			CheckOrigin:     checkOrigin,
 		},
 	}
 }

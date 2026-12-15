@@ -13,7 +13,7 @@ import (
 
 func TestWebSocketHandler_SendsTraces(t *testing.T) {
 	svc := NewService(10)
-	handler := NewWebSocketHandler(svc)
+	handler := NewWebSocketHandler(svc, nil)
 
 	srv := httptest.NewServer(handler)
 	defer srv.Close()

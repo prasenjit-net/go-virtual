@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,5 +284,61 @@ func TestLoadStorageConfig(t *testing.T) {
 	}
 	if viper.GetString("storage.mongo.database") != "testdb" {
 		t.Fatalf("expected mongo database %q, got %q", "testdb", viper.GetString("storage.mongo.database"))
+	}
+}
+
+func TestLoadCORSConfig(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.SetEnvPrefix("GOVIRTUAL")
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	viper.AutomaticEnv()
+	setDefaults()
+	bindEnvAliases()
+
+	cfg, err := loadCORSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Admin.AllowedOrigins) != 0 || !cfg.Mock.Enabled || !slices.Equal(cfg.Mock.AllowedOrigins, []string{"*"}) ||
+		cfg.Mock.MaxAgeSeconds != config.DefaultMockCORSMaxAgeSeconds {
+		t.Fatalf("defaults = %+v", cfg)
+	}
+
+	// Lists come from the environment as comma-separated strings, under
+	// either spelling of the key.
+	t.Setenv("GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS", "https://ui.example.com, http://localhost:5173")
+	t.Setenv("GOVIRTUAL_CORS_MOCK_ALLOWEDORIGINS", "https://app.example.com")
+	t.Setenv("GOVIRTUAL_CORS_MOCK_ENABLED", "false")
+	t.Setenv("GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS", "true")
+	cfg, err = loadCORSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.Admin.AllowedOrigins, []string{"https://ui.example.com", "http://localhost:5173"}) ||
+		!slices.Equal(cfg.Mock.AllowedOrigins, []string{"https://app.example.com"}) || cfg.Mock.Enabled || !cfg.Mock.AllowCredentials {
+		t.Fatalf("from env = %+v", cfg)
+	}
+
+	t.Setenv("GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS", "ui.example.com")
+	if _, err := loadCORSConfig(); err == nil || !strings.Contains(err.Error(), "cors.admin.allowedOrigins") {
+		t.Fatalf("invalid origin: %v", err)
+	}
+}
+
+// The cors section `go-virtual init` writes loads as the defaults.
+func TestInitTemplateCORSIsTheDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(renderDefaultConfigYAML(defaultInitConfig())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := config.DefaultCORS()
+	want.Normalize()
+	if !reflect.DeepEqual(cfg.CORS, want) {
+		t.Fatalf("template cors = %+v\nwant %+v", cfg.CORS, want)
 	}
 }

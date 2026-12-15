@@ -251,6 +251,13 @@ proxy:
 scripting:
   defaultTimeoutMs: 100
 
+cors:
+  admin:
+    allowedOrigins: []      # the admin API answers only its own page; list other origins here
+  mock:
+    enabled: true
+    allowedOrigins: ["*"]   # mocks may be called from any origin
+
 ai:
   provider: "openai"  # or "claude"
   openai:
@@ -267,6 +274,8 @@ ai:
 Legacy OpenAI aliases (`ai.openaiApiKey`, `ai.openaiModel`, `ai.openaiBaseUrl`) are still supported for backward compatibility. Use environment variables or local config overrides for secrets and provider-specific AI settings.
 
 Use `logging.level: "debug"` during troubleshooting to include debug-level request noise such as health, metrics, and static asset access logs. For production, `info` with `json` is the recommended default.
+
+The admin API (`/_api`, including the trace WebSocket) only answers the admin UI's own page: other sites cannot read its responses, and their writes are refused with `403`. curl and scripts are not affected. Mock traffic sends CORS headers for any origin by default; `cors.mock` narrows that. See [Configuration: cors](docs/configuration.html#cors).
 
 Use `session.storeType: "redis"` only when you need shared session state across multiple Go-Virtual instances. Specs, responses, archives, and the global store still use the normal `storage.*` configuration; Redis support is scoped to sessions only.
 

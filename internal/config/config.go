@@ -51,6 +51,7 @@ type Config struct {
 	Session   SessionConfig   `yaml:"session"`
 	Proxy     ProxyConfig     `yaml:"proxy"`
 	AI        AIConfig        `yaml:"ai"`
+	CORS      CORSConfig      `yaml:"cors"`
 }
 
 // AIConfig holds configuration for AI-powered response generation.
@@ -481,6 +482,7 @@ func Default() *Config {
 				Model: DefaultCopilotModel,
 			},
 		},
+		CORS: DefaultCORS(),
 	}
 }
 
@@ -499,6 +501,10 @@ func Load(path string) (*Config, error) {
 	cfg.Logging.Normalize()
 	cfg.Session.Normalize()
 	cfg.Storage.Normalize()
+	cfg.CORS.Normalize()
+	if err := cfg.CORS.Validate(); err != nil {
+		return nil, err
+	}
 
 	// Convert relative storage path to absolute using current working directory
 	// This ensures consistent behavior across all platforms

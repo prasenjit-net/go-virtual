@@ -32,6 +32,7 @@ type RouterConfig struct {
 	ArchiveManager    archive.ArchiveService    // optional; nil disables archive endpoints
 	Branding          config.BrandingConfig
 	Headless          bool
+	CORS              config.CORSConfig // admin API origins and mock CORS headers
 	ScriptTimeout     int           // ms; 0 = use default (100)
 	AIGenerator       *ai.Generator // optional; nil = AI generation disabled
 }
@@ -43,6 +44,7 @@ type Router struct {
 	proxyEngine    *proxy.Engine
 	handler        *Handler
 	headless       bool
+	adminOrigins   *adminOrigins
 }
 
 // NewRouter creates a new router from a RouterConfig.
@@ -54,6 +56,7 @@ func NewRouter(cfg RouterConfig) *Router {
 		tracingService: cfg.TracingService,
 		proxyEngine:    cfg.ProxyEngine,
 		headless:       cfg.Headless,
+		adminOrigins:   newAdminOrigins(cfg.CORS.Admin),
 	}
 
 	// Create handler with all dependencies in one shot — no post-construction setters needed.
@@ -73,7 +76,7 @@ func NewRouter(cfg RouterConfig) *Router {
 
 	// Setup middleware
 	r.engine.Use(logging.RecoveryMiddleware())
-	r.engine.Use(corsMiddleware())
+	r.engine.Use(originPolicy(r.adminOrigins, newMockCORS(cfg.CORS.Mock), cfg.Headless))
 	r.engine.Use(logging.AccessMiddleware())
 
 	// Setup routes
@@ -280,7 +283,7 @@ func (r *Router) setupRoutes() {
 	}
 
 	// WebSocket for live tracing
-	wsHandler := tracing.NewWebSocketHandler(r.tracingService)
+	wsHandler := tracing.NewWebSocketHandler(r.tracingService, r.adminOrigins.allowed)
 	r.engine.GET("/_api/traces/stream", gin.WrapH(wsHandler))
 }
 
@@ -401,21 +404,4 @@ func (r *Router) ServeEmbeddedDocs(docsFS fs.FS) {
 // Handler returns the http.Handler
 func (r *Router) Handler() http.Handler {
 	return r.engine
-}
-
-// corsMiddleware adds CORS headers
-func corsMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-		c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
-		c.Header("Access-Control-Max-Age", "86400")
-
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(http.StatusNoContent)
-			return
-		}
-
-		c.Next()
-	}
 }

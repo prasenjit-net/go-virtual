@@ -30,21 +30,6 @@ func setupTestRouter(t *testing.T) *Router {
 	})
 }
 
-func TestRouter_CORSOptions(t *testing.T) {
-	router := setupTestRouter(t)
-
-	req := httptest.NewRequest("OPTIONS", "/_api/health", nil)
-	w := httptest.NewRecorder()
-	router.Handler().ServeHTTP(w, req)
-
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", w.Code)
-	}
-	if w.Header().Get("Access-Control-Allow-Origin") == "" {
-		t.Fatalf("expected CORS headers to be set")
-	}
-}
-
 func TestRouter_StatsStreamRoute(t *testing.T) {
 	router := setupTestRouter(t)
 

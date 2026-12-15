@@ -101,6 +101,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	var err error
 
+	corsCfg, err := loadCORSConfig()
+	if err != nil {
+		return fmt.Errorf("invalid cors configuration: %w", err)
+	}
+
 	// Resolve headless mode (flag overrides config). Headless serves the
 	// stored config as it is and never writes it.
 	headless := viper.GetBool("server.headless")
@@ -268,6 +273,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		ArchiveManager:    archiveService,
 		Branding:          branding,
 		Headless:          headless,
+		CORS:              corsCfg,
 		ScriptTimeout:     scriptTimeoutMs,
 		AIGenerator:       aiGenerator,
 	})

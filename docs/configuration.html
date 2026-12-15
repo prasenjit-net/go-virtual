@@ -79,6 +79,7 @@
         <li><a href="#scripting-config">scripting</a></li>
         <li><a href="#session-config">session</a></li>
         <li><a href="#proxy">proxy</a></li>
+        <li><a href="#cors">cors</a></li>
         <li><a href="#ai">ai</a></li>
         <li><a href="#branding">branding</a></li>
         <li><a href="#full-example">Full Example</a></li>
@@ -417,6 +418,57 @@
 </code></pre>
     </div>
 
+    <!-- CORS -->
+    <div class="section" id="cors">
+      <h2>cors</h2>
+      <p>Which browser pages may call go-virtual from another origin. The admin API and the mocks are handled separately.</p>
+      <pre><code><span class="key">cors</span><span class="op">:</span>
+  <span class="key">admin</span><span class="op">:</span>
+    <span class="key">allowedOrigins</span><span class="op">:</span> []                <span class="cm"># Further origins that may call /_api, e.g. "https://ui.example.com"</span>
+  <span class="key">mock</span><span class="op">:</span>
+    <span class="key">enabled</span><span class="op">:</span> <span class="kw">true</span>
+    <span class="key">allowedOrigins</span><span class="op">:</span> [<span class="str">"*"</span>]             <span class="cm"># "*" = any origin</span>
+    <span class="key">allowedMethods</span><span class="op">:</span> [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    <span class="key">allowedHeaders</span><span class="op">:</span> []                <span class="cm"># Empty = whatever the preflight asks for</span>
+    <span class="key">exposedHeaders</span><span class="op">:</span> [<span class="str">"*"</span>]
+    <span class="key">allowCredentials</span><span class="op">:</span> <span class="kw">false</span>
+    <span class="key">maxAgeSeconds</span><span class="op">:</span> <span class="num">86400</span>
+</code></pre>
+
+      <h3>Admin API: same origin only</h3>
+      <p>The admin API (<code>/_api</code>, including the live trace WebSocket) answers only the page it is served from, the admin UI at <code>/_ui</code>. Its responses carry no CORS headers, so other sites cannot read them. Writes (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>) from another origin are refused with <code>403</code>, and the server logs <code>event=admin_cross_origin_refused</code>. The decision uses the browser's <code>Sec-Fetch-Site</code> header, or compares <code>Origin</code> with <code>Host</code> for browsers that do not send it.</p>
+      <p>Requests that do not come from a browser page, such as curl, scripts, CI jobs and the <code>go-virtual</code> CLI, send neither header and are not affected. <code>make dev-ui</code> keeps working, because the browser sees the Vite dev server and the API it proxies as one origin.</p>
+      <p>To call the admin API from a page hosted elsewhere, for example a UI on its own domain, list that page's origin in <code>cors.admin.allowedOrigins</code>. Its requests are then allowed, and CORS headers let it send <code>If-Match</code> and read <code>ETag</code>.</p>
+      <p>This is not authentication: anything that can reach the port can still use the admin API. See <a href="admin-api.html#auth">Authentication</a>.</p>
+
+      <h3>Mock traffic</h3>
+      <p><code>cors.mock</code> sets the CORS headers on every other path: mocks, proxied and recorded responses, AI responses. By default any origin may call the mocks, with any request header (such as <code>X-Virtual-Session-Id</code>), and read every response header.</p>
+      <ul>
+        <li>Only a real preflight (<code>OPTIONS</code> with <code>Origin</code> and <code>Access-Control-Request-Method</code>) is answered by go-virtual. Any other <code>OPTIONS</code> request goes to the mock, so an <code>OPTIONS</code> operation in a spec can be mocked.</li>
+        <li>With a list of origins, the matching origin is echoed back with <code>Vary: Origin</code>. Other origins get no CORS headers, and the browser keeps the response from the page.</li>
+        <li><code>allowCredentials: true</code> lets pages send cookies and HTTP authentication. The origin is then echoed instead of <code>*</code>, which browsers do not accept with credentials. List <code>exposedHeaders</code> by name in that case, because <code>*</code> then means a header literally called <code>*</code>.</li>
+        <li>A response config or a proxied backend that sets its own <code>Access-Control-*</code> headers keeps them.</li>
+        <li><code>enabled: false</code> sends no CORS headers at all, and preflights go to the mock.</li>
+      </ul>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>cors.admin.allowedOrigins</td><td>list</td><td>[]</td><td>Further browser origins (<code>scheme://host[:port]</code>, no path) allowed to call the admin API.</td></tr>
+            <tr><td>cors.mock.enabled</td><td>bool</td><td>true</td><td>Send CORS headers on mock traffic and answer preflights.</td></tr>
+            <tr><td>cors.mock.allowedOrigins</td><td>list</td><td>["*"]</td><td>Origins allowed to call the mocks; <code>*</code> allows any.</td></tr>
+            <tr><td>cors.mock.allowedMethods</td><td>list</td><td>GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS</td><td>Methods a preflight allows.</td></tr>
+            <tr><td>cors.mock.allowedHeaders</td><td>list</td><td>[]</td><td>Request headers a preflight allows; empty allows whatever the preflight asks for.</td></tr>
+            <tr><td>cors.mock.exposedHeaders</td><td>list</td><td>["*"]</td><td>Response headers page scripts may read.</td></tr>
+            <tr><td>cors.mock.allowCredentials</td><td>bool</td><td>false</td><td>Allow cookies and HTTP authentication.</td></tr>
+            <tr><td>cors.mock.maxAgeSeconds</td><td>integer</td><td>86400</td><td>How long a browser may cache a preflight answer.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Origins are checked at startup; one that is not <code>scheme://host[:port]</code> stops the server with an error. From environment variables, give a list as one comma-separated value: <code>GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS="https://ui.example.com,http://localhost:3000"</code>.</p>
+    </div>
+
     <!-- Branding -->
     <div class="section" id="ai">
       <h2>ai</h2>
@@ -520,6 +572,18 @@
     <span class="key">keyFile</span><span class="op">:</span> <span class="str">""</span>
     <span class="key">caCertFile</span><span class="op">:</span> <span class="str">""</span>
 
+<span class="key">cors</span><span class="op">:</span>
+  <span class="key">admin</span><span class="op">:</span>
+    <span class="key">allowedOrigins</span><span class="op">:</span> []
+  <span class="key">mock</span><span class="op">:</span>
+    <span class="key">enabled</span><span class="op">:</span> <span class="kw">true</span>
+    <span class="key">allowedOrigins</span><span class="op">:</span> [<span class="str">"*"</span>]
+    <span class="key">allowedMethods</span><span class="op">:</span> [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
+    <span class="key">allowedHeaders</span><span class="op">:</span> []
+    <span class="key">exposedHeaders</span><span class="op">:</span> [<span class="str">"*"</span>]
+    <span class="key">allowCredentials</span><span class="op">:</span> <span class="kw">false</span>
+    <span class="key">maxAgeSeconds</span><span class="op">:</span> <span class="num">86400</span>
+
 <span class="key">ai</span><span class="op">:</span>
   <span class="key">openaiApiKey</span><span class="op">:</span> <span class="str">""</span>
   <span class="key">openaiModel</span><span class="op">:</span> <span class="str">""</span>
@@ -557,6 +621,14 @@
             <tr><td>GOVIRTUAL_SESSION_HEADERNAME</td><td>session.headerName</td></tr>
             <tr><td>GOVIRTUAL_SESSION_INACTIVITYTIMEOUT</td><td>session.inactivityTimeout</td></tr>
             <tr><td>GOVIRTUAL_PROXY_TIMEOUTSECONDS</td><td>proxy.timeoutSeconds</td></tr>
+            <tr><td>GOVIRTUAL_CORS_ADMIN_ALLOWED_ORIGINS</td><td>cors.admin.allowedOrigins (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_ENABLED</td><td>cors.mock.enabled</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_ALLOWED_ORIGINS</td><td>cors.mock.allowedOrigins (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_ALLOWED_METHODS</td><td>cors.mock.allowedMethods (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_ALLOWED_HEADERS</td><td>cors.mock.allowedHeaders (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_EXPOSED_HEADERS</td><td>cors.mock.exposedHeaders (comma-separated)</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS</td><td>cors.mock.allowCredentials</td></tr>
+            <tr><td>GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS</td><td>cors.mock.maxAgeSeconds</td></tr>
             <tr><td>GOVIRTUAL_AI_OPENAIAPIKEY</td><td>ai.openaiApiKey</td></tr>
             <tr><td>GOVIRTUAL_AI_OPENAIMODEL</td><td>ai.openaiModel</td></tr>
           </tbody>
