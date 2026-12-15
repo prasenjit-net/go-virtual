@@ -1253,6 +1253,13 @@ func TestExtractValue_Validation(t *testing.T) {
 		t.Error("expected validation status check to pass")
 	}
 
+	// _status, as the docs and templates spell it, reads the same status.
+	underscoreCond := statusCond
+	underscoreCond.Key = "checkAge._status"
+	if !e.Evaluate(underscoreCond, data) {
+		t.Error("expected checkAge._status to read the validation status")
+	}
+
 	// Check a property field
 	propCond := models.Condition{
 		Source:   models.SourceValidation,

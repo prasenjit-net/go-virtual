@@ -265,6 +265,7 @@ func TestAccessHelpers(t *testing.T) {
 		"/_ui/dashboard":   "ui",
 		"/_docs/app.js":    "docs-asset",
 		"/_docs/reference": "docs",
+		"/_mcp":            "mcp",
 		"/pets":            "proxy",
 	}
 	for path, want := range areas {

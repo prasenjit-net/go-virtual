@@ -52,6 +52,7 @@ type Config struct {
 	Proxy     ProxyConfig     `yaml:"proxy"`
 	AI        AIConfig        `yaml:"ai"`
 	CORS      CORSConfig      `yaml:"cors"`
+	MCP       MCPConfig       `yaml:"mcp"`
 }
 
 // AIConfig holds configuration for AI-powered response generation.

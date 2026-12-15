@@ -107,6 +107,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid cors configuration: %w", err)
 	}
 
+	mcpCfg, err := loadMCPConfig()
+	if err != nil {
+		return fmt.Errorf("invalid mcp configuration: %w", err)
+	}
+
 	// Resolve headless mode (flag overrides config). Headless serves the
 	// stored config as it is and never writes it.
 	headless := viper.GetBool("server.headless")
@@ -317,6 +322,16 @@ func runServe(cmd *cobra.Command, args []string) error {
 			} else {
 				router.ServeEmbeddedDocs(docsFS)
 			}
+		}
+	}
+
+	if mcpCfg.Enabled {
+		if headless {
+			serverLog.Warn("MCP endpoint not mounted: headless mode serves no admin surface", "event", "mcp_disabled_headless")
+		} else {
+			router.MountMCP(newMCPHandler(router, tracingService, mcpCfg, devMode))
+			serverLog.Info("MCP endpoint enabled", "event", "mcp_enabled", "path", "/_mcp",
+				"read_only", mcpCfg.ReadOnly, "allow_proxy_requests", mcpCfg.AllowProxyRequests)
 		}
 	}
 

@@ -1,6 +1,6 @@
 # MCP Server Plan
 
-Status: in progress (PR 1, MCP1).
+Status: in progress (PR 1: MCP1; PR 2: MCP2 + MCP3).
 
 ## Goal
 

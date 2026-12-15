@@ -209,7 +209,8 @@ func originPolicy(admin *adminOrigins, mock *mockCORS, headless bool) gin.Handle
 			mock.handle(c)
 		case underPath(path, "/_api"):
 			admin.handle(c)
-		case underPath(path, "/_ui"), underPath(path, "/_docs"), underPath(path, "/_health"), underPath(path, "/_prometheus"):
+		case underPath(path, "/_ui"), underPath(path, "/_docs"), underPath(path, "/_health"), underPath(path, "/_prometheus"),
+			underPath(path, "/_mcp"): // the MCP handler checks Origin and its token itself
 			c.Next()
 		default:
 			mock.handle(c)

@@ -118,7 +118,8 @@ func (e *Evaluator) extractValue(source, key string, data *RequestData) string {
 		}
 		return ""
 	case models.SourceValidation:
-		// key format: "<ruleName>.status" or "<ruleName>.<property>"
+		// key format: "<ruleName>._status" (or "<ruleName>.status") or
+		// "<ruleName>.<property>"
 		if data.ValidationOutput == nil {
 			return ""
 		}
@@ -130,7 +131,7 @@ func (e *Evaluator) extractValue(source, key string, data *RequestData) string {
 		if !ok {
 			return ""
 		}
-		if parts[1] == "status" {
+		if parts[1] == "status" || parts[1] == "_status" {
 			return result.Status
 		}
 		return result.Properties[parts[1]]
