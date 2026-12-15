@@ -131,7 +131,7 @@ export default function AIScriptModal({
                             <div className="text-xs bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-lg px-4 py-3 text-left text-purple-800 dark:text-purple-300 w-full max-w-sm">
                                 <p className="font-medium mb-1">Available in every script:</p>
                                 <ul className="space-y-0.5 text-purple-700 dark:text-purple-400">
-                                    <li><code className="font-mono">req["path/query/header/body"]</code></li>
+                                    <li><code className="font-mono">req.path/query/header/body(name, default)</code></li>
                                     <li><code className="font-mono">store.get/set/has/delete/keys()</code></li>
                                     <li><code className="font-mono">log(...)</code> — trace logging</li>
                                 </ul>

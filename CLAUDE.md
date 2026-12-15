@@ -33,7 +33,7 @@ internal/
   config/             — Config struct + loader (YAML + env vars via Viper)
   fsutil/             — Atomic file writes and the data-folder lock
   logging/            — Structured logger setup (slog)
-  mcp/                — MCP server at /_mcp (Streamable HTTP): task-shaped tools over admin/, guides made from docs/*.html, token + Origin guard
+  mcp/                — MCP server at /_mcp (Streamable HTTP): task-shaped tools over admin/, prompts, guides made from docs/*.html plus a generated reference, token + Origin guard
   metrics/            — Prometheus metrics
   models/             — All data models (Spec, Operation, ResponseConfig, Script, CollectionMapping, ValidationRule, …)
   parser/             — OpenAPI 3 parser (extracts operations, params, examples)
@@ -124,6 +124,7 @@ make test-coverage   # same, produces coverage.html
 make test-coverage-integration  # includes Mongo integration tests (needs $MONGO_URI)
 make test-ui         # UI unit tests (Vitest: ui/src/**/*.test.ts)
 make test-e2e        # build the UI, then Playwright smoke tests (ui/e2e/*.e2e.ts) against a memory-storage server
+test/mcp-evals/run.sh # MCP eval tasks through Claude Code (needs the claude CLI; not in CI)
 
 make compose-up-build  # docker-compose build + run (file storage, :8080)
 make compose-down
@@ -209,7 +210,7 @@ Proxy/mock traffic is served on all other paths (non-`/_api/`, non-`/_ui/`, non-
 
 ## MCP server (`/_mcp`)
 
-`internal/mcp` serves the configuration to LLM agents. Tools call `internal/admin`, the same write logic the admin handlers use: when a handler gains a rule, move it into `admin` rather than copying it. Each write tool returns `{record, warnings}`; warnings (`admin/warnings.go`) never block a write. `send_test_request` runs a request through the proxy engine with `proxy.WithTraceCapture`, which traces it whatever the spec's setting (stored in the trace list only for traced specs) and, unless `mcp.allowProxyRequests`, answers 502 instead of forwarding to a backend. Pipeline steps, scripts, state machines, AI scenarios, deletes and re-imports go through `admin` too (`steps.go`, `assets.go`, `machines.go`, `delete.go`, `reimport.go`); update tools merge the given fields onto the record they read and check its rev. `get_guide` turns the embedded `docs/*.html` pages into markdown behind short prefaces in `internal/mcp/guides/*.md`; the server instructions are in `internal/mcp/instructions.go`. Plan: `MCP_SERVER_PLAN.md`.
+`internal/mcp` serves the configuration to LLM agents. Tools call `internal/admin`, the same write logic the admin handlers use: when a handler gains a rule, move it into `admin` rather than copying it. Each write tool returns `{record, warnings}`; warnings (`admin/warnings.go`) never block a write. `send_test_request` runs a request through the proxy engine with `proxy.WithTraceCapture`, which traces it whatever the spec's setting (stored in the trace list only for traced specs) and, unless `mcp.allowProxyRequests`, answers 502 instead of forwarding to a backend. Pipeline steps, scripts, state machines, AI scenarios, deletes and re-imports go through `admin` too (`steps.go`, `assets.go`, `machines.go`, `delete.go`, `reimport.go`); update tools merge the given fields onto the record they read and check its rev. `get_guide` turns the embedded `docs/*.html` pages into markdown behind short prefaces in `internal/mcp/guides/*.md`; the server instructions are in `internal/mcp/instructions.go` and the prompts in `prompts.go`. The `reference` guide is generated from code (`template.FuncDocs`/`DataDocs`, `condition.OperatorDocs`/`SourceDocs`, `scripting.BuiltinDocs`); each registry has a test that fails on an undocumented entry. `internal/mcp/docs_test.go` fails when `docs/` misses a template function, operator, source, Starlark builtin, MCP tool or `mcp` config key: when you add one, document it. Script docs use `req.path(...)`/`req.body(...)`: `req` cannot be indexed. Evals (need a model, not in CI): `test/mcp-evals/run.sh`. User docs: `docs/mcp.html`. Plan: `MCP_SERVER_PLAN.md`.
 
 CORS (`internal/api/cors.go`): the admin API is same-origin only. It sends no CORS headers, and `http.CrossOriginProtection` refuses cross-origin writes with 403. The trace WebSocket uses the same origin rule. Origins in `cors.admin.allowedOrigins` are let in. Mock traffic gets the `cors.mock` headers, which allow any origin by default; only a real preflight is answered there, and any other OPTIONS reaches the mock. Never send `Access-Control-Allow-Origin: *` on `/_api`: the handlers decode JSON whatever the Content-Type, so a text/plain POST from any page would otherwise write config.
 

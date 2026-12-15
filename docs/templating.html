@@ -56,6 +56,7 @@
       <div class="nav-section-label">Reference</div>
       <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
       <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
     </div>
   </nav>
 
@@ -187,6 +188,8 @@
             <tr><td>sha256 s</td><td>Hex SHA-256 hash</td><td><code>{{sha256 .Path.id}}</code></td></tr>
             <tr><td>repeat n s</td><td>Repeat string n times</td><td><code>{{repeat 3 "ab"}}</code> → <code>ababab</code></td></tr>
             <tr><td>printf fmt args…</td><td>Go printf formatting</td><td><code>{{printf "ID-%05d" (toInt .Path.id)}}</code></td></tr>
+            <tr><td>indent n s</td><td>Prefix every line with n spaces</td><td><code>{{indent 2 .Body.text}}</code></td></tr>
+            <tr><td>env name</td><td>Always empty: environment variables are not exposed to templates</td><td><code>{{env "HOME"}}</code> → <code></code></td></tr>
           </tbody>
         </table>
       </div>
@@ -209,6 +212,9 @@
             <tr><td>abs n</td><td>Absolute value</td><td><code>{{abs -5}}</code></td></tr>
             <tr><td>max a b</td><td>Larger of a, b</td><td><code>{{max 0 (toInt .Query.page)}}</code></td></tr>
             <tr><td>min a b</td><td>Smaller of a, b</td><td><code>{{min 100 (toInt .Query.limit)}}</code></td></tr>
+            <tr><td>ceil n</td><td>Round up</td><td><code>{{ceil 2.1}}</code> → <code>3</code></td></tr>
+            <tr><td>floor n</td><td>Round down</td><td><code>{{floor 2.9}}</code> → <code>2</code></td></tr>
+            <tr><td>round n</td><td>Round to the nearest whole number</td><td><code>{{round 2.5}}</code> → <code>3</code></td></tr>
             <tr><td>toInt s</td><td>String → int</td><td><code>{{toInt .Query.page}}</code></td></tr>
             <tr><td>toFloat s</td><td>String → float64</td><td><code>{{toFloat .Query.price}}</code></td></tr>
             <tr><td>toString n</td><td>Number → string</td><td><code>{{toString 42}}</code></td></tr>
@@ -455,6 +461,7 @@
             <tr><td>numberFormat n</td><td>Format with thousand separators</td><td><code>{{numberFormat 1234567.89}}</code> → <code>1,234,567.89</code></td></tr>
             <tr><td>currency amount symbol</td><td>Currency formatting</td><td><code>{{currency 19.99 "$"}}</code> → <code>$19.99</code></td></tr>
             <tr><td>dateFmt layout time</td><td>Format a time.Time value (pipeable)</td><td><code>{{now | dateFmt "Jan 2006"}}</code></td></tr>
+            <tr><td>durationHuman ns</td><td>A duration in nanoseconds, readable</td><td><code>{{durationHuman 90000000000}}</code> → <code>1m30s</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -570,18 +577,31 @@
 </code></pre>
 
       <h3>Multiple conditions (AND logic)</h3>
-      <p>All conditions in an array must pass. There is no OR operator — use multiple response configs with different priorities to achieve OR behavior.</p>
+      <p>All conditions in an array must pass. For OR and NOT, use a <code>conditionTree</code> instead of the array (see <a href="#condition-trees">Condition trees</a>).</p>
       <pre><code><span class="key">"conditions"</span>: [
   { <span class="key">"source"</span>: <span class="str">"query"</span>,  <span class="key">"key"</span>: <span class="str">"type"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"premium"</span> },
   { <span class="key">"source"</span>: <span class="str">"header"</span>, <span class="key">"key"</span>: <span class="str">"Authorization"</span>, <span class="key">"operator"</span>: <span class="str">"exists"</span> }
 ]
 <span class="cm">// Matches only when type=premium AND Authorization header is present</span>
 </code></pre>
+
+      <h3 id="condition-trees">Condition trees (AND / OR / NOT)</h3>
+      <p>A response's <code>conditionTree</code> replaces its <code>conditions</code> array when set. A node is either a group, <code>{"operator": "AND" | "OR" | "NOT", "children": [...]}</code>, or a leaf, <code>{"condition": {...}}</code>. Validation rules and mode policies use the same trees.</p>
+      <pre><code>{
+  <span class="key">"operator"</span>: <span class="str">"OR"</span>,
+  <span class="key">"children"</span>: [
+    { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"query"</span>, <span class="key">"key"</span>: <span class="str">"status"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"sold"</span> } },
+    { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"query"</span>, <span class="key">"key"</span>: <span class="str">"status"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"pending"</span> } }
+  ]
+}
+<span class="cm">// Matches status=sold OR status=pending</span>
+</code></pre>
     </div>
 
     <!-- Operators -->
     <div class="section" id="condition-operators">
       <h2>Condition Operators</h2>
+      <p>Set <code>"negate": true</code> on a condition to invert its operator: <code>eq</code> with <code>negate</code> is "not equal", <code>exists</code> with <code>negate</code> is "missing or empty". The older <code>ne</code>, <code>notContains</code> and <code>notExists</code> operators still work, but use <code>negate</code> in new conditions.</p>
 
       <h3>Comparison operators</h3>
       <div class="table-wrap">
@@ -618,7 +638,7 @@
         <table>
           <thead><tr><th>Operator</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>regex</td><td>String matches a regular expression pattern</td></tr>
+            <tr><td>regex</td><td>String matches a regular expression pattern (anywhere in the value), or a named token such as <code>uuid</code>, <code>email</code>, <code>url</code> or <code>date-iso</code>, which matches the whole value. The MCP <code>reference</code> guide and the scripting <code>validate.pattern_names()</code> list every token.</td></tr>
           </tbody>
         </table>
       </div>
@@ -634,11 +654,36 @@
         <table>
           <thead><tr><th>Operator</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>exists</td><td>The key is present in the source (has any value including empty string)</td></tr>
-            <tr><td>notExists</td><td>The key is absent from the source</td></tr>
+            <tr><td>exists</td><td>The key is present in the source and its value is not empty</td></tr>
+            <tr><td>notExists</td><td>The key is absent or empty (deprecated: use <code>exists</code> with <code>negate</code>)</td></tr>
           </tbody>
         </table>
       </div>
+
+      <h3>Date operators</h3>
+      <p>The value read from the request is parsed with <code>format</code> (a Go layout such as <code>2006-01-02</code>) when the condition sets one, otherwise with common layouts (RFC 3339, <code>2006-01-02</code>, <code>01/02/2006</code>, <code>20060102</code>, RFC 1123, ...). A comparison value can be a date in the same format, or <code>now</code>, <code>today</code>, <code>yesterday</code>, <code>tomorrow</code>, or an offset such as <code>now+7d</code>, <code>now-2h</code>, <code>now+30m</code>. Times are UTC.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Operator</th><th>Value</th><th>True when the date is</th></tr></thead>
+          <tbody>
+            <tr><td>dateEq</td><td>a date or token</td><td>equal to the value</td></tr>
+            <tr><td>dateBefore</td><td>a date or token</td><td>before the value</td></tr>
+            <tr><td>dateAfter</td><td>a date or token</td><td>after the value</td></tr>
+            <tr><td>dateLte</td><td>a date or token</td><td>on or before the value</td></tr>
+            <tr><td>dateGte</td><td>a date or token</td><td>on or after the value</td></tr>
+            <tr><td>dateBetween</td><td><code>from,to</code></td><td>between from and to, inclusive</td></tr>
+            <tr><td>dateInPast</td><td>none</td><td>before now</td></tr>
+            <tr><td>dateInFuture</td><td>none</td><td>after now</td></tr>
+            <tr><td>dateToday</td><td>none</td><td>today</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code>{
+  <span class="key">"source"</span>: <span class="str">"body"</span>, <span class="key">"key"</span>: <span class="str">"expiresAt"</span>,
+  <span class="key">"operator"</span>: <span class="str">"dateBefore"</span>, <span class="key">"value"</span>: <span class="str">"now+7d"</span>
+}
+<span class="cm">// True when expiresAt is less than a week away (or already past)</span>
+</code></pre>
     </div>
 
     <!-- Sources -->

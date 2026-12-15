@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP Server — go-virtual docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="overlay"></div>
+
+<header class="topbar">
+  <button class="hamburger">&#9776;</button>
+  <a href="index.html" class="topbar-logo">
+    <div class="logo-mark">V</div>
+    <span class="logo-text">go-virtual</span>
+    <span class="logo-tag">docs</span>
+  </a>
+  <div class="topbar-spacer"></div>
+  <nav class="topbar-nav">
+    <a href="getting-started.html">Get Started</a>
+    <a href="admin-api.html">API Ref</a>
+    <a href="configuration.html">Config</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="nav-section">
+      <div class="nav-section-label">Introduction</div>
+      <a href="index.html"><span class="nav-icon">🏠</span>Overview</a>
+      <a href="getting-started.html"><span class="nav-icon">🚀</span>Getting Started</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Admin UI</div>
+      <a href="admin-ui.html"><span class="nav-icon">🖥️</span>UI Guide</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Core Concepts</div>
+      <a href="specs-and-responses.html"><span class="nav-icon">📄</span>Specs &amp; Responses</a>
+      <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
+      <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
+      <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
+      <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
+      <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
+      <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Deployment</div>
+      <a href="clustering.html"><span class="nav-icon">☁️</span>Clustering</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Reference</div>
+      <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
+      <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html" class="active"><span class="nav-icon">🤖</span>MCP Server</a>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div class="page-header">
+      <div class="breadcrumb"><a href="index.html">go-virtual</a> / MCP Server</div>
+      <h1>MCP Server for AI Agents</h1>
+      <p class="lead">go-virtual serves the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> at <code>/_mcp</code>, so an AI agent such as Claude Code or Codex can upload specs, write responses and pipelines, and check its work with test requests. The tools use the same rules as the admin API, and the server tells the agent how go-virtual works when it connects.</p>
+    </div>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <ul>
+        <li><a href="#enable">Enable it</a></li>
+        <li><a href="#claude-code">Connect Claude Code</a></li>
+        <li><a href="#codex">Connect Codex</a></li>
+        <li><a href="#working">How an agent works with it</a></li>
+        <li><a href="#tools">Tools</a></li>
+        <li><a href="#prompts">Prompts</a></li>
+        <li><a href="#security">Security</a></li>
+      </ul>
+    </div>
+
+    <div class="section" id="enable">
+      <h2>Enable it</h2>
+      <p>MCP is off by default. Turn it on with a token:</p>
+      <pre><code><span class="cm"># config.yaml</span>
+<span class="key">mcp</span><span class="op">:</span>
+  <span class="key">enabled</span><span class="op">:</span> <span class="num">true</span>
+  <span class="key">token</span><span class="op">:</span> <span class="str">"a-long-random-string"</span>
+</code></pre>
+      <p>or with environment variables:</p>
+      <pre><code>GOVIRTUAL_MCP_ENABLED=true GOVIRTUAL_MCP_TOKEN="$(openssl rand -hex 32)" go-virtual serve</code></pre>
+      <p>The server logs <code>MCP endpoint enabled</code> at startup. All settings are under <a href="configuration.html#mcp-config">mcp</a> in the configuration reference. MCP is never served in headless mode.</p>
+    </div>
+
+    <div class="section" id="claude-code">
+      <h2>Connect Claude Code</h2>
+      <pre><code>claude mcp add --transport http go-virtual http://localhost:8080/_mcp \
+  --header <span class="str">"Authorization: Bearer $GOVIRTUAL_MCP_TOKEN"</span></code></pre>
+      <p>Or share it with a project in <code>.mcp.json</code>, keeping the token in the environment:</p>
+      <pre><code>{
+  <span class="key">"mcpServers"</span>: {
+    <span class="key">"go-virtual"</span>: {
+      <span class="key">"type"</span>: <span class="str">"http"</span>,
+      <span class="key">"url"</span>: <span class="str">"http://localhost:8080/_mcp"</span>,
+      <span class="key">"headers"</span>: { <span class="key">"Authorization"</span>: <span class="str">"Bearer ${GOVIRTUAL_MCP_TOKEN}"</span> }
+    }
+  }
+}</code></pre>
+      <p>Then ask, for example, "Mock GET /pets/{id} in the petstore spec: 404 for id 0, otherwise the example". The prompts below appear as slash commands such as <code>/mcp__go-virtual__mock-from-examples</code>.</p>
+    </div>
+
+    <div class="section" id="codex">
+      <h2>Connect Codex</h2>
+      <p>In <code>~/.codex/config.toml</code>:</p>
+      <pre><code>[mcp_servers.go-virtual]
+url = <span class="str">"http://localhost:8080/_mcp"</span>
+bearer_token_env_var = <span class="str">"GOVIRTUAL_MCP_TOKEN"</span></code></pre>
+      <p>Any other client that speaks MCP over Streamable HTTP connects the same way: the URL, plus an <code>Authorization: Bearer</code> header.</p>
+    </div>
+
+    <div class="section" id="working">
+      <h2>How an agent works with it</h2>
+      <p>When it connects, the agent receives instructions that explain specs, operations, response matching, pipelines and the request order, and a working method:</p>
+      <ol>
+        <li>Look first: <code>get_overview</code>, then <code>get_operation</code> before changing an operation.</li>
+        <li>Read the guide for what it is about to write (<code>get_guide templating</code>, <code>conditions</code>, <code>state-machines</code>, ...). The guides are these docs as markdown, led by tool-call examples. The <code>reference</code> guide is generated from the code: every template function, condition operator, regex token and Starlark builtin this server has.</li>
+        <li>Write with the <code>upsert_*</code> tools. Updates change only the fields given, and are checked against the record's <code>rev</code>, so an agent never overwrites a change made in the UI meanwhile.</li>
+        <li>Fix the <code>warnings</code> each write returns: templates that do not parse, conditions that read pipeline output nothing produces, responses that can never match, disabled steps, output keys written twice.</li>
+        <li>Prove it with <code>send_test_request</code>, which returns the response and its trace whether or not the spec is traced.</li>
+      </ol>
+      <p>Every MCP call is logged (tool, result, duration, never the arguments) and counted in the <code>govirtual_mcp_tool_calls_total</code> and <code>govirtual_mcp_tool_duration_seconds</code> metrics.</p>
+    </div>
+
+    <div class="section" id="tools">
+      <h2>Tools</h2>
+      <h3>Read</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>get_overview</td><td>Every spec with counts, scripts, AI scenarios, tags, and whether the server is read-only or has AI.</td></tr>
+            <tr><td>get_spec</td><td>A spec's settings, operations, orphans, spec-level pipeline and state machines; optionally its document.</td></tr>
+            <tr><td>get_operation</td><td>An operation's parameters, declared responses, response configs in match order and effective pipeline. By ID, or by spec, method and path.</td></tr>
+            <tr><td>get_pipeline</td><td>One scope's pipeline steps in run order, each with its id.</td></tr>
+            <tr><td>get_config</td><td>Any one record in full: a response, script (with source), pipeline step, state machine or AI scenario.</td></tr>
+            <tr><td>list_traces</td><td>Recent traced requests, one line each.</td></tr>
+            <tr><td>get_trace</td><td>One trace in full: matching, pipeline, schema check.</td></tr>
+            <tr><td>get_guide</td><td>How-to guides with tool-call examples, made from these docs, plus a reference generated from the code.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Write</h3>
+      <p>Not offered when <code>mcp.readOnly</code> is set or the configuration is read-only.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>create_spec</td><td>Upload an OpenAPI 3 document as a new spec.</td></tr>
+            <tr><td>configure_spec</td><td>Name, base path, enabled, tracing, example fallback, tags, backend URI, proxy and AI mode.</td></tr>
+            <tr><td>preview_spec_update</td><td>What replacing a spec's document would do: kept, renamed, added and removed operations, and warnings.</td></tr>
+            <tr><td>apply_spec_update</td><td>Replace the document as previewed; configuration follows renamed operations.</td></tr>
+            <tr><td>upsert_response</td><td>Create or update a response config.</td></tr>
+            <tr><td>clone_response</td><td>Copy a response config with its bindings and mappings.</td></tr>
+            <tr><td>upsert_script</td><td>Create or update a Starlark script (it must compile).</td></tr>
+            <tr><td>upsert_script_binding</td><td>Run a script at spec, operation or response scope.</td></tr>
+            <tr><td>upsert_validation_rule</td><td>A named condition tree checked before response matching.</td></tr>
+            <tr><td>upsert_collection_mapping</td><td>No-code CRUD on a session collection.</td></tr>
+            <tr><td>upsert_state_machine</td><td>Create or update a state machine (linted first).</td></tr>
+            <tr><td>upsert_state_binding</td><td>Send events to, or read, a state machine instance.</td></tr>
+            <tr><td>reorder_pipeline</td><td>Set the order a scope's steps run in.</td></tr>
+            <tr><td>upsert_ai_scenario</td><td>A named instruction for AI mode.</td></tr>
+            <tr><td>delete_config</td><td>Delete a record and what depends on it; lists everything removed.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Verify</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>send_test_request</td><td>Run a request through the mock engine and return the response, the trace and notes on why it matched or not.</td></tr>
+            <tr><td>test_script</td><td>Run a stored script or draft source against a request you describe. Stores nothing.</td></tr>
+            <tr><td>simulate_state_machine</td><td>Send events to a throwaway instance of a stored or draft machine. Stores nothing.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section" id="prompts">
+      <h2>Prompts</h2>
+      <p>Ready-made tasks a client can offer (not on read-only servers):</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Prompt</th><th>Arguments</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>mock-from-examples</td><td>specId, cases</td><td>Response configs from the document's examples and errors, each checked with a test request.</td></tr>
+            <tr><td>proxy-and-record</td><td>specId, backendUri</td><td>Forward unmatched requests to a real backend and record the answers.</td></tr>
+            <tr><td>crud-with-collections</td><td>specId, resource</td><td>Create, read, list, update and delete that remember data per session.</td></tr>
+            <tr><td>stateful-flow</td><td>specId, flow</td><td>A multi-step flow as a state machine, with errors for steps out of order.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section" id="security">
+      <h2>Security</h2>
+      <ul>
+        <li><strong>Token.</strong> Every request needs <code>Authorization: Bearer &lt;mcp.token&gt;</code>; a wrong or missing one gets 401. The server does not start with MCP enabled and no token.</li>
+        <li><strong>Browsers.</strong> A request with an <code>Origin</code> header that is neither the server's own nor in <code>mcp.allowedOrigins</code> gets 403, so a web page cannot drive the MCP server from a user's browser.</li>
+        <li><strong>Read-only.</strong> <code>mcp.readOnly</code> offers only the tools that change nothing.</li>
+        <li><strong>No surprise traffic.</strong> <code>send_test_request</code> does not forward to real backends unless <code>mcp.allowProxyRequests</code> is set; it answers 502 and says why.</li>
+        <li><strong>Same rules as the UI.</strong> Writes go through the same validation, revisions and cascades as the admin API, and every change appears in the UI at once.</li>
+      </ul>
+    </div>
+
+    <footer class="doc-footer">
+      <span>go-virtual — MIT License</span>
+      <div class="prev-next">
+        <a href="configuration.html">&#8592; Configuration</a>
+        <a href="index.html">Back to Overview &#8594;</a>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+</body>
+</html>

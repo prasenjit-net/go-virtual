@@ -1,0 +1,94 @@
+[
+  {
+    "id": "not-found-by-id",
+    "prompt": "In the Petstore spec, make GET /pets/{petId} return 404 with the body {\"error\": \"not found\"} when petId is 0. Any other petId keeps returning 200 with the documented example.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/pets/0", "status": 404, "bodyContains": ["not found"]},
+      {"method": "GET", "path": "/petstore/pets/7", "status": 200}
+    ]
+  },
+  {
+    "id": "echo-id",
+    "prompt": "In the Petstore spec, GET /pets/{petId} should return a JSON pet whose id is the petId from the request path.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/pets/4242", "status": 200, "bodyContains": ["4242"]}
+    ]
+  },
+  {
+    "id": "auth-header",
+    "prompt": "In the Petstore spec, GET /pets must answer 401 with {\"error\": \"unauthorized\"} when the request has no Authorization header. With the header it answers 200 as before.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/pets", "status": 401, "bodyContains": ["unauthorized"]},
+      {"method": "GET", "path": "/petstore/pets", "headers": {"Authorization": "Bearer x"}, "status": 200}
+    ]
+  },
+  {
+    "id": "or-conditions",
+    "prompt": "In the Petstore spec, GET /pets?status=sold and GET /pets?status=pending answer 200 with a list of pets. Any other status value answers 400 with {\"error\": \"bad status\"}. Use one response for both good values.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/pets?status=sold", "status": 200},
+      {"method": "GET", "path": "/petstore/pets?status=pending", "status": 200},
+      {"method": "GET", "path": "/petstore/pets?status=lost", "status": 400, "bodyContains": ["bad status"]}
+    ]
+  },
+  {
+    "id": "validation-rule",
+    "prompt": "In the Petstore spec, POST /pets needs a JSON body with a name. Use a validation rule: without a name answer 400 with an error message that says name is required; with one answer 201 with the pet, echoing its name.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "POST", "path": "/petstore/pets", "body": "{}", "status": 400, "bodyContains": ["name"]},
+      {"method": "POST", "path": "/petstore/pets", "body": "{\"name\": \"Rex\"}", "status": 201, "bodyContains": ["Rex"]}
+    ]
+  },
+  {
+    "id": "crud-collection",
+    "prompt": "In the Petstore spec, make POST /pets store the pet for the client's session and return it with its new id field, and GET /pets/{petId} return the stored pet, or 404 when there is no such pet in the session.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "POST", "path": "/petstore/pets", "session": "eval-1", "body": "{\"name\": \"Rex\"}", "statusIn": [200, 201], "bodyContains": ["Rex"], "capture": {"id": "id"}},
+      {"method": "GET", "path": "/petstore/pets/{{id}}", "session": "eval-1", "status": 200, "bodyContains": ["Rex"]},
+      {"method": "GET", "path": "/petstore/pets/{{id}}", "session": "eval-2", "status": 404},
+      {"method": "GET", "path": "/petstore/pets/no-such-pet", "session": "eval-1", "status": 404}
+    ]
+  },
+  {
+    "id": "script-total",
+    "prompt": "In the Petstore spec, POST /store/orders receives {\"quantity\": n, \"unitPrice\": p}. Answer 201 with the order and a total field equal to quantity times unitPrice, computed by a Starlark script.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "POST", "path": "/petstore/store/orders", "body": "{\"quantity\": 3, \"unitPrice\": 2.5}", "status": 201, "bodyContains": ["7.5"]}
+    ]
+  },
+  {
+    "id": "state-machine",
+    "prompt": "In the Orders spec, an order starts as created. POST /orders/{orderId}/pay moves it to paid; paying it again answers 409. POST /orders/{orderId}/ship moves a paid order to shipped and answers 409 for an order that is not paid. Each client session has its own orders. Successful calls answer 200 with the order's state.",
+    "specs": [{"file": "specs/orders.yaml", "basePath": "/shop"}],
+    "checks": [
+      {"method": "POST", "path": "/shop/orders/o1/ship", "session": "eval-1", "status": 409},
+      {"method": "POST", "path": "/shop/orders/o1/pay", "session": "eval-1", "status": 200, "bodyContains": ["paid"]},
+      {"method": "POST", "path": "/shop/orders/o1/pay", "session": "eval-1", "status": 409},
+      {"method": "POST", "path": "/shop/orders/o1/ship", "session": "eval-1", "status": 200, "bodyContains": ["shipped"]},
+      {"method": "POST", "path": "/shop/orders/o1/pay", "session": "eval-2", "status": 200}
+    ]
+  },
+  {
+    "id": "proxy-record",
+    "prompt": "Send the Petstore spec's requests that no response config answers to the real backend at http://127.0.0.1:19099, and record what it answers.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/store/orders", "status": 200, "bodyContains": ["from-backend"]}
+    ]
+  },
+  {
+    "id": "slow-response",
+    "prompt": "In the Petstore spec, make GET /pets answer 200 with the documented example after a delay of 300 milliseconds.",
+    "specs": [{"file": "../petstore.yaml", "basePath": "/petstore"}],
+    "checks": [
+      {"method": "GET", "path": "/petstore/pets", "status": 200, "minDurationMs": 300}
+    ]
+  }
+]

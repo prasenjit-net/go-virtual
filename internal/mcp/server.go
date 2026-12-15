@@ -70,6 +70,7 @@ func NewServer(opts Options) *sdk.Server {
 		s.addPipelineTools()
 		s.addAssetTools()
 		s.addChangeTools()
+		s.addPrompts()
 	}
 	s.addTestTools()
 	s.addVerifyTools()

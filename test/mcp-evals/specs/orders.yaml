@@ -1,0 +1,30 @@
+openapi: 3.0.0
+info: {title: Orders, version: "1"}
+paths:
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: the order
+          content:
+            application/json:
+              example: {"id": "o1", "state": "created"}
+  /orders/{orderId}/pay:
+    post:
+      operationId: payOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: paid}
+        "409": {description: the order cannot be paid now}
+  /orders/{orderId}/ship:
+    post:
+      operationId: shipOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: shipped}
+        "409": {description: the order cannot be shipped now}

@@ -391,6 +391,16 @@ func TestGuides(t *testing.T) {
 		}
 	}
 
+	ops := f.call("get_guide", map[string]any{"topic": "reference", "section": "condition operators"})
+	for _, want := range []string{"| `dateBetween` |", "| `exists` |"} {
+		if !strings.Contains(ops, want) {
+			t.Errorf("reference operators lack %q:\n%s", want, ops)
+		}
+	}
+	if ref := f.call("get_guide", map[string]any{"topic": "reference"}); !strings.Contains(ref, "`validate.is_email`") || !strings.Contains(ref, "`.Validation`") {
+		t.Errorf("reference lacks builtins or data:\n%.300s", ref)
+	}
+
 	res, err := f.session.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: "govirtual://guides/workflow"})
 	if err != nil || len(res.Contents) != 1 || !strings.Contains(res.Contents[0].Text, "send_test_request") {
 		t.Errorf("resource: %v %+v", err, res)
