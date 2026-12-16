@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Collection Responses — go-virtual docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="overlay"></div>
+
+<header class="topbar">
+  <button class="hamburger">&#9776;</button>
+  <a href="index.html" class="topbar-logo">
+    <div class="logo-mark">V</div>
+    <span class="logo-text">go-virtual</span>
+    <span class="logo-tag">docs</span>
+  </a>
+  <div class="topbar-spacer"></div>
+  <nav class="topbar-nav">
+    <a href="getting-started.html">Get Started</a>
+    <a href="admin-api.html">API Ref</a>
+    <a href="configuration.html">Config</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="nav-section">
+      <div class="nav-section-label">Introduction</div>
+      <a href="index.html"><span class="nav-icon">🏠</span>Overview</a>
+      <a href="getting-started.html"><span class="nav-icon">🚀</span>Getting Started</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Admin UI</div>
+      <a href="admin-ui.html"><span class="nav-icon">🖥️</span>UI Guide</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Core Concepts</div>
+      <a href="specs-and-responses.html"><span class="nav-icon">📄</span>Specs &amp; Responses</a>
+      <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
+      <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
+      <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html" class="active"><span class="nav-icon">🧾</span>Collection Responses</a>
+      <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
+      <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
+      <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
+      <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Deployment</div>
+      <a href="clustering.html"><span class="nav-icon">☁️</span>Clustering</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Reference</div>
+      <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
+      <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div class="page-header">
+      <div class="breadcrumb"><a href="index.html">go-virtual</a> / Collection Responses</div>
+      <h1>Collection Responses</h1>
+      <p class="lead">A collection response selects a configured response using conditions and, for read/Update operations, a collection query, then builds its JSON body from the primary mapper result and optional additional mapper outputs. It participates in the normal response priority, enabled state, tag, and explicit-condition checks.</p>
+    </div>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <ul>
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#request-lifecycle">Request lifecycle</a></li>
+        <li><a href="#select-the-response-template-first">Select the response template first</a></li>
+        <li><a href="#how-the-primary-output-fills-the-response">How the primary output fills the response</a></li>
+        <li><a href="#how-additional-outputs-enter-the-response">How additional outputs enter the response</a></li>
+        <li><a href="#complete-update-example-with-additional-outputs">Complete Update example with additional outputs</a></li>
+        <li><a href="#binding-sources-and-snapshots">Binding sources and snapshots</a></li>
+        <li><a href="#optional-defaults-when-a-source-is-missing">Optional defaults when a source is missing</a></li>
+        <li><a href="#empty-results-previews-and-failures">Empty results, previews, and failures</a></li>
+        <li><a href="#editor-walkthrough-and-troubleshooting">Editor walkthrough and troubleshooting</a></li>
+      </ul>
+    </div>
+
+    <div class="section" id="overview">
+      <h2>Overview</h2>
+      <p>The primary mapper supports <strong>Find One</strong>, <strong>Find Many</strong>, <strong>Insert</strong>, <strong>Update</strong>, and <strong>Upsert</strong>. Additional mappers support <strong>Insert</strong>, <strong>Find One</strong>, <strong>Find Many</strong>, <strong>Update</strong>, <strong>Upsert</strong>, and <strong>Delete</strong>.</p>
+    </div>
+
+    <div class="section" id="request-lifecycle">
+      <h2>Request lifecycle</h2>
+      <pre><code>Response candidate (by priority, tag, enabled, conditions)
+        │
+        ▼
+  Main mode Insert or Upsert? ──yes──────────────────┐
+        │ no                                          │
+        ▼                                             │
+  Run the primary selection query                     │
+        │                                             │
+        ▼                                             │
+  Data found, or matchOnEmpty? ──no──▶ try the next   │
+        │ yes                          response       │
+        ▼                                             ▼
+  Select this response ◀──────────────────────────────┘
+        │
+        ▼
+  Run the main Insert, Update or Upsert, if configured
+        │
+        ▼
+  Run additional mappers, in order
+        │
+        ▼
+  Fill the response template, apply overrides
+        │
+        ▼
+  Send status, headers and the rendered body
+</code></pre>
+      <p>Selection is read-only. Main Insert and Upsert use only response conditions for selection: no collection lookup or filter binding resolution occurs at this stage. With no conditions they are eligible unconditionally, subject to normal priority, tags, enabled state, and session availability. Insert creates one document after selection. Upsert resolves its required filters after selection, then updates the first matching document or inserts when none matches. Both require data fields and an object response root. Their resulting document becomes the primary output for rendering and additional mappers. Insert does not accept filters; Upsert filters do not affect response eligibility. A binding or execution failure after selection returns an error without falling through to another response.</p>
+      <p>For a primary Update, the selection query is Find One using the configured query filters. Only the selected response performs writes. The selected document is retained by identity; the original query is not repeated after an update.</p>
+      <p>For example, a query may require <code>status = pending</code>, and the Update may set <code>status = confirmed</code>. The response is still selected and renders the confirmed document, even though the updated document no longer satisfies the old filter.</p>
+    </div>
+
+    <div class="section" id="select-the-response-template-first">
+      <h2>Select the response template first</h2>
+      <p>The renderer resolves the OpenAPI response for the operation's <strong>configured status code</strong> and optional named example (<code>templateRef</code>). It uses the JSON response example as a structural template, or a schema-generated example when available.</p>
+      <p>Choose a status code that actually defines the intended response body. If a PUT operation defines its Person response under <strong>202</strong>, configuring the collection response as <strong>200</strong> does not use the 202 template. With no matching body, rendering enters <strong>identity mode</strong> and returns the primary document directly, with overrides applied.</p>
+      <p>In template mode:</p>
+      <ul>
+        <li>An object template uses Find One by default.</li>
+        <li>An array template uses Find Many by default, filling the first template item for each primary result document.</li>
+        <li>Primary Insert, Update, and Upsert require an object template. Update changes one selected document; Insert and Upsert produce their document after selection.</li>
+        <li>An explicit main mode must agree with the template's object/array root.</li>
+      </ul>
+      <p>In identity mode, choose <code>rootKind: "object"</code> or <code>"array"</code>. Primary Insert, Update, and Upsert still require an object root. An omitted main mode preserves the existing automatic shape-based choice.</p>
+      <h3 id="response-shape-resolution">Response shape resolution</h3>
+      <p>Rendering combines the selected example with declared schema properties and array items. Schema definitions fill gaps in incomplete examples, including empty arrays and schema-only responses. References and allOf property definitions are resolved; ambiguous oneOf/anyOf alternatives require a representative example. Recursive schema expansion stops at cycles. Free-form additionalProperties do not authorize copying arbitrary source fields. This is structural projection, not a complete JSON Schema validator.</p>
+      <p>A missing named example can also leave no matching template. Check the status code, example selection, and trace's template source when output does not have the expected shape.</p>
+    </div>
+
+    <div class="section" id="how-the-primary-output-fills-the-response">
+      <h2>How the primary output fills the response</h2>
+      <p>The renderer walks template paths and looks up corresponding paths in the primary result. It does not automatically nest a flat primary document inside a response envelope.</p>
+      <p>Suppose the response example is:</p>
+      <pre><code>{
+  <span class="key">"id"</span>: <span class="str">"example-id"</span>,
+  <span class="key">"name"</span>: <span class="str">"Example name"</span>,
+  <span class="key">"profile"</span>: { <span class="key">"city"</span>: <span class="str">"Unknown"</span> },
+  <span class="key">"planLabel"</span>: <span class="str">"Free"</span>
+}
+</code></pre>
+      <p>And the primary Find One or Update result is:</p>
+      <pre><code>{
+  <span class="key">"_id"</span>: <span class="str">"internal-42"</span>,
+  <span class="key">"id"</span>: <span class="str">"42"</span>,
+  <span class="key">"name"</span>: <span class="str">"Asha"</span>,
+  <span class="key">"profile"</span>: { <span class="key">"city"</span>: <span class="str">"Pune"</span>, <span class="key">"internalCode"</span>: <span class="str">"P01"</span> },
+  <span class="key">"planId"</span>: <span class="str">"pro"</span>,
+  <span class="key">"internalNote"</span>: <span class="str">"collection-only value"</span>
+}
+</code></pre>
+      <p>Without overrides, the rendered response is:</p>
+      <pre><code>{
+  <span class="key">"id"</span>: <span class="str">"42"</span>,
+  <span class="key">"name"</span>: <span class="str">"Asha"</span>,
+  <span class="key">"profile"</span>: { <span class="key">"city"</span>: <span class="str">"Pune"</span> },
+  <span class="key">"planLabel"</span>: <span class="str">"Free"</span>
+}
+</code></pre>
+      <p>Only fields visited in the template are projected. <code>_id</code>, <code>planId</code>, <code>internalNote</code>, and <code>profile.internalCode</code> are omitted. <code>planLabel</code> falls back to the example because it is absent from the primary document.</p>
+      <p>For an envelope such as <code>{"person":{"id":"example-id"}}</code>, either the primary document needs a matching <code>person.id</code> path, or configure an override for target <code>person.id</code> with source <strong>Document field</strong>, key <code>id</code>.</p>
+      <h3 id="field-precedence-and-missing-values">Field precedence and missing values</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Situation</th><th>Template-mode behavior</th></tr></thead>
+          <tbody>
+            <tr><td>Explicit override exists at a visited target path</td><td>Resolve and use that value first</td></tr>
+            <tr><td>No effective override and a root field matches an additional mapper output key</td><td>Use the mapper result and project it through that field’s response shape</td></tr>
+            <tr><td>No matching mapper output and the primary document has the leaf path</td><td>Use the document value</td></tr>
+            <tr><td>Document leaf is absent and <code>fallbackToExample</code> is true or omitted</td><td>Use the example value and record a warning</td></tr>
+            <tr><td>Document leaf is absent and <code>fallbackToExample</code> is false</td><td>Render null and record a warning</td></tr>
+            <tr><td>Document leaf is explicitly null, false, zero, or an empty string</td><td>Preserve it; it is not missing</td></tr>
+            <tr><td>Explicit override cannot resolve its source and has no default</td><td>Render null and record a warning; do not fall back to the example</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Objects are walked recursively. An incompatible object value produces a warning and its template children are still processed. Missing or incompatible array values render as <code>[]</code>; a nonempty array example supplies the item projection. For an empty array example, schema items supply the shape. Without an item shape, source items are omitted with a warning; source fields are never copied wholesale.</p>
+      <p>An override selects the source value for a target. Objects and arrays are then projected recursively through that target’s response shape, including renamed objects and arrays. Explicit child overrides are applied during projection; <code>addresses.city</code> applies to every address and <code>addresses.0.city</code> overrides the first item specifically. Overrides cannot add fields absent from the resolved shape. A mapped object/array with no usable shape produces an empty container or null with a diagnostic instead of leaking its fields.</p>
+      <p>Identity mode retains the primary document and permits scalar overrides. Object/array overrides require a response shape and are skipped with a warning in identity mode. Automatic additional-mapper matching requires template mode.</p>
+    </div>
+
+    <div class="section" id="how-additional-outputs-enter-the-response">
+      <h2>How additional outputs enter the response</h2>
+      <p>Each additional mapper has a unique <code>outputKey</code>. Its result is stored under that key for field overrides. When an output key matches a response root field, that output automatically supplies the field before the primary document is considered. Only fields already defined by the response shape are eligible; unrelated mapper outputs add no fields. On an array-root response, the convention applies to each primary item using the same additional outputs.</p>
+      <p>For example, an additional Find One mapper with output key <code>plan</code> might return:</p>
+      <pre><code>{ <span class="key">"_id"</span>: <span class="str">"pro"</span>, <span class="key">"label"</span>: <span class="str">"Professional"</span>, <span class="key">"monthlyPrice"</span>: <span class="num">25</span> }
+</code></pre>
+      <p>Configure this Output override:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Target path in response template</th><th>Source</th><th>Source key</th></tr></thead>
+          <tbody>
+            <tr><td><code>planLabel</code></td><td>Mapper output</td><td><code>plan.label</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The preceding primary/template example now renders <code>"planLabel": "Professional"</code>. It does not add a top-level <code>plan</code> object, <code>_id</code>, or <code>monthlyPrice</code>.</p>
+      <p>Mapper source keys accept <code>&lt;outputKey&gt;</code> for the whole object/array or <code>&lt;outputKey&gt;.&lt;path&gt;</code> for a nested value. For example, target <code>addrs</code> with key <code>addresses</code> projects the whole addresses result through the addrs shape; <code>addresses.0.city</code> selects the first address’s city for a leaf override.</p>
+      <p>Additional mappers execute once per selected response, in list order, even when the primary result is an array. The same additional output map is available while rendering every primary item. These are not per-item joins: <code>primary</code> source bindings are rejected for array-root responses, and additional mappers cannot bind to earlier mapper outputs. Later operations can still observe earlier writes by querying the same session collection state.</p>
+      <h3 id="operation-results">Operation results</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mode</th><th>Filters</th><th>Data fields</th><th>Result under the output key</th></tr></thead>
+          <tbody>
+            <tr><td>Find One</td><td>Optional</td><td>None</td><td>First matching document or null</td></tr>
+            <tr><td>Find Many</td><td>Optional</td><td>None</td><td>Matching documents as an array, possibly empty</td></tr>
+            <tr><td>Insert</td><td>None</td><td>Required</td><td>Inserted document, including its ID</td></tr>
+            <tr><td>Update</td><td>Required</td><td>Required</td><td>First matching document after changes, or null</td></tr>
+            <tr><td>Upsert</td><td>Required</td><td>Required</td><td>Updated document, or inserted document if no match</td></tr>
+            <tr><td>Delete</td><td>Required</td><td>None</td><td>Removed document before deletion, or null</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Results are plain documents, arrays, or null, without pipeline <code>_status</code> fields. Update and Delete affect the first matching document. Find Many in the primary mapper does not turn additional Update into update-many.</p>
+    </div>
+
+    <div class="section" id="complete-update-example-with-additional-outputs">
+      <h2>Complete Update example with additional outputs</h2>
+      <p>Assume the operation is <code>PUT /people/{personId}</code> and its OpenAPI <strong>202</strong> response media-type example is:</p>
+      <pre><code>{
+  <span class="key">"id"</span>: <span class="str">"example-id"</span>,
+  <span class="key">"name"</span>: <span class="str">"Example name"</span>,
+  <span class="key">"status"</span>: <span class="str">"pending"</span>,
+  <span class="key">"planLabel"</span>: <span class="str">"Free"</span>,
+  <span class="key">"auditId"</span>: <span class="str">"example-audit"</span>
+}
+</code></pre>
+      <p>The <code>people</code> collection contains a document with <code>_id: "person-42"</code>, <code>id: "42"</code>, <code>name: "Asha"</code>, <code>status: "pending"</code>, and <code>planId: "pro"</code>. The <code>plans</code> collection contains <code>_id: "pro"</code> with <code>label: "Professional"</code>.</p>
+      <p>This is a response configuration payload fragment; provide normal response metadata such as name and enabled state when saving:</p>
+      <pre><code>{
+  <span class="key">"kind"</span>: <span class="str">"collection"</span>,
+  <span class="key">"statusCode"</span>: <span class="num">202</span>,
+  <span class="key">"collectionResponse"</span>: {
+    <span class="key">"primary"</span>: {
+      <span class="key">"mode"</span>: <span class="str">"update"</span>,
+      <span class="key">"collectionName"</span>: <span class="str">"people"</span>,
+      <span class="key">"filterRules"</span>: [
+        { <span class="key">"targetPath"</span>: <span class="str">"id"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"path"</span>, <span class="key">"key"</span>: <span class="str">"personId"</span> } },
+        { <span class="key">"targetPath"</span>: <span class="str">"status"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"literal"</span>, <span class="key">"value"</span>: <span class="str">"pending"</span> } }
+      ],
+      <span class="key">"dataRules"</span>: [
+        { <span class="key">"targetPath"</span>: <span class="str">"name"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"body"</span>, <span class="key">"key"</span>: <span class="str">"name"</span> } },
+        { <span class="key">"targetPath"</span>: <span class="str">"status"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"literal"</span>, <span class="key">"value"</span>: <span class="str">"confirmed"</span> } }
+      ]
+    },
+    <span class="key">"additionalMappers"</span>: [
+      {
+        <span class="key">"outputKey"</span>: <span class="str">"plan"</span>,
+        <span class="key">"mode"</span>: <span class="str">"find-one"</span>,
+        <span class="key">"collectionName"</span>: <span class="str">"plans"</span>,
+        <span class="key">"filterRules"</span>: [
+          { <span class="key">"targetPath"</span>: <span class="str">"_id"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"primary"</span>, <span class="key">"key"</span>: <span class="str">"planId"</span> } }
+        ]
+      },
+      {
+        <span class="key">"outputKey"</span>: <span class="str">"audit"</span>,
+        <span class="key">"mode"</span>: <span class="str">"insert"</span>,
+        <span class="key">"collectionName"</span>: <span class="str">"person_events"</span>,
+        <span class="key">"dataRules"</span>: [
+          { <span class="key">"targetPath"</span>: <span class="str">"personId"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"primary"</span>, <span class="key">"key"</span>: <span class="str">"id"</span> } },
+          { <span class="key">"targetPath"</span>: <span class="str">"status"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"primary"</span>, <span class="key">"key"</span>: <span class="str">"status"</span> } }
+        ]
+      }
+    ],
+    <span class="key">"overrides"</span>: [
+      { <span class="key">"targetPath"</span>: <span class="str">"planLabel"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"mapper"</span>, <span class="key">"key"</span>: <span class="str">"plan.label"</span> } },
+      { <span class="key">"targetPath"</span>: <span class="str">"auditId"</span>, <span class="key">"value"</span>: { <span class="key">"source"</span>: <span class="str">"mapper"</span>, <span class="key">"key"</span>: <span class="str">"audit._id"</span> } }
+    ],
+    <span class="key">"fallbackToExample"</span>: <span class="kw">true</span>
+  }
+}
+</code></pre>
+      <p>Send <code>PUT /people/42</code> with this body:</p>
+      <pre><code>{ <span class="key">"name"</span>: <span class="str">"Asha Rao"</span> }
+</code></pre>
+      <p>Execution proceeds as follows:</p>
+      <ol>
+        <li>Query <code>people</code> for <code>id = "42"</code> and <code>status = "pending"</code>. This selects the response.</li>
+        <li>Update that exact document to <code>name = "Asha Rao"</code>, <code>status = "confirmed"</code>. Retain its other fields, including <code>planId</code>.</li>
+        <li>Read the plan using the updated primary result's <code>planId</code>.</li>
+        <li>Insert an audit document using the updated primary <code>id</code> and <code>status</code>. Its generated <code>_id</code> is available as <code>audit._id</code>.</li>
+        <li>Fill <code>id</code>, <code>name</code>, and <code>status</code> by matching paths from the primary result; resolve <code>planLabel</code> and <code>auditId</code> through overrides.</li>
+      </ol>
+      <p>The <strong>202</strong> body is:</p>
+      <pre><code>{
+  <span class="key">"id"</span>: <span class="str">"42"</span>,
+  <span class="key">"name"</span>: <span class="str">"Asha Rao"</span>,
+  <span class="key">"status"</span>: <span class="str">"confirmed"</span>,
+  <span class="key">"planLabel"</span>: <span class="str">"Professional"</span>,
+  <span class="key">"auditId"</span>: <span class="str">"&lt;generated audit document ID&gt;"</span>
+}
+</code></pre>
+      <p>The primary collection's internal <code>_id</code> and <code>planId</code> stay out of the response because they are not template fields. The audit ID appears because an override explicitly selects it.</p>
+    </div>
+
+    <div class="section" id="binding-sources-and-snapshots">
+      <h2>Binding sources and snapshots</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Binding location</th><th>Available sources</th><th>Meaning of primary/document</th></tr></thead>
+          <tbody>
+            <tr><td>Primary query filters</td><td>Path, query, header, body, literal</td><td>No primary document exists yet</td></tr>
+            <tr><td>Primary Insert/Upsert data</td><td>Request/literal sources</td><td>No primary document exists before execution</td></tr>
+            <tr><td>Primary Update data</td><td>Request/literal sources and primary</td><td>Primary is the selected document before Update</td></tr>
+            <tr><td>Additional mapper filters/data</td><td>Request/literal sources and primary</td><td>Primary is the main mapper result after any configured write</td></tr>
+            <tr><td>Output field overrides</td><td>Request/literal sources, document, mapper</td><td>Document is the primary item currently being rendered; mapper is a named additional result</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Use <strong>Document field</strong> in an output override to read the current primary item. Use <strong>Mapper output</strong> to read a named additional result. Use <strong>Primary document</strong> in an additional mapper's bindings to select related data or write fields from the main result.</p>
+      <p>Additional operations observe session writes in execution order. However, each operation's returned result is a snapshot. If a later additional mapper modifies or deletes the primary document, the main render snapshot is not automatically replaced. To expose that later result, reference its output key in an override. An additional Delete result contains the document before removal, so its fields remain usable for rendering.</p>
+      <p>Literal and body values preserve JSON types. Path, query, and header inputs are strings. Write data merges top-level fields; replace a complete nested object to change it. Dotted write targets and changing <code>_id</code> through Update/Upsert data are rejected. A missing mutation filter/data source uses its configured default, or raises an error rather than omitting a filter or field; explicit null remains a value.</p>
+    </div>
+
+    <div class="section" id="optional-defaults-when-a-source-is-missing">
+      <h2>Optional defaults when a source is missing</h2>
+      <p>Every nonliteral filter, data binding, and output override can specify <code>defaultValue</code>. In the editor, enable <strong>Use default value</strong> on the binding row and enter a JSON value. Strings need quotes; <code>true</code>, <code>0</code>, <code>null</code>, <code>{}</code>, and <code>[]</code> are also valid defaults.</p>
+      <pre><code>{
+  <span class="key">"targetPath"</span>: <span class="str">"planLabel"</span>,
+  <span class="key">"value"</span>: {
+    <span class="key">"source"</span>: <span class="str">"mapper"</span>,
+    <span class="key">"key"</span>: <span class="str">"plan.label"</span>,
+    <span class="key">"defaultValue"</span>: <span class="str">"Free"</span>
+  }
+}
+</code></pre>
+      <p>If <code>plan</code> has no result or no <code>label</code> field, this override renders <code>"Free"</code>. An existing label wins, including an empty string or explicit null. Defaults apply to absence, not falsy values. Invalid bindings and mapper execution errors still fail; defaults do not hide them.</p>
+      <p>The same setting works for primary query filters, primary Insert/Update/Upsert data, and additional mapper filter/data fields. A missing write binding with a default satisfies the required-value check. A defaulted read/Update query still needs to find real collection data for response selection unless matchOnEmpty is enabled. Upsert filters are used only during execution.</p>
+      <p>Resolution order is <strong>mapped source → binding default if absent → existing missing-value behavior</strong>. An explicit override with neither a value nor a default still produces null with a warning in template mode, regardless of <code>fallbackToExample</code>. That option continues to control convention-filled fields without overrides. Object/array defaults are projected through the target shape, just like mapper overrides.</p>
+      <p>Defaults are preserved in response save/clone/archive operations and are available in read-only preview. Turn the option off to remove the default. Switching the source to Literal removes the unused default.</p>
+    </div>
+
+    <div class="section" id="empty-results-previews-and-failures">
+      <h2>Empty results, previews, and failures</h2>
+      <ul>
+        <li>An empty primary result normally rejects the candidate and tries the next response without writing.</li>
+        <li>Insert and Upsert ignore <code>matchOnEmpty</code>; their selection has no collection-data prerequisite.</li>
+        <li>With <code>matchOnEmpty</code>, an empty object response renders null and an empty array response renders <code>[]</code>. An empty primary Update performs no write and never implicitly upserts.</li>
+        <li>Additional request/literal-based operations can still run when an empty primary is selected. A required primary binding fails if no primary document exists.</li>
+        <li>Additional Update/Delete with no match is a successful no-op with a null output. An override trying to read a field from that result uses its default if configured; otherwise it cannot resolve it.</li>
+        <li>Preview performs reads only. It renders the pre-update main document for Update, returns null for a main Insert/Upsert whose write result does not yet exist, skips additional writes, and reports warnings. It cannot show post-write values that would exist only after actual execution. Saving and validation never run mapper operations.</li>
+        <li>Writes are session scoped and leave base collection data unchanged. Resume the same session to observe prior writes.</li>
+        <li>After selection, a runtime failure returns an error; it does not select another response or automatically retry writes. Earlier committed operations remain if a later operation or rendering fails. There is no transaction across mapper operations.</li>
+      </ul>
+    </div>
+
+    <div class="section" id="editor-walkthrough-and-troubleshooting">
+      <h2>Editor walkthrough and troubleshooting</h2>
+      <ol>
+        <li>In <strong>Metadata</strong>, select the required <strong>Response example</strong>. The dropdown lists examples across all status codes, including unnamed/default examples, and sets both the status code and output template. Existing responses display their saved example; if it has been removed from the spec, select another before saving.</li>
+        <li>In <strong>Query</strong>, choose the collection, main operation, and filters. For Insert, Update, or Upsert, add data fields. Insert hides filters; Upsert requires filters for execution only.</li>
+        <li>In <strong>Additional Mappers</strong>, add operations with unique output keys and set their order.</li>
+        <li>In <strong>Output</strong>, configure exceptions to path-based filling with Document field or Mapper output overrides.</li>
+        <li>Save, send a request, and inspect the trace's query attempts, template source, mapper counts/errors, and rendering warnings.</li>
+      </ol>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Symptom</th><th>What to check</th></tr></thead>
+          <tbody>
+            <tr><td>Entire mapper document is returned, including <code>_id</code></td><td>Identity mode: check the configured status code, matching JSON response body, and named example</td></tr>
+            <tr><td>Response is <code>{}</code> or lacks expected schema properties</td><td>Check declared schema properties/items or supply a representative response example</td></tr>
+            <tr><td>Additional mapper ran but its fields are missing</td><td>Match the output key to a response root field, or add an explicit Mapper output override for a different target</td></tr>
+            <tr><td>Override has no effect</td><td>In template mode, its target must be present in the template; check the exact path</td></tr>
+            <tr><td>Override returns null</td><td>Check output key, source path, result count, and warnings; unresolved overrides do not use example fallback</td></tr>
+            <tr><td>Nested mapper output includes unwanted fields</td><td>Only declared schema/example fields should appear; check the target shape and chosen example</td></tr>
+            <tr><td>Find Many cannot use primary bindings in additional mappers</td><td>Additional mappers run once per response, not once per item</td></tr>
+            <tr><td>Update succeeds but the next request falls through</td><td>The same session now contains updated values that may no longer satisfy the selection filter</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Implementation references: template resolution (<code>internal/collectionresponse/template.go</code>), selection and operation execution (<code>internal/collectionresponse/service.go</code>), field rendering (<code>internal/collectionresponse/fill.go</code>), and typed bindings (<code>internal/collection/typed_resolver.go</code>).</p>
+      <h3 id="missing-source-behavior-selector">Missing-source behavior selector</h3>
+      <p>For each nonliteral mapping, <strong>When source is missing</strong> offers <strong>Use default value</strong> or <strong>Skip mapping</strong>. Selecting Default reveals the JSON value input; selecting Skip removes the default. <strong>Existing behavior</strong> clears both settings and preserves the original behavior of that mapping site.</p>
+      <p>Skip is stored as <code>skipWhenMissing: true</code>. It omits an absent filter or write field, and ignores an absent response override so normal document/template filling continues (identity rendering leaves the original field unchanged). It does not remove the response template field. Explicit null, empty strings, false, and zero are present values and are never skipped. A missing source/key is distinct from an invalid binding, which still produces an error.</p>
+      <p>Omitted filters no longer constrain the operation; if all filters are skipped, the existing empty-filter behavior applies (reads match all documents, single-document writes target the first match). Omitted update data leaves those stored fields unchanged. Defaults and Skip cannot be configured together. Switching to Literal clears both policies.</p>
+      <h3 id="collection-response-trace-details">Collection response trace details</h3>
+      <p>Selection attempts remain visible when conditions fail, queries return no data, a query fails, or the request falls back to a spec example or 404. Each attempt records the configured operation, whether a query actually ran, resolved filters, record count, duration, and the selection reason or error. Insert/Upsert selection is shown as condition-only rather than a zero-record query.</p>
+      <p>The selected response includes the resolved template source, status, and named example, plus main and additional mapper diagnostics. Expand <strong>Mapper inputs and output</strong> to inspect resolved filters, write data, and operation results. For Update, the selection attempt shows the original query while execution shows the selected document's identity filter. Partial execution failures retain completed mapper details, selected response identity, session identity, and the error response sent to the client.</p>
+      <p>Trace <strong>Response field sources</strong> identifies explicit overrides, automatic mapper matches, and primary-document root fields. Warnings report missing shapes and incompatible source values.</p>
+    </div>
+
+    <footer class="doc-footer">
+      <span>go-virtual — MIT License</span>
+      <div class="prev-next">
+        <a href="collection-mappings.html">&#8592; Collection Mappings</a>
+        <a href="validation-rules.html">Validation Rules &#8594;</a>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+</body>
+</html>

@@ -29,6 +29,8 @@ Go-Virtual virtualizes OpenAPI 3 specifications and serves them under configurab
 
 The admin UI lives under `/_ui/`, the admin API under `/_api/`, docs under `/_docs/`, and Prometheus metrics under `/_prometheus`.
 
+**Documentation:** the full guide is in [`docs/`](docs/index.html) and is served by every running instance at `/_docs/`. Start with [Getting Started](docs/getting-started.html); the [Admin API reference](docs/admin-api.html) and [Configuration reference](docs/configuration.html) list every endpoint and setting.
+
 ## Execution Modes
 
 Each spec runs in one of three modes:
@@ -50,13 +52,16 @@ In **all modes**, existing response configs are checked first. Recorded/generate
 - **OpenAPI 3 virtualization** with dynamic route mounting
 - **Manual response design** with conditions, priorities, delays, headers, and body templates
 - **Generated response management** with operation-scoped pages for recorded AI/proxy responses
-- **AI fallback mode** for runtime structured generation from the request and response schema
+- **AI fallback mode** for runtime structured generation from the request and response schema, with OpenAI, Claude or GitHub Copilot as the provider ([AI Mode](docs/ai-mode.html))
 - **Global AI scenarios** shared across specs and managed from a sidebar-linked admin page
 - **Proxy fallback mode** with upstream forwarding and response capture
 - **Tracing** with response source and mode awareness, and a spec conformance check of each traced request and response
 - **Starlark scripting** with per-spec, per-operation, and per-response bindings
 - **Collection Mappings** — session-scoped document CRUD (insert/find/update/delete) without scripting, at spec, operation, or response level
 - **Validation Rules** — named condition trees (AND/OR/NOT) that run before response matching and expose pass/fail results to conditions and templates
+- **State machines** — states, events and timed transitions bound to specs, operations or responses, so requests move persisted instances (an order from `created` to `paid`) without a script ([State Machines](docs/state-machines.html))
+- **Spec re-import** — replace a spec's content and keep its configuration; renamed operations are matched and removed ones kept as orphans
+- **MCP server** at `/_mcp` — lets an LLM agent read and change the configuration and send test requests ([MCP Server](docs/mcp.html))
 - **Session-aware store** with a global store and per-request session snapshots
 - **Prometheus metrics** and statistics dashboards
 - **Archive import/export** for instance state backup and restore
@@ -104,20 +109,23 @@ For a matched operation, Go-Virtual runs the following pipeline:
 1. **Route** — match path + method to an operation
 2. **Session** — resolve per-client session from header
 3. **Recorded responses** — serve signature-matched pre-recorded responses
-4. **Scripts** — run spec/operation-level Starlark bindings
-5. **Validation Rules** — evaluate named condition trees (AND/OR/NOT); results available in conditions and templates
-6. **Collection Mappings (spec/op)** — run CRUD operations against session collections; results available in conditions and templates
-7. **Response config matching** — evaluate configs in priority order
-8. **Collection Mappings (response)** — run response-level collection operations
+4. **Spec pipeline** — the spec's scripts, validation rules, collection mappings and state machine bindings, run together by `order`
+5. **Proxy** — forward to the backend when proxy mode is on and its conditions match
+6. **Operation pipeline** — the same step types at operation level
+7. **Response config matching** — evaluate configs in priority order; conditions can read pipeline output
+8. **Response pipeline** — the chosen response's scripts, collection mappings and state machine bindings
 9. **Template render** — render body and headers with full context
 
-Conditions are ANDed (or use full AND/OR/NOT trees in validation rules). Supported condition sources:
+When no response config matches: AI (if on and its conditions match), then the OpenAPI example (if example fallback is on), then 404. A failing validation rule skips the rest of its scope's pipeline.
+
+Conditions are ANDed (or use a full AND/OR/NOT tree). Supported condition sources:
 
 - `path`, `query`, `header`, `body` — request fields
 - `signature` — request fingerprint for recorded/generated responses
 - `script` — Starlark script output (`outputKey.fieldPath`)
 - `collection` — spec/operation collection mapping output (`outputKey.fieldPath`)
 - `validation` — validation rule result (`ruleName._status` or `ruleName.propertyName`)
+- `state` — state machine binding result (`outputKey.state`, `outputKey._status`, …)
 
 Supported operators: `eq`, `ne`, `contains`, `notContains`, `startsWith`, `endsWith`, `regex`, `exists`, `notExists`, `gt`, `gte`, `lt`, `lte`, plus date operators (`dateEq`, `dateBefore`, `dateAfter`, `dateBetween`, etc.)
 
@@ -125,7 +133,7 @@ Supported operators: `eq`, `ne`, `contains`, `notContains`, `startsWith`, `endsW
 
 Collection responses use a primary query to select a response, optionally update the selected document, and render a JSON template from primary and additional mapper results. Additional mappers support all six collection operations; field overrides select which additional output values appear in the body.
 
-See [Collection responses: selection, mapper operations, and rendering](docs/collection-response-operations.md) for the execution flow, template and status-code selection, a complete Update example, and troubleshooting.
+See [Collection Responses](docs/collection-responses.html) for the execution flow, template and status-code selection, a complete Update example, and troubleshooting.
 
 ## Template and Scripting
 
@@ -403,65 +411,20 @@ See the full [Clustering guide](docs/clustering.html) for architecture details, 
 
 ## API Surface
 
-### Specs
+Every endpoint is documented, with request and response bodies, in the [Admin API reference](docs/admin-api.html) (also at `/_docs/admin-api.html` on a running server). In short:
 
-- `GET /_api/specs`
-- `POST /_api/specs`
-- `GET /_api/specs/:id`
-- `PUT /_api/specs/:id`
-- `DELETE /_api/specs/:id`
-- `PUT /_api/specs/:id/enable`
-- `PUT /_api/specs/:id/disable`
-- `PUT /_api/specs/:id/tracing`
-- `PUT /_api/specs/:id/example-fallback`
-- `PUT /_api/specs/:id/backend`
-- `PUT /_api/specs/:id/mode`
-- `PUT /_api/specs/:id/proxy-mode` (legacy compatibility)
-- `GET /_api/specs/:id/tags`
-- `PUT /_api/specs/:id/tags`
-- `POST /_api/specs/:id/reimport/preview`, `POST /_api/specs/:id/reimport` — replace content, keep configuration
-- `GET/DELETE /_api/specs/:id/orphans/:orphanId`, `POST /_api/specs/:id/orphans/:orphanId/reattach`
+| Area | Base routes |
+| --- | --- |
+| Specs, re-import, orphans, mode policy, tags | `/_api/specs`, `/_api/specs/:id/...` |
+| Operations, signatures, responses | `/_api/operations/:id/...`, `/_api/responses/:id` |
+| Pipeline steps | `/_api/.../scripts`, `/_api/.../mappings`, `/_api/.../validations`, `/_api/.../state-machine-bindings`, `/_api/.../pipeline` |
+| Scripts, state machines, tags, AI scenarios | `/_api/scripts`, `/_api/state-machines`, `/_api/tags`, `/_api/ai-scenarios` |
+| AI helpers | `/_api/ai/status`, `/_api/operations/:id/ai-response`, `/_api/scripts/ai-generate` |
+| Store, collections, sessions | `/_api/store`, `/_api/store/collections`, `/_api/sessions` |
+| Traces, statistics, archives | `/_api/traces` (and `WS /_api/traces/stream`), `/_api/stats`, `/_api/archives` |
+| System | `/_api/system/integrity`, `/_api/health`, `/_api/version`, `/_health`, `/_prometheus` |
 
-### Operations and responses
-
-- `GET /_api/specs/:id/operations`
-- `GET /_api/operations/:id`
-- `GET /_api/operations/:id/signature`
-- `PUT /_api/operations/:id/signature`
-- `GET /_api/operations/:id/responses`
-- `POST /_api/operations/:id/responses`
-- `POST /_api/operations/:id/ai-response`
-- `GET /_api/responses/:id`
-- `PUT /_api/responses/:id`
-- `DELETE /_api/responses/:id`
-- `PUT /_api/responses/:id/priority`
-
-### AI, scripts, store, sessions, and archives
-
-- `GET /_api/ai/status` — returns the selected provider plus whether AI generation is configured
-- `GET /_api/ai-scenarios`
-- `POST /_api/ai-scenarios`
-- `PUT /_api/ai-scenarios/:scenarioId`
-- `DELETE /_api/ai-scenarios/:scenarioId`
-- `POST /_api/scripts/ai-generate`
-- `GET/POST/PUT/DELETE /_api/scripts...`
-- `GET/PUT /_api/operations/:id/scripts...`
-- `GET/PUT/DELETE /_api/store...`
-- `GET/DELETE /_api/sessions...`
-- `GET/POST/DELETE /_api/archives...`
-
-### Observability
-
-- `GET /_api/stats`
-- `GET /_api/stats/specs/:id`
-- `GET /_api/stats/operations/:id`
-- `POST /_api/stats/reset`
-- `GET /_api/traces`
-- `GET /_api/traces/:id`
-- `DELETE /_api/traces`
-- `WS /_api/traces/stream`
-- `GET /_prometheus`
-- `GET /_api/system/integrity` — stored records skipped at load, read-only flag
+The MCP server is at `/_mcp` when `mcp.enabled` is set; see [MCP Server](docs/mcp.html).
 
 ## Project Structure
 
@@ -477,6 +440,10 @@ go-virtual/
 ├── internal/catalog/    # In-memory config: validation, cascades, revisions
 ├── internal/storage/    # Storage backends: memory, file, MongoDB
 ├── internal/archive/    # Archive ZIP build and restore
+├── internal/admin/      # Config write logic shared by the admin API and MCP
+├── internal/mcp/        # MCP server at /_mcp
+├── internal/statemachine/ # State machine lint, engine and instances
+├── docs/                # User documentation (served at /_docs/)
 ├── ui/                  # React/Vite admin UI
 ├── test/                # Sample specs and test data
 ├── config.yaml          # Default configuration

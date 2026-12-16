@@ -134,12 +134,6 @@
     <div class="nav-section">
       <div class="nav-section-label">Admin UI</div>
       <a href="admin-ui.html" class="active"><span class="nav-icon">🖥️</span>UI Guide</a>
-      <a href="admin-ui.html#dashboard"><span class="nav-icon"> </span>Dashboard</a>
-      <a href="admin-ui.html#specs-ui"><span class="nav-icon"> </span>Specifications</a>
-      <a href="admin-ui.html#responses-ui"><span class="nav-icon"> </span>Responses</a>
-      <a href="admin-ui.html#scripts-ui"><span class="nav-icon"> </span>Scripts</a>
-      <a href="admin-ui.html#traces-ui"><span class="nav-icon"> </span>Traces</a>
-      <a href="admin-ui.html#store-ui"><span class="nav-icon"> </span>Store &amp; Sessions</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Core Concepts</div>
@@ -148,10 +142,12 @@
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
       <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
       <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
       <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Deployment</div>
@@ -192,6 +188,8 @@
         <li><a href="#store-ui">Global Store</a></li>
         <li><a href="#sessions-ui">Sessions</a></li>
         <li><a href="#tags-ui">Tags</a></li>
+        <li><a href="#ai-scenarios-ui">AI Scenarios</a></li>
+        <li><a href="#archives-ui">Archives</a></li>
       </ul>
     </div>
 
@@ -214,7 +212,7 @@
     <!-- Navigation -->
     <div class="section" id="navigation">
       <h2>Navigation &amp; Theme</h2>
-      <p>The left sidebar is always visible on desktop. It contains seven top-level sections:</p>
+      <p>The left sidebar is always visible on desktop. It contains nine top-level sections:</p>
 
       <div style="display:flex;gap:24px;margin:16px 0;flex-wrap:wrap;">
         <div class="mock-sidebar">
@@ -223,8 +221,10 @@
           <div class="mock-nav-item">📄 API Specs</div>
           <div class="mock-nav-item">📡 Traces</div>
           <div class="mock-nav-item">⚡ Scripts</div>
+          <div class="mock-nav-item">🤖 AI Scenarios</div>
           <div class="mock-nav-item">🗄️ Store</div>
           <div class="mock-nav-item">👤 Sessions</div>
+          <div class="mock-nav-item">📦 Archives</div>
           <div class="mock-nav-item">🏷️ Tags</div>
           <div class="mock-nav-label" style="margin-top:12px;">Theme</div>
           <div class="mock-nav-item">☀️ Light</div>
@@ -240,8 +240,10 @@
                 <tr><td>API Specs</td><td>Upload, enable/disable, delete specs. Navigate to spec detail</td></tr>
                 <tr><td>Traces</td><td>Live WebSocket stream + historical search of all requests</td></tr>
                 <tr><td>Scripts</td><td>Create/edit/delete Starlark scripts with Monaco editor</td></tr>
+                <tr><td>AI Scenarios</td><td>Named instructions that steer AI-generated responses</td></tr>
                 <tr><td>Store</td><td>CRUD for global key-value store entries</td></tr>
                 <tr><td>Sessions</td><td>View active sessions and their store snapshots</td></tr>
+                <tr><td>Archives</td><td>Back up, download, upload and restore the whole configuration</td></tr>
                 <tr><td>Tags</td><td>Create custom tags for organizing response configs</td></tr>
               </tbody>
             </table>
@@ -416,6 +418,7 @@
           <div class="pill green">● Proxy fallback configured</div>
         </div>
       </div>
+      <p>Under <strong>AI Fallback</strong> and the proxy settings, add conditions to use a mode for some requests only; with none, the mode answers every request no response matched. AI needs a configured provider: see <a href="ai-mode.html">AI Mode</a>.</p>
       <p>On the operation page, manually configured responses stay on the main view. AI-generated and proxy-recorded responses live on a separate generated responses subpage where each entry is labeled by origin.</p>
 
       <h3>Enabled Tags</h3>
@@ -915,6 +918,7 @@
             <tr><td><strong>Validation Rules</strong></td><td>For each rule that ran: rule name, scope (spec/operation), pass/fail status, attached properties, and execution duration</td></tr>
             <tr><td><strong>Collection Mappings</strong></td><td>For each mapping that ran: name, collection, operation, output key, record count, duration, and any error</td></tr>
             <tr><td><strong>Session</strong></td><td>Session ID, whether this was a new session, list of store operations (get/set/has/delete/keys) with keys and timestamps</td></tr>
+            <tr><td><strong>Spec conformance</strong></td><td>On a traced spec: where the request or the response does not match the operation in the OpenAPI document (a query parameter of the wrong type, a missing required body field, an undeclared status code). The trace list marks traces with issues. See <a href="tracing-and-metrics.html">Tracing &amp; Metrics</a>.</td></tr>
             <tr><td><strong>State machines</strong></td><td>For each state machine binding that ran: the instance, the state change or the reason it was rejected, and the transitions tried with whether their guards held</td></tr>
           </tbody>
         </table>
@@ -1025,6 +1029,55 @@
           Create a <code>feature-x</code> tag. Add response configs with new behavior and tag them <code>feature-x</code>. When you want to activate the feature, enable the tag on the spec. When you want to roll back, disable it — no code changes required.
         </div>
       </div>
+    </div>
+
+    <!-- AI Scenarios UI -->
+    <div class="section" id="ai-scenarios-ui">
+      <h2>AI Scenarios</h2>
+      <p>The <strong>AI Scenarios</strong> page lists the scenarios a request can pick with the <code>X-Virtual-AI-Scenario</code> header when a spec answers with AI. They are shared by every spec. Click <strong>Create AI scenario</strong> to add one:</p>
+      <div class="form-mock">
+        <div class="form-mock-field">
+          <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+          <div class="form-mock-input mono">sold_out</div>
+        </div>
+        <div class="form-mock-field">
+          <div class="form-mock-label">Response kind</div>
+          <div class="pill-row">
+            <div class="pill">Success</div>
+            <div class="pill active">Error</div>
+          </div>
+        </div>
+        <div class="form-mock-field">
+          <div class="form-mock-label">Status code</div>
+          <div class="form-mock-input mono">409</div>
+        </div>
+        <div class="form-mock-field">
+          <div class="form-mock-label">Count hint</div>
+          <div class="form-mock-input mono">5</div>
+        </div>
+        <div class="form-mock-field">
+          <div class="form-mock-label">Instructions</div>
+          <div class="form-mock-input">Explain that the pet has already been sold.</div>
+        </div>
+      </div>
+      <ul>
+        <li><strong>Status code</strong> is optional on a success scenario: empty means the operation's own success status.</li>
+        <li><strong>Count hint</strong> asks for that many items when the response is a list.</li>
+        <li>A new configuration starts with <code>success</code>, <code>client_error</code> and <code>server_error</code>. Edit, disable or delete them like any other.</li>
+      </ul>
+      <p>A recorded AI response is replayed whatever scenario a request names, because <code>X-Virtual-</code> headers are not part of the signature. See <a href="ai-mode.html#scenarios">AI scenarios</a>.</p>
+    </div>
+
+    <!-- Archives UI -->
+    <div class="section" id="archives-ui">
+      <h2>Archives</h2>
+      <p>The <strong>Archives</strong> page backs up and restores the whole configuration, with the global store, collections and global state machine instances. What it offers depends on the storage type:</p>
+      <ul>
+        <li><strong>File storage</strong> keeps a list of archives on disk. <strong>Create Archive</strong> saves the current state with an optional label; each archive can be downloaded, restored or deleted, and a ZIP from elsewhere can be uploaded into the list.</li>
+        <li><strong>Memory and MongoDB storage</strong> show <strong>Archives — Snapshot Mode</strong>: <strong>Download Snapshot</strong> saves the current state as a ZIP, and an uploaded ZIP can be restored. No list is kept.</li>
+      </ul>
+      <p>Restoring takes two steps. <strong>Step 1 — Safety backup</strong> archives the current state first (file storage). <strong>Step 2 — Restore mode</strong> chooses <strong>Merge</strong>, which creates and updates records and keeps the rest, or <strong>Wipe &amp; Restore</strong>, which deletes all current data first. The configuration is restored all or nothing: if any of it is refused, none of it changes.</p>
+      <p>The same archive is what <code>go-virtual export</code> writes without a running server. API: <a href="admin-api.html#archives-api">Archives</a>.</p>
     </div>
 
     <footer class="doc-footer">

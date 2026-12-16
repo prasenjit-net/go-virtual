@@ -43,10 +43,12 @@
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
       <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
       <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
       <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Deployment</div>
@@ -92,6 +94,10 @@
         <span class="feature-pill"><span class="dot"></span>Starlark scripting engine</span>
         <span class="feature-pill"><span class="dot"></span>Collection Mappings (stateful CRUD)</span>
         <span class="feature-pill"><span class="dot"></span>Validation Rules with condition trees</span>
+        <span class="feature-pill"><span class="dot"></span>State machines for stateful flows</span>
+        <span class="feature-pill"><span class="dot"></span>Spec conformance checks on traces</span>
+        <span class="feature-pill"><span class="dot"></span>OpenAI, Claude &amp; Copilot providers</span>
+        <span class="feature-pill"><span class="dot"></span>MCP server for AI agents</span>
         <span class="feature-pill"><span class="dot"></span>Session &amp; global key-value store</span>
         <span class="feature-pill"><span class="dot"></span>WebSocket live tracing</span>
         <span class="feature-pill"><span class="dot"></span>Prometheus metrics</span>
@@ -190,6 +196,21 @@
           <div class="card-title">Validation Rules</div>
           <div class="card-desc">Define named condition trees that classify requests as pass or fail, then branch your responses and templates on the result.</div>
         </a>
+        <a href="collection-responses.html" class="card" style="border-color: #1e3d5e;">
+          <div class="card-icon">🧾</div>
+          <div class="card-title">Collection Responses</div>
+          <div class="card-desc">Build a response body from collection data, shaped by the operation's OpenAPI response, with no template to write.</div>
+        </a>
+        <a href="state-machines.html" class="card" style="border-color: #3a3465;">
+          <div class="card-icon">🔁</div>
+          <div class="card-title">State Machines</div>
+          <div class="card-desc">Model orders, payments and other flows as states and events, so requests move persisted instances through them without a script.</div>
+        </a>
+        <a href="ai-mode.html" class="card" style="border-color: #6366f1;">
+          <div class="card-icon">✨</div>
+          <div class="card-title">AI Mode</div>
+          <div class="card-desc">Let OpenAI, Claude or Copilot answer requests no response covers, steered by scenarios and recorded for replay.</div>
+        </a>
         <a href="tracing-and-metrics.html" class="card">
           <div class="card-icon">📡</div>
           <div class="card-title">Tracing &amp; Metrics</div>
@@ -204,6 +225,11 @@
           <div class="card-icon">⚙️</div>
           <div class="card-title">Configuration</div>
           <div class="card-desc">Full reference for <code>config.yaml</code>, CLI flags, TLS setup, and storage options.</div>
+        </a>
+        <a href="mcp.html" class="card">
+          <div class="card-icon">🤖</div>
+          <div class="card-title">MCP Server</div>
+          <div class="card-desc">Let an LLM agent read and change the configuration and send test requests through the Model Context Protocol.</div>
         </a>
         <a href="clustering.html" class="card">
           <div class="card-icon">☁️</div>
@@ -269,7 +295,7 @@ curl -X POST http://localhost:8080/_api/operations/&lt;op-id&gt;/responses \
 
     <div class="section" id="versions">
       <h2>Project Status</h2>
-      <p>go-virtual is actively developed. The current feature set includes spec modes, recorded/generated response management, Starlark scripting, session-aware store, tracing, archives, and an embedded admin UI. See the <a href="https://github.com/prasenjit-net/go-virtual">GitHub repository</a> for releases.</p>
+      <p>go-virtual is actively developed. The current feature set includes standard, proxy and AI modes with recorded responses, Starlark scripting, collection mappings and collection responses, validation rules, state machines, sessions and the global store, tracing with spec conformance checks, spec re-import, archives, an MCP server and the embedded admin UI. See the <a href="https://github.com/prasenjit-net/go-virtual">GitHub repository</a> for releases.</p>
       <div class="callout success">
         <span class="callout-icon">✅</span>
         <div class="callout-body">
