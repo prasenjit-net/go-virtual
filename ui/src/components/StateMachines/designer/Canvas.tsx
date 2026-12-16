@@ -61,6 +61,13 @@ function typing(target: EventTarget | null) {
     return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
 }
 
+// A number is pixels to xyflow, so 0.2 would mean no margin at all.
+const FIT = { padding: '8%' } as const
+
+// Canvas widths, in px, below which the overlays shrink.
+const COMPACT_WIDTH = 560
+const HINT_WIDTH = 1000
+
 function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: CanvasProps) {
     const draft = useDesigner((s) => s.draft)
     const selection = useDesigner((s) => s.selection)
@@ -69,6 +76,30 @@ function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: 
     const dark = useIsDark()
     const rf = useReactFlow()
     const [laying, setLaying] = useState(false)
+    // The canvas, not the window, decides the overlays: it is a column beside the inspector on wide screens.
+    const box = useRef<HTMLDivElement>(null)
+    const [width, setWidth] = useState(0)
+    // Until the person pans or zooms, keep the diagram fitted when the canvas changes size.
+    const moved = useRef(false)
+    useEffect(() => {
+        const el = box.current
+        if (!el) return
+        let frame = 0
+        const ro = new ResizeObserver(([entry]) => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => {
+                setWidth(entry.contentRect.width)
+                if (!moved.current) void rf.fitView(FIT)
+            })
+        })
+        ro.observe(el)
+        return () => { cancelAnimationFrame(frame); ro.disconnect() }
+    }, [rf])
+    const fit = useCallback(() => {
+        moved.current = false
+        void rf.fitView({ ...FIT, duration: 300 })
+    }, [rf])
+    const compact = width > 0 && width < COMPACT_WIDTH
 
     const flow = useMemo(
         () => (draft ? toFlow(draft, { problems, counts, selection, active }) : { nodes: [], edges: [] }),
@@ -237,15 +268,16 @@ function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: 
             const { autoLayout: layoutOf } = await import('../model/layout')
             const positions = layoutOf(draft)
             apply((d) => moveStates(d, positions))
-            window.setTimeout(() => rf.fitView({ padding: 0.2, duration: 300 }), 50)
+            window.setTimeout(fit, 50)
         } finally {
             setLaying(false)
         }
-    }, [draft, apply, rf])
+    }, [draft, apply, fit])
 
     if (!draft) return null
     return (
         <div
+            ref={box}
             className="h-[70vh] min-h-[420px] rounded-xl border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden focus:outline-none"
             tabIndex={0}
             onClickCapture={onClickCapture}
@@ -281,29 +313,32 @@ function CanvasInner({ problems, counts, active, readOnly, onTransitionDrawn }: 
                 snapToGrid
                 snapGrid={[16, 16]}
                 fitView
-                fitViewOptions={{ padding: 0.2 }}
+                fitViewOptions={FIT}
+                // A move with an event came from the person, not from fitView.
+                onMoveStart={(ev) => { if (ev) moved.current = true }}
                 minZoom={0.2}
                 maxZoom={2}
                 proOptions={{ hideAttribution: true }}
                 // Let the card's background show in both themes.
                 style={{ backgroundColor: 'transparent', ['--xy-background-color' as string]: 'transparent' }}
             >
-                {!readOnly && <Palette />}
+                {!readOnly && <Palette compact={compact} hint={width >= HINT_WIDTH} />}
                 <Background variant={BackgroundVariant.Dots} gap={16} size={1} color={dark ? '#334155' : '#d1d5db'} />
                 <Controls showInteractive={false} />
-                <MiniMap pannable zoomable
+                {!compact && <MiniMap pannable zoomable
                     bgColor={dark ? '#0f172a' : '#f8fafc'}
                     maskColor={dark ? 'rgba(2,6,23,0.6)' : 'rgba(226,232,240,0.6)'}
-                    nodeColor={(n) => (n.type === 'state' ? (dark ? '#475569' : '#c7d2fe') : 'transparent')} />
+                    nodeColor={(n) => (n.type === 'state' ? (dark ? '#475569' : '#c7d2fe') : 'transparent')} />}
                 <Panel position="top-right" className="flex gap-2">
                     {!readOnly && (
                         <button type="button" className={`${smallBtn} bg-white dark:bg-slate-900`} onClick={autoLayout} disabled={laying}
-                            title="Arrange the states left to right">
-                            {laying ? <Loader2 className="w-3 h-3 animate-spin" /> : <LayoutGrid className="w-3 h-3" />} Auto layout
+                            title="Arrange the states left to right" aria-label="Auto layout">
+                            {laying ? <Loader2 className="w-3 h-3 animate-spin" /> : <LayoutGrid className="w-3 h-3" />}{!compact && ' Auto layout'}
                         </button>
                     )}
-                    <button type="button" className={`${smallBtn} bg-white dark:bg-slate-900`} onClick={() => rf.fitView({ padding: 0.2, duration: 300 })}>
-                        <Maximize className="w-3 h-3" /> Fit
+                    <button type="button" className={`${smallBtn} bg-white dark:bg-slate-900`} onClick={fit}
+                        title="Fit the diagram to the canvas" aria-label="Fit">
+                        <Maximize className="w-3 h-3" />{!compact && ' Fit'}
                     </button>
                 </Panel>
             </ReactFlow>

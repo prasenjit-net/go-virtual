@@ -153,7 +153,8 @@ function States({ d, readOnly, problems, counts }: {
                 }}><Plus className="w-3 h-3" /> State</button>
             )}
         >
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto -mx-1 px-1">
+            <table className="w-full min-w-[30rem] text-sm">
                 <thead>
                     <tr className="text-left text-xs text-gray-500 dark:text-slate-400">
                         <th className="pb-2 font-medium w-16">Initial</th>
@@ -221,6 +222,7 @@ function States({ d, readOnly, problems, counts }: {
                     })}
                 </tbody>
             </table>
+            </div>
         </Card>
     )
 }
@@ -246,11 +248,12 @@ function Attributes({ d, readOnly, problems }: { d: StateMachine; readOnly: bool
                     Attributes are values an instance keeps, such as an amount or a tracking number. Transitions write them with store rules.
                 </p>
             ) : (
-                <table className="w-full text-sm">
+                <div className="overflow-x-auto -mx-1 px-1">
+                <table className="w-full min-w-[24rem] text-sm">
                     <thead>
                         <tr className="text-left text-xs text-gray-500 dark:text-slate-400">
                             <th className="pb-2 font-medium">Name</th>
-                            <th className="pb-2 font-medium w-32">Type</th>
+                            <th className="pb-2 font-medium w-28 sm:w-32">Type</th>
                             <th className="pb-2 font-medium">Default</th>
                             <th className="w-8" />
                         </tr>
@@ -295,6 +298,7 @@ function Attributes({ d, readOnly, problems }: { d: StateMachine; readOnly: bool
                         })}
                     </tbody>
                 </table>
+                </div>
             )}
         </Card>
     )
@@ -495,25 +499,31 @@ function TransitionRow({ d, t, index, readOnly, problems, events }: {
     const summary = cmd.guardSummary(t.guard)
     return (
         <div id={`sm-transition-${t.id}`} className={clsx(rowCls(selected, p), 'p-2')} onClick={() => select({ kind: 'transition', id: t.id })}>
-            <div className="flex items-center gap-2">
-                <span className="w-6 text-right text-xs font-mono text-gray-400">{index + 1}</span>
-                <button type="button" onClick={() => setOpen((o) => !o)} className="text-gray-400 hover:text-gray-600">
-                    {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-                <div className="w-40"><FromPicker d={d} t={t} readOnly={readOnly} /></div>
-                <span className="text-gray-400">—</span>
-                <TriggerInput t={t} readOnly={readOnly} list="sm-events" className="w-24" />
-                <span className="text-gray-400">→</span>
-                <select value={t.to} disabled={readOnly} className={clsx(inputCls, 'w-36 font-mono')}
-                    onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { to: e.target.value }))}>
-                    {!d.states.some((s) => s.name === t.to) && <option value={t.to}>{t.to || '—'}</option>}
-                    {d.states.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
-                </select>
-                <span className="flex-1 text-xs text-gray-500 dark:text-slate-400 truncate font-mono" title={summary}>
+            {/* Wraps on narrow screens: source; trigger and target; guard summary; id and buttons. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <span className="w-6 shrink-0 text-right text-xs font-mono text-gray-400">{index + 1}</span>
+                    <button type="button" onClick={() => setOpen((o) => !o)} className="text-gray-400 hover:text-gray-600" title={open ? 'Collapse' : 'Expand'}>
+                        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    </button>
+                    <div className="flex-1 min-w-0 sm:flex-none sm:w-40"><FromPicker d={d} t={t} readOnly={readOnly} /></div>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <span className="text-gray-400">—</span>
+                    <TriggerInput t={t} readOnly={readOnly} list="sm-events" className="w-24" />
+                    <span className="text-gray-400">→</span>
+                    <select value={t.to} disabled={readOnly} className={clsx(inputCls, 'w-0 flex-1 sm:flex-none sm:w-36 font-mono')}
+                        onChange={(e) => apply((x) => cmd.updateTransition(x, t.id, { to: e.target.value }))}>
+                        {!d.states.some((s) => s.name === t.to) && <option value={t.to}>{t.to || '—'}</option>}
+                        {d.states.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+                    </select>
+                </div>
+                <span className="basis-full pl-8 sm:pl-0 sm:basis-0 sm:flex-1 min-w-0 max-sm:empty:hidden text-xs text-gray-500 dark:text-slate-400 truncate font-mono" title={summary}>
                     {summary && `[${summary}]`}
                     {t.store?.length ? ` · ${t.store.length} store rule${t.store.length === 1 ? '' : 's'}` : ''}
                 </span>
-                <span className="text-[10px] font-mono text-gray-400">{t.id}</span>
+                <div className="flex items-center gap-1 ml-auto">
+                <span className="text-[10px] font-mono text-gray-400 mr-1">{t.id}</span>
                 {!readOnly && (
                     <>
                         <button type="button" title="Try earlier" className="p-0.5 text-gray-400 hover:text-gray-700 disabled:opacity-30" disabled={index === 0}
@@ -530,16 +540,17 @@ function TransitionRow({ d, t, index, readOnly, problems, events }: {
                         </button>
                     </>
                 )}
+                </div>
             </div>
             {p.messages.length > 0 && (
-                <ul className="ml-14 mt-1 text-xs list-disc pl-4">
+                <ul className="ml-8 sm:ml-14 mt-1 text-xs list-disc pl-4">
                     {problems.filter((x) => x.transition === t.id).map((x, i) => (
                         <li key={i} className={x.severity === 'error' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}>{x.message}</li>
                     ))}
                 </ul>
             )}
             {open && (
-                <div className="ml-14 mt-3 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div className="sm:ml-14 mt-3 space-y-4" onClick={(e) => e.stopPropagation()}>
                     <div>
                         <label className="block text-xs font-medium text-gray-600 dark:text-slate-400 mb-1">Description</label>
                         <input value={t.description ?? ''} disabled={readOnly} onBlur={seal}

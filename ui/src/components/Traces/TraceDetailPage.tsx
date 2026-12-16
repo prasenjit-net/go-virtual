@@ -136,13 +136,13 @@ function ScriptStepRow({ st, idx, aborted }: { st: ScriptTrace; idx: number; abo
         <div className={clsx('rounded-lg border overflow-hidden', aborted ? 'opacity-50' : 'opacity-100',
             'bg-white dark:bg-slate-900 border-gray-200 dark:border-slate-800')}>
             <button
-                className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                className="w-full px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-left hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
                 onClick={() => hasDetail && setOpen(o => !o)}
             >
                 <span className="text-xs text-gray-400 dark:text-slate-500 font-mono w-6 shrink-0 text-right">#{idx}</span>
                 <TypeBadge type="script" />
                 {st.scope && <ScopeBadge scope={st.scope} />}
-                <span className="font-medium text-sm text-gray-900 dark:text-slate-100 truncate flex-1">{st.scriptName}</span>
+                <span className="font-medium text-sm text-gray-900 dark:text-slate-100 truncate flex-1 min-w-[8rem]">{st.scriptName}</span>
                 <span className="text-xs font-mono text-gray-400 dark:text-slate-500 shrink-0">→ .script.{st.outputKey}</span>
                 <span className={clsx('text-xs font-semibold shrink-0', st.error ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400')}>
                     {st.error ? 'ERROR' : 'OK'}
@@ -510,7 +510,7 @@ export default function TraceDetailPage() {
     return (
         <div className="h-full flex flex-col overflow-hidden">
             {/* Breadcrumb / title bar */}
-            <div className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-6 py-3 flex items-center gap-3 flex-wrap shrink-0">
+            <div className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-4 sm:px-8 py-3 flex items-center gap-x-3 gap-y-1 flex-wrap shrink-0">
                 <button
                     onClick={() => navigate('/traces')}
                     className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 transition-colors"
@@ -525,7 +525,7 @@ export default function TraceDetailPage() {
                 )}>
                     {method}
                 </span>
-                <span className="font-mono text-sm text-gray-900 dark:text-slate-100 truncate">{trace.request.path}</span>
+                <span className="font-mono text-sm text-gray-900 dark:text-slate-100 truncate min-w-0">{trace.request.path}</span>
                 <span className={clsx(
                     'ml-auto px-2 py-0.5 rounded text-xs font-medium shrink-0',
                     trace.response.statusCode >= 200 && trace.response.statusCode < 300
@@ -546,7 +546,7 @@ export default function TraceDetailPage() {
 
             {/* Content (scrollable) */}
             <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-slate-950">
-                <div className="max-w-4xl mx-auto px-6 py-6 space-y-6">
+                <div className="p-4 sm:p-8 space-y-6">
 
                     {/* Proxy / AI banner */}
                     {(trace.responseSource === 'proxy' || trace.responseSource === 'ai') && (

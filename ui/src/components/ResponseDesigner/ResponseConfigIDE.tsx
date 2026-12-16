@@ -983,14 +983,14 @@ export default function ResponseConfigIDE({
                                                 value={headerKey}
                                                 onChange={(e) => setHeaderKey(e.target.value)}
                                                 placeholder="Header name"
-                                                className="flex-1 px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-950 text-gray-900 dark:text-slate-100"
+                                                className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-950 text-gray-900 dark:text-slate-100"
                                             />
                                             <input
                                                 type="text"
                                                 value={headerValue}
                                                 onChange={(e) => setHeaderValue(e.target.value)}
                                                 placeholder="Header value"
-                                                className="flex-1 px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-950 text-gray-900 dark:text-slate-100"
+                                                className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-950 text-gray-900 dark:text-slate-100"
                                             />
                                             <button
                                                 type="button"
