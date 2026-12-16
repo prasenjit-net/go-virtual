@@ -43,10 +43,12 @@
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html" class="active"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
       <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
       <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
       <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Deployment</div>
@@ -274,10 +276,11 @@ curl http://localhost:8080/_api/sessions
     {
       <span class="key">"id"</span>: <span class="str">"user-alice-session-1"</span>,
       <span class="key">"createdAt"</span>: <span class="str">"2024-01-15T10:00:00Z"</span>,
-      <span class="key">"lastActivityAt"</span>: <span class="str">"2024-01-15T10:05:00Z"</span>,
-      <span class="key">"storeKeyCount"</span>: <span class="num">3</span>
+      <span class="key">"lastActive"</span>: <span class="str">"2024-01-15T10:05:00Z"</span>,
+      <span class="key">"entryCount"</span>: <span class="num">3</span>
     }
-  ]
+  ],
+  <span class="key">"count"</span>: <span class="num">1</span>
 }
 </code></pre>
 
@@ -381,7 +384,7 @@ curl -X PUT http://localhost:8080/_api/store/features \
       <span>go-virtual — MIT License</span>
       <div class="prev-next">
         <a href="scripting.html">&#8592; Starlark Scripting</a>
-        <a href="tracing-and-metrics.html">Tracing &amp; Metrics &#8594;</a>
+        <a href="collection-mappings.html">Collection Mappings &#8594;</a>
       </div>
     </footer>
   </main>

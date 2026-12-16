@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Mode — go-virtual docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="overlay"></div>
+
+<header class="topbar">
+  <button class="hamburger">&#9776;</button>
+  <a href="index.html" class="topbar-logo">
+    <div class="logo-mark">V</div>
+    <span class="logo-text">go-virtual</span>
+    <span class="logo-tag">docs</span>
+  </a>
+  <div class="topbar-spacer"></div>
+  <nav class="topbar-nav">
+    <a href="getting-started.html">Get Started</a>
+    <a href="admin-api.html">API Ref</a>
+    <a href="configuration.html">Config</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="nav-section">
+      <div class="nav-section-label">Introduction</div>
+      <a href="index.html"><span class="nav-icon">🏠</span>Overview</a>
+      <a href="getting-started.html"><span class="nav-icon">🚀</span>Getting Started</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Admin UI</div>
+      <a href="admin-ui.html"><span class="nav-icon">🖥️</span>UI Guide</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Core Concepts</div>
+      <a href="specs-and-responses.html"><span class="nav-icon">📄</span>Specs &amp; Responses</a>
+      <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
+      <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
+      <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
+      <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
+      <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
+      <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
+      <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html" class="active"><span class="nav-icon">✨</span>AI Mode</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Deployment</div>
+      <a href="clustering.html"><span class="nav-icon">☁️</span>Clustering</a>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-label">Reference</div>
+      <a href="admin-api.html"><span class="nav-icon">📖</span>Admin API</a>
+      <a href="configuration.html"><span class="nav-icon">⚙️</span>Configuration</a>
+      <a href="mcp.html"><span class="nav-icon">🤖</span>MCP Server</a>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div class="page-header">
+      <div class="breadcrumb"><a href="index.html">go-virtual</a> / AI Mode</div>
+      <h1>AI Mode</h1>
+      <p class="lead">In AI mode, a request that no response config answers is sent to an AI model, which writes a response from the operation's OpenAPI definition. go-virtual saves that response, so the same request gets the same answer next time without asking the model again.</p>
+    </div>
+
+    <div class="toc">
+      <div class="toc-title">On this page</div>
+      <ul>
+        <li><a href="#when">When AI answers</a></li>
+        <li><a href="#provider">Choosing a provider</a></li>
+        <li><a href="#enable">Turning AI mode on</a></li>
+        <li><a href="#conditions">AI for some requests only</a></li>
+        <li><a href="#recording">Recorded AI responses</a></li>
+        <li><a href="#scenarios">AI scenarios</a></li>
+        <li><a href="#helpers">Drafting responses and scripts</a></li>
+        <li><a href="#traces">AI in traces</a></li>
+        <li><a href="#limits">Limits</a></li>
+      </ul>
+    </div>
+
+    <div class="section" id="when">
+      <h2>When AI answers</h2>
+      <p>AI is a fallback. For a request to a spec with AI mode on, go-virtual goes through these steps and stops at the first one that answers:</p>
+      <ol>
+        <li><strong>A recorded response</strong> for the request's <a href="proxy-mode.html#signatures">signature</a>, including one AI wrote earlier.</li>
+        <li><strong>Proxy</strong>, if proxy mode is also on and its conditions match.</li>
+        <li><strong>A response config</strong> whose conditions match, by priority.</li>
+        <li><strong>AI</strong>, if its conditions match and a provider is configured.</li>
+        <li><strong>The OpenAPI example</strong>, if example fallback is on for the spec.</li>
+        <li><strong>404</strong>.</li>
+      </ol>
+      <p>So your own response configs always win, and AI only fills the gaps. The model is given the operation's method, path, summary and description, every response the document declares (status code, schema and example), the declared parameters, and the request itself: path and query parameters, headers and body. It answers with a status code, headers and a body, which go-virtual sends as is.</p>
+    </div>
+
+    <div class="section" id="provider">
+      <h2>Choosing a provider</h2>
+      <p>Set <code>ai.provider</code> and that provider's credentials in <code>config.yaml</code> or the environment. Every key is listed under <a href="configuration.html#ai">ai</a> in the configuration reference.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Provider</th><th>Needs</th><th>Default model</th></tr></thead>
+          <tbody>
+            <tr><td><code>openai</code> (default)</td><td><code>ai.openai.apiKey</code>. <code>ai.openai.baseUrl</code> points it at any OpenAI-compatible server.</td><td><code>gpt-4o-mini</code></td></tr>
+            <tr><td><code>claude</code></td><td><code>ai.claude.apiKey</code>, an Anthropic API key.</td><td><code>claude-sonnet-4-6</code></td></tr>
+            <tr><td><code>copilot</code></td><td><code>ai.copilot.oauthToken</code>, the <code>oauth_token</code> from <code>~/.config/github-copilot/apps.json</code> (written when you sign in to the Copilot editor plugin).</td><td><code>gpt-4o</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code><span class="cm"># config.yaml</span>
+ai:
+  provider: <span class="str">"claude"</span>
+  claude:
+    apiKey: <span class="str">"sk-ant-…"</span>
+
+<span class="cm"># or the environment</span>
+GOVIRTUAL_AI_PROVIDER=claude GOVIRTUAL_AI_CLAUDE_APIKEY=sk-ant-… go-virtual serve
+</code></pre>
+      <p>Behind a corporate proxy, set <code>ai.httpProxy</code> (HTTP, HTTPS or SOCKS5). Check the result with <code>GET /_api/ai/status</code>:</p>
+      <pre><code>{ <span class="key">"configured"</span>: <span class="kw">true</span>, <span class="key">"provider"</span>: <span class="str">"claude"</span>, <span class="key">"model"</span>: <span class="str">"claude-sonnet-4-6"</span> }
+</code></pre>
+    </div>
+
+    <div class="section" id="enable">
+      <h2>Turning AI mode on</h2>
+      <p>AI mode is set per spec. In the admin UI, open the spec and pick <strong>AI</strong> in the mode selector. Through the API:</p>
+      <pre><code>curl -X PUT http://localhost:<span class="num">8080</span>/_api/specs/SPEC_ID/mode \
+  -H 'Content-Type: application/json' -d '{<span class="key">"mode"</span>: <span class="str">"ai"</span>}'
+</code></pre>
+      <p>If no provider is configured, the change is refused with <code>400</code>. If the provider's credentials are removed later, AI is skipped for the spec's requests and the server logs one warning per spec.</p>
+    </div>
+
+    <div class="section" id="conditions">
+      <h2>AI for some requests only</h2>
+      <p>The mode selector turns AI on for every request no response config matches. To use AI only for some of them, give the spec a mode policy with AI conditions. The UI has them under <strong>AI Fallback</strong> on the spec page; through the API, use <code>PUT /_api/specs/:id/mode-policy</code>:</p>
+      <pre><code>{
+  <span class="key">"modePolicy"</span>: {
+    <span class="key">"ai"</span>: {
+      <span class="key">"enabled"</span>: <span class="kw">true</span>,
+      <span class="key">"conditions"</span>: [ { <span class="key">"source"</span>: <span class="str">"header"</span>, <span class="key">"key"</span>: <span class="str">"X-Use-AI"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"yes"</span> } ]
+    },
+    <span class="key">"proxy"</span>: { <span class="key">"enabled"</span>: <span class="kw">false</span> }
+  }
+}
+</code></pre>
+      <p>Conditions are the same as on <a href="templating.html#conditions">response configs</a>, as a list (all must match) or a <code>conditionTree</code>. They can read the request and the output of the spec's and operation's pipeline (<code>script</code>, <code>validation</code>, <code>collection</code>, <code>state</code>), but not <code>signature</code>. With no conditions, AI handles every unmatched request. AI and proxy can both be on; proxy is tried first.</p>
+    </div>
+
+    <div class="section" id="recording">
+      <h2>Recorded AI responses</h2>
+      <p>Every AI response is saved as a response config on the operation, with origin <code>ai</code> and a condition on the request's signature. The next request with the same signature gets it at step 1, without calling the model, so tests that repeat a request get a stable answer. A new response for the same signature replaces the old one rather than adding another.</p>
+      <ul>
+        <li>The recorded responses are on the operation's <strong>generated responses</strong> page in the UI, marked with an AI badge, next to proxy recordings. Edit one like any response config, or delete it to have the model write a new one.</li>
+        <li>Which parts of the request make up the signature is set per operation; see <a href="proxy-mode.html#signatures">Request Signatures</a>. A narrow signature (only the path parameter, say) means fewer calls to the model and more reuse.</li>
+        <li>Unlike proxy mode, AI recording cannot be turned off: <code>disableRecording</code> applies to proxy only.</li>
+      </ul>
+    </div>
+
+    <div class="section" id="scenarios">
+      <h2>AI scenarios</h2>
+      <p>A scenario tells the model what kind of answer to write. A request picks one with the <code>X-Virtual-AI-Scenario</code> header, by name (case-insensitive). Scenarios are shared by every spec and managed on the <strong>AI Scenarios</strong> page of the admin UI or with <a href="admin-api.html#ai-scenarios-api"><code>/_api/ai-scenarios</code></a>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>name</code></td><td>The header value that selects it. Unique.</td></tr>
+            <tr><td><code>responseKind</code></td><td><code>success</code> or <code>error</code>.</td></tr>
+            <tr><td><code>statusCode</code></td><td>The status to return. Leave it empty on a success scenario to use the operation's own success status.</td></tr>
+            <tr><td><code>count</code></td><td>For a list response, how many top-level items to return.</td></tr>
+            <tr><td><code>instructions</code></td><td>Free text passed to the model, such as "the account is suspended".</td></tr>
+            <tr><td><code>enabled</code></td><td>A disabled scenario is ignored.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A new, empty configuration starts with three scenarios: <code>success</code>, <code>client_error</code> (400) and <code>server_error</code> (500); <code>go-virtual serve --setup</code> adds any of them that are missing. Edit or delete them freely. A request without the header, or naming a scenario that does not exist or is disabled, is answered without one.</p>
+      <pre><code>curl http://localhost:<span class="num">8080</span>/petstore/pets/<span class="num">42</span> -H 'X-Virtual-AI-Scenario: client_error'
+</code></pre>
+      <div class="callout warning">
+        <span class="callout-icon">⚠️</span>
+        <div class="callout-body">
+          <strong>Scenarios do not change a recorded answer</strong>
+          Headers that start with <code>X-Virtual-</code> are never part of the signature. Once a request has a recorded AI response, the same request with another scenario gets that recording. Delete the recording, or make the requests differ in a part the signature includes, to get one answer per scenario.
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="helpers">
+      <h2>Drafting responses and scripts</h2>
+      <p>The same provider powers two helpers in the admin UI, and they work whether or not a spec is in AI mode:</p>
+      <ul>
+        <li><strong>Generate a response config</strong> for an operation, optionally from a prompt ("a pet that is sold out"). It is saved with origin <code>ai</code>, and you can then edit it. API: <code>POST /_api/operations/:id/ai-response</code>.</li>
+        <li><strong>Draft a Starlark script</strong> in the script editor, from a prompt, an operation and the current source, as a conversation. Nothing is saved until you save the script. API: <code>POST /_api/scripts/ai-generate</code>.</li>
+      </ul>
+      <p>Both answer <code>503</code> when no provider is configured and <code>502</code> when the provider fails.</p>
+    </div>
+
+    <div class="section" id="traces">
+      <h2>AI in traces</h2>
+      <p>On a traced spec, a request answered by AI shows <code>responseSource: "ai"</code>, the scenario asked for and the one applied (<code>aiScenarioRequested</code>, <code>aiScenarioApplied</code>). When AI was on but did not answer, <code>aiSkippedReason</code> says why: <code>disabled</code>, <code>not-configured</code> or <code>conditions-not-matched</code>. A provider failure answers the client with <code>502</code> and is traced too. See <a href="tracing-and-metrics.html">Tracing &amp; Metrics</a>.</p>
+    </div>
+
+    <div class="section" id="limits">
+      <h2>Limits</h2>
+      <ul>
+        <li>Each unmatched request with a new signature is one call to the provider, with its latency and cost. Narrow signatures and response configs for the common cases keep that down.</li>
+        <li>The model's answer is not checked before it is sent. On a traced spec, the <a href="tracing-and-metrics.html">schema check</a> reports a response that does not match the operation.</li>
+        <li>Requests, including headers and bodies, are sent to the provider. Do not use AI mode with real credentials or personal data in the traffic.</li>
+      </ul>
+    </div>
+
+    <footer class="doc-footer">
+      <span>go-virtual — MIT License</span>
+      <div class="prev-next">
+        <a href="proxy-mode.html">&#8592; Proxy Mode</a>
+        <a href="clustering.html">Clustering &#8594;</a>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script src="nav.js"></script>
+</body>
+</html>

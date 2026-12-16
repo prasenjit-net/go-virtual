@@ -43,10 +43,12 @@
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
       <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
       <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
       <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Deployment</div>
@@ -146,11 +148,11 @@
         <table>
           <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>tls.enabled</td><td>bool</td><td>false</td><td>Enable TLS. Can be overridden with <code>--tls</code> flag.</td></tr>
-            <tr><td>tls.certFile</td><td>string</td><td>""</td><td>Path to PEM certificate. If empty and <code>autoGenerate</code> is true, a self-signed cert is generated.</td></tr>
-            <tr><td>tls.keyFile</td><td>string</td><td>""</td><td>Path to PEM private key. Must be paired with <code>certFile</code>.</td></tr>
-            <tr><td>tls.autoGenerate</td><td>bool</td><td>true</td><td>Generate a self-signed certificate if no cert files are provided.</td></tr>
-            <tr><td>tls.storePath</td><td>string</td><td>"data/certs"</td><td>Directory where auto-generated certificates are saved between restarts.</td></tr>
+            <tr><td>server.tls.enabled</td><td>bool</td><td>false</td><td>Enable TLS. Can be overridden with <code>--tls</code> flag.</td></tr>
+            <tr><td>server.tls.certFile</td><td>string</td><td>""</td><td>Path to PEM certificate. If empty and <code>autoGenerate</code> is true, a self-signed cert is generated.</td></tr>
+            <tr><td>server.tls.keyFile</td><td>string</td><td>""</td><td>Path to PEM private key. Must be paired with <code>certFile</code>.</td></tr>
+            <tr><td>server.tls.autoGenerate</td><td>bool</td><td>true</td><td>Generate a self-signed certificate if no cert files are provided.</td></tr>
+            <tr><td>server.tls.storePath</td><td>string</td><td>"data/certs"</td><td>Directory where auto-generated certificates are saved between restarts.</td></tr>
           </tbody>
         </table>
       </div>
@@ -233,6 +235,7 @@
             <tr><td>storage.mongo.database</td><td>string</td><td>"go-virtual"</td><td>Name of the MongoDB database to use.</td></tr>
             <tr><td>storage.mongo.collectionPrefix</td><td>string</td><td>"gv_"</td><td>Prefix applied to all collection names so multiple go-virtual environments can share one database.</td></tr>
             <tr><td>storage.mongo.connectTimeoutSeconds</td><td>integer</td><td>10</td><td>Timeout in seconds for the initial MongoDB connection and ping.</td></tr>
+            <tr><td>storage.mongo.startupRetrySeconds</td><td>integer</td><td>60</td><td>How long, in total, to keep retrying the first ping at startup, for a database that starts after go-virtual (Docker Swarm, Kubernetes). <code>0</code> means the default; <code>-1</code> tries once. <code>go-virtual init</code> always tries once.</td></tr>
           </tbody>
         </table>
       </div>
@@ -368,18 +371,31 @@
     <div class="section" id="session-config">
       <h2>session</h2>
       <pre><code><span class="key">session</span><span class="op">:</span>
+  <span class="key">storeType</span><span class="op">:</span> <span class="str">"memory"</span>                <span class="cm"># memory | redis</span>
   <span class="key">headerName</span><span class="op">:</span> <span class="str">"X-Virtual-Session-Id"</span>  <span class="cm"># Request header for session ID</span>
   <span class="key">inactivityTimeout</span><span class="op">:</span> <span class="str">"30m"</span>          <span class="cm"># Session expiry after inactivity</span>
   <span class="key">maxSessions</span><span class="op">:</span> <span class="num">10000</span>                <span class="cm"># Max concurrent active sessions</span>
+  <span class="key">redis</span><span class="op">:</span>                            <span class="cm"># Used when storeType is redis</span>
+    <span class="key">addr</span><span class="op">:</span> <span class="str">"127.0.0.1:6379"</span>
+    <span class="key">username</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">password</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">db</span><span class="op">:</span> <span class="num">0</span>
+    <span class="key">keyPrefix</span><span class="op">:</span> <span class="str">"go-virtual:sessions"</span>
 </code></pre>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
           <tbody>
+            <tr><td>session.storeType</td><td>string</td><td>"memory"</td><td>Where sessions live. <code>memory</code> keeps them in this process. <code>redis</code> keeps them in Redis, so several instances behind a load balancer share them; see <a href="clustering.html">Clustering</a>. Any other value falls back to <code>memory</code>.</td></tr>
             <tr><td>session.headerName</td><td>string</td><td>"X-Virtual-Session-Id"</td><td>HTTP header that clients use to identify their session.</td></tr>
             <tr><td>session.inactivityTimeout</td><td>duration</td><td>"30m"</td><td>A session is deleted if no request uses it for this duration. Resets on each request.</td></tr>
-            <tr><td>session.maxSessions</td><td>integer</td><td>10000</td><td>Maximum concurrent sessions. New sessions are rejected when this limit is reached until existing sessions expire.</td></tr>
+            <tr><td>session.maxSessions</td><td>integer</td><td>10000</td><td>Maximum concurrent sessions. When a new session would go over the limit, the least recently active session is ended to make room. <code>0</code> or less means no limit.</td></tr>
+            <tr><td>session.redis.addr</td><td>string</td><td>"127.0.0.1:6379"</td><td>Redis address, <code>host:port</code>.</td></tr>
+            <tr><td>session.redis.username</td><td>string</td><td>""</td><td>Redis ACL user name, if any.</td></tr>
+            <tr><td>session.redis.password</td><td>string</td><td>""</td><td>Redis password, if any.</td></tr>
+            <tr><td>session.redis.db</td><td>integer</td><td>0</td><td>Redis database number.</td></tr>
+            <tr><td>session.redis.keyPrefix</td><td>string</td><td>"go-virtual:sessions"</td><td>Prefix of every key go-virtual writes, so several environments can share one Redis. Keys expire after <code>session.inactivityTimeout</code>.</td></tr>
           </tbody>
         </table>
       </div>
@@ -491,18 +507,45 @@
     <!-- Branding -->
     <div class="section" id="ai">
       <h2>ai</h2>
-      <p>Settings for runtime AI mode and admin-side AI generation features.</p>
+      <p>The AI provider used by <a href="ai-mode.html">AI mode</a> and by the admin helpers that draft responses and scripts. Choose one with <code>ai.provider</code> and set that provider's credentials. Nothing else is needed: with no credentials, AI mode cannot be turned on and the helpers answer <code>503</code>.</p>
       <pre><code><span class="key">ai</span><span class="op">:</span>
-  <span class="key">openaiApiKey</span><span class="op">:</span> <span class="str">""</span>      <span class="cm"># API key for AI-backed generation</span>
-  <span class="key">openaiModel</span><span class="op">:</span> <span class="str">""</span>       <span class="cm"># Model name; defaults internally when empty</span>
+  <span class="key">provider</span><span class="op">:</span> <span class="str">"claude"</span>                <span class="cm"># openai | claude | copilot</span>
+  <span class="key">httpProxy</span><span class="op">:</span> <span class="str">""</span>                    <span class="cm"># Optional proxy for every AI request</span>
+  <span class="key">openai</span><span class="op">:</span>
+    <span class="key">apiKey</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">model</span><span class="op">:</span> <span class="str">"gpt-4o-mini"</span>
+    <span class="key">baseUrl</span><span class="op">:</span> <span class="str">""</span>                    <span class="cm"># Any OpenAI-compatible endpoint</span>
+  <span class="key">claude</span><span class="op">:</span>
+    <span class="key">apiKey</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">model</span><span class="op">:</span> <span class="str">"claude-sonnet-4-6"</span>
+    <span class="key">baseUrl</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">apiVersion</span><span class="op">:</span> <span class="str">"2023-06-01"</span>
+  <span class="key">copilot</span><span class="op">:</span>
+    <span class="key">oauthToken</span><span class="op">:</span> <span class="str">""</span>                 <span class="cm"># gho_… from ~/.config/github-copilot/apps.json</span>
+    <span class="key">model</span><span class="op">:</span> <span class="str">"gpt-4o"</span>
 </code></pre>
 
       <div class="table-wrap">
         <table>
           <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>ai.openaiApiKey</td><td>string</td><td>""</td><td>Credential used for runtime AI generation and admin AI helpers.</td></tr>
-            <tr><td>ai.openaiModel</td><td>string</td><td>provider default</td><td>Model used for AI response and script generation.</td></tr>
+            <tr><td>ai.provider</td><td>string</td><td>"openai"</td><td>Which provider to use: <code>openai</code>, <code>claude</code> or <code>copilot</code>. Any other value leaves AI unconfigured.</td></tr>
+            <tr><td>ai.httpProxy</td><td>string</td><td>""</td><td>HTTP, HTTPS or SOCKS5 proxy URL for all AI requests. Credentials may be in the URL: <code>http://user:pass@proxy.corp:8080</code>.</td></tr>
+            <tr><td>ai.openai.apiKey</td><td>string</td><td>""</td><td>OpenAI API key. Required for the <code>openai</code> provider.</td></tr>
+            <tr><td>ai.openai.model</td><td>string</td><td>"gpt-4o-mini"</td><td>Model name.</td></tr>
+            <tr><td>ai.openai.baseUrl</td><td>string</td><td>"https://api.openai.com/v1"</td><td>API base URL. Point it at any OpenAI-compatible server (Azure OpenAI, a local model gateway).</td></tr>
+            <tr><td>ai.claude.apiKey</td><td>string</td><td>""</td><td>Anthropic API key. Required for the <code>claude</code> provider.</td></tr>
+            <tr><td>ai.claude.model</td><td>string</td><td>"claude-sonnet-4-6"</td><td>Model name.</td></tr>
+            <tr><td>ai.claude.baseUrl</td><td>string</td><td>"https://api.anthropic.com/v1"</td><td>API base URL, for a gateway in front of the Anthropic API. <code>/messages</code> is added unless the URL already ends with it.</td></tr>
+            <tr><td>ai.claude.apiVersion</td><td>string</td><td>"2023-06-01"</td><td>Value of the <code>anthropic-version</code> header.</td></tr>
+            <tr><td>ai.copilot.oauthToken</td><td>string</td><td>""</td><td>GitHub OAuth token (<code>gho_…</code>): the <code>oauth_token</code> value in <code>~/.config/github-copilot/apps.json</code>, written by the Copilot editor plugin. go-virtual exchanges it for short-lived Copilot tokens. Required for the <code>copilot</code> provider.</td></tr>
+            <tr><td>ai.copilot.model</td><td>string</td><td>"gpt-4o"</td><td>Model name.</td></tr>
+            <tr><td>ai.copilot.baseUrl</td><td>string</td><td>"https://api.githubcopilot.com"</td><td>Copilot API base URL.</td></tr>
+            <tr><td>ai.copilot.editorVersion</td><td>string</td><td>"vscode/1.96.0"</td><td>Value of the <code>editor-version</code> header Copilot requires.</td></tr>
+            <tr><td>ai.copilot.editorPluginVersion</td><td>string</td><td>"copilot/1.155.0"</td><td>Value of the <code>editor-plugin-version</code> header.</td></tr>
+            <tr><td>ai.copilot.integrationId</td><td>string</td><td>"vscode-chat"</td><td>Value of the <code>copilot-integration-id</code> header.</td></tr>
+            <tr><td>ai.copilot.openaiIntent</td><td>string</td><td>"conversation-panel"</td><td>Value of the <code>openai-intent</code> header.</td></tr>
+            <tr><td>ai.openaiApiKey, ai.openaiModel, ai.openaiBaseUrl</td><td>string</td><td>""</td><td>Deprecated aliases of <code>ai.openai.apiKey</code>, <code>ai.openai.model</code> and <code>ai.openai.baseUrl</code>, kept for older config files. The new keys win when both are set.</td></tr>
           </tbody>
         </table>
       </div>
@@ -510,8 +553,8 @@
       <div class="callout info">
         <span class="callout-icon">💡</span>
         <div class="callout-body">
-          <strong>Used by AI mode</strong>
-          In <code>ai</code> mode, saved responses are checked first. If none match, go-virtual asks the configured AI provider for a structured response and records it for replay.
+          <strong>Check the provider</strong>
+          <code>GET /_api/ai/status</code> returns the selected provider and model and whether it is configured. The Copilot header keys only need changing if GitHub starts refusing the defaults.
         </div>
       </div>
     </div>
@@ -605,6 +648,7 @@
   <span class="key">defaultTimeoutMs</span><span class="op">:</span> <span class="num">100</span>
 
 <span class="key">session</span><span class="op">:</span>
+  <span class="key">storeType</span><span class="op">:</span> <span class="str">"memory"</span>
   <span class="key">headerName</span><span class="op">:</span> <span class="str">"X-Virtual-Session-Id"</span>
   <span class="key">inactivityTimeout</span><span class="op">:</span> <span class="str">"30m"</span>
   <span class="key">maxSessions</span><span class="op">:</span> <span class="num">10000</span>
@@ -630,8 +674,10 @@
     <span class="key">maxAgeSeconds</span><span class="op">:</span> <span class="num">86400</span>
 
 <span class="key">ai</span><span class="op">:</span>
-  <span class="key">openaiApiKey</span><span class="op">:</span> <span class="str">""</span>
-  <span class="key">openaiModel</span><span class="op">:</span> <span class="str">""</span>
+  <span class="key">provider</span><span class="op">:</span> <span class="str">"openai"</span>
+  <span class="key">openai</span><span class="op">:</span>
+    <span class="key">apiKey</span><span class="op">:</span> <span class="str">""</span>
+    <span class="key">model</span><span class="op">:</span> <span class="str">"gpt-4o-mini"</span>
 
 <span class="key">branding</span><span class="op">:</span>
   <span class="key">appTitle</span><span class="op">:</span> <span class="str">""</span>
@@ -659,12 +705,20 @@
             <tr><td>GOVIRTUAL_STORAGE_MONGO_URI</td><td>storage.mongo.uri</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_DATABASE</td><td>storage.mongo.database</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_COLLECTIONPREFIX</td><td>storage.mongo.collectionPrefix</td></tr>
+            <tr><td>GOVIRTUAL_STORAGE_MONGO_STARTUP_RETRY_SECONDS</td><td>storage.mongo.startupRetrySeconds</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_SYNC_MODE</td><td>storage.mongo.sync.mode</td></tr>
             <tr><td>GOVIRTUAL_STORAGE_MONGO_SYNC_POLLINTERVALSECONDS</td><td>storage.mongo.sync.pollIntervalSeconds</td></tr>
             <tr><td>GOVIRTUAL_LOGGING_LEVEL</td><td>logging.level</td></tr>
             <tr><td>GOVIRTUAL_LOGGING_FORMAT</td><td>logging.format</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_STORETYPE</td><td>session.storeType</td></tr>
             <tr><td>GOVIRTUAL_SESSION_HEADERNAME</td><td>session.headerName</td></tr>
             <tr><td>GOVIRTUAL_SESSION_INACTIVITYTIMEOUT</td><td>session.inactivityTimeout</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_MAXSESSIONS</td><td>session.maxSessions</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_REDIS_ADDR</td><td>session.redis.addr</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_REDIS_USERNAME</td><td>session.redis.username</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_REDIS_PASSWORD</td><td>session.redis.password</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_REDIS_DB</td><td>session.redis.db</td></tr>
+            <tr><td>GOVIRTUAL_SESSION_REDIS_KEYPREFIX</td><td>session.redis.keyPrefix</td></tr>
             <tr><td>GOVIRTUAL_PROXY_TIMEOUTSECONDS</td><td>proxy.timeoutSeconds</td></tr>
             <tr><td>GOVIRTUAL_MCP_ENABLED</td><td>mcp.enabled</td></tr>
             <tr><td>GOVIRTUAL_MCP_TOKEN</td><td>mcp.token</td></tr>
@@ -680,8 +734,19 @@
             <tr><td>GOVIRTUAL_CORS_MOCK_EXPOSED_HEADERS</td><td>cors.mock.exposedHeaders (comma-separated)</td></tr>
             <tr><td>GOVIRTUAL_CORS_MOCK_ALLOW_CREDENTIALS</td><td>cors.mock.allowCredentials</td></tr>
             <tr><td>GOVIRTUAL_CORS_MOCK_MAX_AGE_SECONDS</td><td>cors.mock.maxAgeSeconds</td></tr>
-            <tr><td>GOVIRTUAL_AI_OPENAIAPIKEY</td><td>ai.openaiApiKey</td></tr>
-            <tr><td>GOVIRTUAL_AI_OPENAIMODEL</td><td>ai.openaiModel</td></tr>
+            <tr><td>GOVIRTUAL_AI_PROVIDER</td><td>ai.provider</td></tr>
+            <tr><td>GOVIRTUAL_AI_HTTPPROXY</td><td>ai.httpProxy</td></tr>
+            <tr><td>GOVIRTUAL_AI_OPENAI_APIKEY</td><td>ai.openai.apiKey</td></tr>
+            <tr><td>GOVIRTUAL_AI_OPENAI_MODEL</td><td>ai.openai.model</td></tr>
+            <tr><td>GOVIRTUAL_AI_OPENAI_BASEURL</td><td>ai.openai.baseUrl</td></tr>
+            <tr><td>GOVIRTUAL_AI_CLAUDE_APIKEY</td><td>ai.claude.apiKey</td></tr>
+            <tr><td>GOVIRTUAL_AI_CLAUDE_MODEL</td><td>ai.claude.model</td></tr>
+            <tr><td>GOVIRTUAL_AI_CLAUDE_BASEURL</td><td>ai.claude.baseUrl</td></tr>
+            <tr><td>GOVIRTUAL_AI_CLAUDE_APIVERSION</td><td>ai.claude.apiVersion</td></tr>
+            <tr><td>GOVIRTUAL_AI_COPILOT_OAUTHTOKEN</td><td>ai.copilot.oauthToken</td></tr>
+            <tr><td>GOVIRTUAL_AI_COPILOT_MODEL</td><td>ai.copilot.model</td></tr>
+            <tr><td>GOVIRTUAL_AI_OPENAIAPIKEY</td><td>ai.openaiApiKey (deprecated)</td></tr>
+            <tr><td>GOVIRTUAL_AI_OPENAIMODEL</td><td>ai.openaiModel (deprecated)</td></tr>
           </tbody>
         </table>
       </div>
@@ -719,7 +784,7 @@ go-virtual serve --port 3000 --config config.yaml
       <span>go-virtual — MIT License</span>
       <div class="prev-next">
         <a href="admin-api.html">&#8592; Admin API</a>
-        <a href="index.html">Back to Overview &#8594;</a>
+        <a href="mcp.html">MCP Server &#8594;</a>
       </div>
     </footer>
   </main>

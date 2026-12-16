@@ -42,9 +42,13 @@
       <a href="templating.html"><span class="nav-icon">✏️</span>Templating &amp; Conditions</a>
       <a href="scripting.html"><span class="nav-icon">⚡</span>Starlark Scripting</a>
       <a href="sessions-and-store.html"><span class="nav-icon">🗄️</span>Sessions &amp; Store</a>
+      <a href="collection-mappings.html"><span class="nav-icon">🗃️</span>Collection Mappings</a>
+      <a href="collection-responses.html"><span class="nav-icon">🧾</span>Collection Responses</a>
+      <a href="validation-rules.html"><span class="nav-icon">✅</span>Validation Rules</a>
       <a href="state-machines.html"><span class="nav-icon">🔁</span>State Machines</a>
       <a href="tracing-and-metrics.html"><span class="nav-icon">📡</span>Tracing &amp; Metrics</a>
       <a href="proxy-mode.html"><span class="nav-icon">🔀</span>Proxy Mode</a>
+      <a href="ai-mode.html"><span class="nav-icon">✨</span>AI Mode</a>
     </div>
     <div class="nav-section">
       <div class="nav-section-label">Deployment</div>
@@ -62,7 +66,7 @@
     <div class="page-header">
       <div class="breadcrumb"><a href="index.html">go-virtual</a> / Admin API Reference</div>
       <h1>Admin API Reference</h1>
-      <p class="lead">Complete reference for all REST endpoints under <code>/_api/</code>. All endpoints return JSON. All write operations accept <code>Content-Type: application/json</code>.</p>
+      <p class="lead">Every REST endpoint under <code>/_api/</code>. Endpoints return JSON unless noted. Write endpoints take <code>Content-Type: application/json</code>.</p>
     </div>
 
     <div class="toc">
@@ -73,16 +77,23 @@
         <li><a href="#specs-api">Specs</a></li>
         <li><a href="#operations-api">Operations</a></li>
         <li><a href="#responses-api">Responses</a></li>
+        <li><a href="#tags-api">Tags</a></li>
         <li><a href="#scripts-api">Scripts</a></li>
         <li><a href="#bindings-api">Script Bindings</a></li>
+        <li><a href="#mappings-api">Collection Mappings</a></li>
+        <li><a href="#validations-api">Validation Rules</a></li>
         <li><a href="#state-machines-api">State Machines</a></li>
         <li><a href="#pipeline-api">Pipeline</a></li>
+        <li><a href="#ai-api">AI</a></li>
+        <li><a href="#ai-scenarios-api">AI Scenarios</a></li>
         <li><a href="#store-api">Global Store</a></li>
+        <li><a href="#collections-api">Collections</a></li>
         <li><a href="#sessions-api">Sessions</a></li>
         <li><a href="#traces-api">Traces</a></li>
         <li><a href="#stats-api">Statistics</a></li>
-        <li><a href="#metrics-api">Prometheus Metrics</a></li>
+        <li><a href="#archives-api">Archives</a></li>
         <li><a href="#system-api">System</a></li>
+        <li><a href="#metrics-api">Health and Prometheus Metrics</a></li>
         <li><a href="#errors">Error Responses</a></li>
       </ul>
     </div>
@@ -91,7 +102,7 @@
       <span class="callout-icon">ℹ️</span>
       <div class="callout-body">
         <strong>Base URL</strong>
-        All endpoints are relative to <code>http://&lt;host&gt;:&lt;port&gt;/_api</code>. In headless mode (<code>--headless</code>), all <code>/_api/</code> endpoints are disabled.
+        All endpoints are relative to <code>http://&lt;host&gt;:&lt;port&gt;/_api</code>. In headless mode (<code>--headless</code>), all <code>/_api/</code> endpoints are disabled; <code>/_health</code> and <code>/_prometheus</code> stay.
       </div>
     </div>
 
@@ -113,7 +124,7 @@
         <li>A <code>rev</code> query parameter on a <code>DELETE</code>: <code>DELETE /_api/responses/r1?rev=3</code>.</li>
       </ul>
       <p>When both are present, <code>If-Match</code> wins. If the record's current revision is different, nothing is changed and the server answers <code>409 Conflict</code> with the record and its current revision (<code>rev</code> is left out if the record has been deleted):</p>
-      <pre><code>HTTP/1.1 409 Conflict
+      <pre><code>HTTP/<span class="num">1.1</span> <span class="num">409</span> Conflict
 
 {
   <span class="key">"error"</span>: <span class="str">"changed by someone else: storage: revision conflict: response/r1 is at rev 4, expected 3"</span>,
@@ -124,9 +135,9 @@
 </code></pre>
       <p>Read the record again, reapply your change and retry. A write without any revision is not checked: the last write wins. The check is made by the storage backend, so it also holds between several instances sharing one MongoDB database.</p>
       <pre><code><span class="cm"># Update a response only if nobody changed it since rev 3</span>
-curl -X PUT http://localhost:8080/_api/responses/r1 \
-  -H 'Content-Type: application/json' -H 'If-Match: "3"' \
-  -d '{"name":"OK","statusCode":200,"body":"{}"}'
+curl -X PUT http://localhost:<span class="num">8080</span>/_api/responses/r1 \
+  -H 'Content-Type: application/json' -H 'If-Match: <span class="str">"3"</span>' \
+  -d '{<span class="key">"name"</span>:<span class="str">"OK"</span>,<span class="key">"statusCode"</span>:<span class="num">200</span>,<span class="key">"body"</span>:<span class="str">"{}"</span>}'
 </code></pre>
       <p>Deletes cascade: deleting a spec also deletes its responses, operation settings, script bindings, collection mappings, validation rules, state machines and state machine bindings; deleting a response deletes its bindings and mappings; deleting a state machine deletes its bindings; deleting a script deletes its bindings; deleting a tag removes it from every spec's enabled tags and moves the responses that had it to the <code>default</code> tag. All of it is one change.</p>
     </div>
@@ -139,23 +150,21 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs</div>
-          <div class="desc">List all uploaded specs.</div>
+          <div class="desc">List all specs. The list leaves out each spec's <code>content</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/specs</div>
-          <div class="desc">Upload a new OpenAPI 3 spec.</div>
+          <div class="desc">Upload an OpenAPI 3 document. <code>201</code> with the spec; <code>400</code> if the content does not parse. Set the backend afterwards with <code>PUT …/backend</code>.</div>
         </div>
       </div>
-      <pre><code><span class="cm">// Request body</span>
-{
-  <span class="key">"name"</span>: <span class="str">"string"</span>,          <span class="cm">// Required. Display name</span>
-  <span class="key">"content"</span>: <span class="str">"string"</span>,       <span class="cm">// Required. YAML or JSON OpenAPI 3 content</span>
-  <span class="key">"basePath"</span>: <span class="str">"string"</span>,     <span class="cm">// Optional. Mount path prefix</span>
-  <span class="key">"backendUri"</span>: <span class="str">"string"</span>    <span class="cm">// Optional. Upstream backend URL</span>
+      <pre><code>{
+  <span class="key">"name"</span>: <span class="str">"Pet Store"</span>,           <span class="cm">// Required. Display name</span>
+  <span class="key">"content"</span>: <span class="str">"openapi: 3.0.0 …"</span>, <span class="cm">// Required. YAML or JSON OpenAPI 3 document</span>
+  <span class="key">"basePath"</span>: <span class="str">"/petstore"</span>,       <span class="cm">// Optional. Mount path prefix</span>
+  <span class="key">"description"</span>: <span class="str">"string"</span>        <span class="cm">// Optional</span>
 }
 </code></pre>
 
@@ -163,73 +172,118 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs/:id</div>
-          <div class="desc">Get a single spec by ID.</div>
+          <div class="desc">Get a spec, with its content.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id</div>
-          <div class="desc">Update a spec (re-parse operations with new content).</div>
+          <div class="desc">Change spec settings. Every field is optional; the ones you send are changed. Content changes go through <a href="#reimport-api">re-import</a>.</div>
         </div>
       </div>
-
+      <pre><code>{
+  <span class="key">"name"</span>: <span class="str">"string"</span>, <span class="key">"basePath"</span>: <span class="str">"/v2"</span>, <span class="key">"description"</span>: <span class="str">"string"</span>,
+  <span class="key">"enabled"</span>: <span class="kw">true</span>, <span class="key">"tracing"</span>: <span class="kw">true</span>, <span class="key">"useExampleFallback"</span>: <span class="kw">true</span>,
+  <span class="key">"signatureHeaders"</span>: [<span class="str">"X-Tenant"</span>],
+  <span class="key">"mode"</span>: <span class="str">"standard"</span>,            <span class="cm">// standard | ai | proxy (same as PUT …/mode)</span>
+  <span class="key">"backendUri"</span>: <span class="str">"https://api.example.com"</span>,
+  <span class="key">"modePolicy"</span>: { … },            <span class="cm">// see PUT …/mode-policy</span>
+  <span class="key">"rev"</span>: <span class="num">3</span>
+}
+</code></pre>
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/specs/:id</div>
-          <div class="desc">Delete a spec and all its associated operations and responses.</div>
+          <div class="desc">Delete a spec and everything attached to it (see the cascade above).</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/enable</div>
-          <div class="desc">Enable a spec (makes its operations active).</div>
+          <div class="desc">Enable a spec: its operations are routed.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/disable</div>
-          <div class="desc">Disable a spec (operations stop responding).</div>
+          <div class="desc">Disable a spec: its operations stop responding.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/tracing</div>
-          <div class="desc">Toggle tracing for a spec.</div>
+          <div class="desc">Turn tracing on or off. Body <code>{"enabled": true}</code>. Returns <code>{"tracing": true}</code>.</div>
         </div>
       </div>
-      <pre><code>{ <span class="key">"enabled"</span>: <span class="kw">true</span> }
-</code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/example-fallback</div>
-          <div class="desc">Enable or disable OpenAPI example/default fallback for standard mode.</div>
+          <div class="desc">Turn the OpenAPI example fallback on or off. Body <code>{"enabled": true}</code>. Returns <code>{"useExampleFallback": true}</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/backend</div>
-          <div class="desc">Set or clear the upstream backend URI for proxy mode.</div>
+          <div class="desc">Set or clear the upstream backend for proxy mode. Body <code>{"backendUri": "https://api.example.com"}</code>. Returns <code>{"backendUri", "proxyMode"}</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:id/mode</div>
-          <div class="desc">Select the spec mode: <code>standard</code>, <code>ai</code>, or <code>proxy</code>.</div>
+          <div class="desc">Select one fallback mode: <code>standard</code>, <code>ai</code> or <code>proxy</code>. Body <code>{"mode": "proxy"}</code>. <code>proxy</code> needs a backend URI and <code>ai</code> a configured AI provider; otherwise <code>400</code>. Returns <code>{"mode", "proxyMode"}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/proxy-mode</div>
+          <div class="desc">Turn proxy mode on or off without touching AI. Body <code>{"enabled": true}</code>. Returns <code>{"proxyMode": true}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/mode-policy</div>
+          <div class="desc">The effective mode policy: <code>{"modePolicy": {…}}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/mode-policy</div>
+          <div class="desc">Replace the mode policy. AI and proxy can each be on, with conditions that decide when they apply. See <a href="proxy-mode.html">Proxy Mode</a> and <a href="ai-mode.html">AI Mode</a>.</div>
+        </div>
+      </div>
+      <pre><code>{
+  <span class="key">"modePolicy"</span>: {
+    <span class="key">"ai"</span>:    { <span class="key">"enabled"</span>: <span class="kw">true</span>, <span class="key">"conditions"</span>: [ … ] },        <span class="cm">// or "conditionTree"</span>
+    <span class="key">"proxy"</span>: { <span class="key">"enabled"</span>: <span class="kw">true</span>, <span class="key">"disableRecording"</span>: <span class="kw">false</span>,
+               <span class="key">"conditionTree"</span>: { <span class="key">"operator"</span>: <span class="str">"AND"</span>, <span class="key">"children"</span>: [ … ] } }
+  },
+  <span class="key">"rev"</span>: <span class="num">4</span>
+}
+</code></pre>
+      <p>Conditions use the <a href="#condition-schema">condition object</a>; <code>signature</code> conditions are refused here. When both modes are on and their conditions match, proxy runs first (step ⑤ of the pipeline), and AI only answers requests no response config matched.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/tags</div>
+          <div class="desc">The tags enabled on the spec: <code>{"enabledTags": ["default", "happy-path"]}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/tags</div>
+          <div class="desc">Set the enabled tags. Body <code>{"tags": ["default", "errors"], "rev": 5}</code>. Only responses with an enabled tag are matched.</div>
         </div>
       </div>
 
@@ -245,15 +299,15 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
       </div>
       <pre><code><span class="cm">// Request body (preview and apply)</span>
 {
-  <span class="key">"content"</span>: <span class="str">"string"</span>,           <span class="cm">// Required. New YAML or JSON content</span>
+  <span class="key">"content"</span>: <span class="str">"string"</span>,             <span class="cm">// Required. New YAML or JSON content</span>
   <span class="key">"renames"</span>: [{ <span class="key">"fromId"</span>: <span class="str">"old op id"</span>, <span class="key">"toMethod"</span>: <span class="str">"GET"</span>, <span class="key">"toPath"</span>: <span class="str">"/users/{userId}"</span> }],
-  <span class="key">"rejectRenames"</span>: [<span class="str">"old op id"</span>],   <span class="cm">// Don't match these automatically</span>
+  <span class="key">"rejectRenames"</span>: [<span class="str">"old op id"</span>],  <span class="cm">// Don't match these automatically</span>
   <span class="cm">// Apply only:</span>
-  <span class="key">"rev"</span>: <span class="num">7</span>,                       <span class="cm">// Spec revision from the preview (or If-Match)</span>
+  <span class="key">"rev"</span>: <span class="num">7</span>,                        <span class="cm">// Spec revision from the preview (or If-Match)</span>
   <span class="key">"planHash"</span>: <span class="str">"sha256:…"</span>,          <span class="cm">// From the preview; 409 if the plan changed</span>
   <span class="key">"removedPolicy"</span>: <span class="str">"orphan"</span>,       <span class="cm">// "orphan" (default) or "delete"</span>
-  <span class="key">"updateInfo"</span>: <span class="kw">true</span>,               <span class="cm">// Take version, and unedited name/description, from the document</span>
-  <span class="key">"rewritePathParams"</span>: <span class="kw">false</span>        <span class="cm">// Rename path-param references for the staleParamRef warnings</span>
+  <span class="key">"updateInfo"</span>: <span class="kw">true</span>,              <span class="cm">// Take version, and unedited name/description, from the document</span>
+  <span class="key">"rewritePathParams"</span>: <span class="kw">false</span>       <span class="cm">// Rename path-param references for the staleParamRef warnings</span>
 }
 
 <span class="cm">// Preview response</span>
@@ -268,10 +322,10 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
       <span class="key">"changes"</span>: [<span class="str">"path"</span>, <span class="str">"declaredPathParams"</span>], <span class="key">"paramRenames"</span>: { <span class="key">"id"</span>: <span class="str">"petId"</span> },
       <span class="key">"attached"</span>: { <span class="key">"responses"</span>: <span class="num">2</span>, <span class="key">"scriptBindings"</span>: <span class="num">1</span>, <span class="key">"collectionMappings"</span>: <span class="num">0</span>, <span class="key">"validationRules"</span>: <span class="num">0</span>, <span class="key">"stateMachineBindings"</span>: <span class="num">0</span>, <span class="key">"signatureConfig"</span>: <span class="kw">true</span>, <span class="key">"recordedResponses"</span>: <span class="num">0</span> } }
   ],
-  <span class="key">"ambiguous"</span>: [],                  <span class="cm">// Groups no rule could pair: { by, old: [...], new: [...] }</span>
-  <span class="key">"keptOrphans"</span>: [],                <span class="cm">// Existing orphans that stay orphaned</span>
-  <span class="key">"lost"</span>: { <span class="key">"responses"</span>: <span class="num">1</span>, <span class="cm">…</span> },        <span class="cm">// What removedPolicy "delete" would delete</span>
-  <span class="key">"warnings"</span>: [                     <span class="cm">// What the change may break; never blocks it</span>
+  <span class="key">"ambiguous"</span>: [],                 <span class="cm">// Groups no rule could pair: { by, old: [...], new: [...] }</span>
+  <span class="key">"keptOrphans"</span>: [],               <span class="cm">// Existing orphans that stay orphaned</span>
+  <span class="key">"lost"</span>: { <span class="key">"responses"</span>: <span class="num">1</span>, … },   <span class="cm">// What removedPolicy "delete" would delete</span>
+  <span class="key">"warnings"</span>: [                    <span class="cm">// What the change may break; never blocks it</span>
     { <span class="key">"operation"</span>: <span class="str">"GET /pets/{petId}"</span>, <span class="key">"newId"</span>: <span class="str">"…"</span>, <span class="key">"kind"</span>: <span class="str">"staleParamRef"</span>,
       <span class="key">"source"</span>: <span class="str">"path"</span>, <span class="key">"param"</span>: <span class="str">"id"</span>, <span class="key">"renamedTo"</span>: <span class="str">"petId"</span>,
       <span class="key">"message"</span>: <span class="str">"2 items still use path param \"id\", now \"petId\". …"</span>,
@@ -302,7 +356,6 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
           <div class="desc">Apply the plan in one change. Returns the updated spec with an applied <code>summary</code> and <code>rewritten</code>, the number of records <code>rewritePathParams</code> changed. The replaced content is kept in the spec's <code>previousContent</code> (with <code>previousContentAt</code>; the spec list leaves the content out); re-import it to undo. Removed operations with nothing attached are dropped rather than orphaned. <code>409</code> with the current spec <code>rev</code> if the spec changed, or <code>409</code> with <code>"kind": "plan"</code> and a fresh <code>preview</code> if the plan differs from <code>planHash</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
@@ -310,7 +363,6 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
           <div class="desc">An orphaned operation (listed in the spec's <code>orphanedOperations</code>) with its responses, script bindings, collection mappings, validation rules and signature config.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
@@ -318,7 +370,6 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
           <div class="desc">Move an orphan's configuration to an operation of the spec and remove the orphan. Body: <code>{"operationId": "…", "rev": 8}</code>. Configuration the operation already has stays; so do its signature settings.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
@@ -331,52 +382,71 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- Operations API -->
     <div class="section" id="operations-api">
       <h2>Operations</h2>
+      <p>Operations come from the spec's content; they cannot be created or deleted on their own. Their editable part is the signature configuration.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs/:specId/operations</div>
-          <div class="desc">List all operations for a spec.</div>
+          <div class="desc">List a spec's operations.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/operations/:id</div>
-          <div class="desc">Get a single operation by ID.</div>
+          <div class="desc">Get an operation.</div>
         </div>
       </div>
-
-      <div class="endpoint">
-        <div class="method"><span class="badge badge-get">GET</span></div>
-        <div>
-          <div class="path">/_api/operations/:id/signature</div>
-          <div class="desc">Get the request signature configuration for an operation.</div>
-        </div>
-      </div>
-
-      <div class="endpoint">
-        <div class="method"><span class="badge badge-put">PUT</span></div>
-        <div>
-          <div class="path">/_api/operations/:id/signature</div>
-          <div class="desc">Update the request signature configuration for an operation.</div>
-        </div>
-      </div>
-
-      <h3>Operation response object</h3>
       <pre><code>{
   <span class="key">"id"</span>: <span class="str">"op_abc"</span>,
   <span class="key">"specId"</span>: <span class="str">"spec_xyz"</span>,
   <span class="key">"operationId"</span>: <span class="str">"getPet"</span>,
   <span class="key">"method"</span>: <span class="str">"GET"</span>,
   <span class="key">"path"</span>: <span class="str">"/pets/{id}"</span>,
+  <span class="key">"fullPath"</span>: <span class="str">"/petstore/pets/{id}"</span>,   <span class="cm">// with the spec's basePath</span>
   <span class="key">"summary"</span>: <span class="str">"Get a pet by ID"</span>,
+  <span class="key">"description"</span>: <span class="str">"string"</span>,
   <span class="key">"tags"</span>: [<span class="str">"pets"</span>],
-  <span class="key">"responseCount"</span>: <span class="num">2</span>,
-  <span class="key">"scriptBindingCount"</span>: <span class="num">1</span>
+  <span class="key">"signatureConfig"</span>: { … },            <span class="cm">// when one is set</span>
+  <span class="key">"declaredPathParams"</span>: [<span class="str">"id"</span>],        <span class="cm">// also declaredQueryParams, declaredHeaderParams, declaredBodyFields</span>
+  <span class="key">"hasRequestBody"</span>: <span class="kw">false</span>,
+  <span class="key">"rev"</span>: <span class="num">1</span>
 }
 </code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/signature</div>
+          <div class="desc">The request signature configuration: which path and query parameters, headers and body paths go into the signature. See <a href="proxy-mode.html#signatures">Request Signatures</a>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/signature</div>
+          <div class="desc">Replace the signature configuration. Send <code>"signatureConfig": null</code> to go back to the defaults.</div>
+        </div>
+      </div>
+      <pre><code>{
+  <span class="key">"signatureConfig"</span>: {
+    <span class="key">"pathParams"</span>: [<span class="str">"id"</span>],
+    <span class="key">"queryParams"</span>: [<span class="str">"lang"</span>],
+    <span class="key">"headersConfigured"</span>: <span class="kw">true</span>,
+    <span class="key">"headers"</span>: [<span class="str">"X-Tenant"</span>],
+    <span class="key">"includeBody"</span>: <span class="kw">false</span>,
+    <span class="key">"bodyJsonPaths"</span>: [<span class="str">"order.id"</span>]
+  },
+  <span class="key">"rev"</span>: <span class="num">2</span>
+}
+</code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/spec-examples</div>
+          <div class="desc">The responses the OpenAPI document declares for the operation, one entry per status code or named example: <code>[{statusCode, description, contentType, bodyExample, schemaHint, exampleName, exampleSummary}]</code>. The UI uses them to start a response from the spec.</div>
+        </div>
+      </div>
     </div>
 
     <!-- Responses API -->
@@ -387,90 +457,142 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/operations/:operationId/responses</div>
-          <div class="desc">List all response configs for an operation, ordered by priority.</div>
+          <div class="desc">List an operation's response configs, by priority.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/operations/:operationId/responses</div>
-          <div class="desc">Create a new response config for an operation.</div>
+          <div class="desc">Create a response config. <code>201</code> with the record.</div>
         </div>
       </div>
-      <pre><code><span class="cm">// Request body</span>
-{
+      <pre><code>{
   <span class="key">"name"</span>: <span class="str">"string"</span>,          <span class="cm">// Required</span>
-  <span class="key">"priority"</span>: <span class="num">0</span>,             <span class="cm">// Required. Lower = evaluated first</span>
-  <span class="key">"statusCode"</span>: <span class="num">200</span>,         <span class="cm">// Required</span>
-  <span class="key">"headers"</span>: {},              <span class="cm">// Optional. Key-value pairs (values are templates)</span>
-  <span class="key">"body"</span>: <span class="str">"string"</span>,          <span class="cm">// Optional. Response body (template)</span>
-  <span class="key">"conditions"</span>: [],          <span class="cm">// Optional. Array of condition objects</span>
-  <span class="key">"delay"</span>: <span class="num">0</span>,                <span class="cm">// Optional. Artificial delay in ms</span>
-  <span class="key">"tag"</span>: <span class="str">"default"</span>         <span class="cm">// Optional. Tag for organization</span>
+  <span class="key">"description"</span>: <span class="str">"string"</span>,
+  <span class="key">"priority"</span>: <span class="num">0</span>,             <span class="cm">// Lower = matched first</span>
+  <span class="key">"statusCode"</span>: <span class="num">200</span>,         <span class="cm">// Default 200</span>
+  <span class="key">"headers"</span>: {},             <span class="cm">// Values are templates</span>
+  <span class="key">"body"</span>: <span class="str">"string"</span>,          <span class="cm">// Template</span>
+  <span class="key">"conditions"</span>: [],          <span class="cm">// Condition objects, all must match …</span>
+  <span class="key">"conditionTree"</span>: <span class="kw">null</span>,     <span class="cm">// … or one AND/OR/NOT tree instead</span>
+  <span class="key">"delay"</span>: <span class="num">0</span>,                <span class="cm">// Artificial delay in ms</span>
+  <span class="key">"enabled"</span>: <span class="kw">true</span>,
+  <span class="key">"tag"</span>: <span class="str">"default"</span>,          <span class="cm">// One tag; must exist</span>
+  <span class="key">"kind"</span>: <span class="str">"collection"</span>,      <span class="cm">// Optional. Omit for a template response</span>
+  <span class="key">"collectionResponse"</span>: { … } <span class="cm">// With kind "collection": see Collection Responses</span>
 }
 </code></pre>
-
+      <p>A <a href="collection-responses.html">collection response</a> builds its body from a collection query instead of a template.</p>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/responses/:id</div>
-          <div class="desc">Get a single response config.</div>
+          <div class="desc">Get a response config.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/responses/:id</div>
-          <div class="desc">Update a response config.</div>
+          <div class="desc">Replace a response config (same body as create, plus <code>rev</code>).</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/responses/:id</div>
-          <div class="desc">Delete a response config.</div>
+          <div class="desc">Delete a response config and its bindings and mappings.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/responses/:id/priority</div>
-          <div class="desc">Update only the priority of a response config.</div>
-        </div>
-      </div>
-      <pre><code>{ <span class="key">"priority"</span>: <span class="num">5</span> }
-</code></pre>
-
-      <h3>Condition object schema</h3>
-      <pre><code>{
-  <span class="key">"source"</span>: <span class="str">"path"</span> <span class="op">|</span> <span class="str">"query"</span> <span class="op">|</span> <span class="str">"header"</span> <span class="op">|</span> <span class="str">"body"</span> <span class="op">|</span> <span class="str">"signature"</span>,
-  <span class="key">"key"</span>: <span class="str">"string"</span>,
-  <span class="key">"operator"</span>: <span class="str">"eq"</span> <span class="op">|</span> <span class="str">"ne"</span> <span class="op">|</span> <span class="str">"gt"</span> <span class="op">|</span> <span class="str">"lt"</span> <span class="op">|</span> <span class="str">"gte"</span> <span class="op">|</span> <span class="str">"lte"</span>
-    <span class="op">|</span> <span class="str">"contains"</span> <span class="op">|</span> <span class="str">"notContains"</span> <span class="op">|</span> <span class="str">"startsWith"</span> <span class="op">|</span> <span class="str">"endsWith"</span>
-    <span class="op">|</span> <span class="str">"exists"</span> <span class="op">|</span> <span class="str">"notExists"</span> <span class="op">|</span> <span class="str">"regex"</span>,
-  <span class="key">"value"</span>: <span class="str">"string"</span>   <span class="cm">// Not required for "exists"/"notExists"</span>
-}
-</code></pre>
-    </div>
-
-    <div class="section" id="ai-api">
-      <h2>AI</h2>
-      <div class="endpoint">
-        <div class="method"><span class="badge badge-get">GET</span></div>
-        <div>
-          <div class="path">/_api/ai/status</div>
-          <div class="desc">Return whether AI-backed generation is configured and available.</div>
+          <div class="desc">Change only the priority. Body <code>{"priority": 5}</code>.</div>
         </div>
       </div>
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
-          <div class="path">/_api/scripts/ai-generate</div>
-          <div class="desc">Generate a script draft with AI.</div>
+          <div class="path">/_api/responses/:id/clone</div>
+          <div class="desc">Copy a response config with its script bindings and collection mappings. Body <code>{"name": "Copy of OK"}</code>; the name is required. Signature conditions are left out and the copy's origin is <code>manual</code>. <code>201</code> with the copy.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/collection-responses/preview</div>
+          <div class="desc">Render a collection response against example request values, without saving it. Use it to try filters and templates.</div>
+        </div>
+      </div>
+      <pre><code><span class="cm">// Request</span>
+{
+  <span class="key">"statusCode"</span>: <span class="num">200</span>,
+  <span class="key">"collectionResponse"</span>: { … },
+  <span class="key">"request"</span>: {
+    <span class="key">"pathParams"</span>: { <span class="key">"id"</span>: <span class="str">"42"</span> },
+    <span class="key">"queryParams"</span>: { <span class="key">"status"</span>: [<span class="str">"open"</span>] },
+    <span class="key">"headers"</span>: { <span class="key">"X-Tenant"</span>: [<span class="str">"acme"</span>] },
+    <span class="key">"body"</span>: <span class="str">"{\"name\":\"Rex\"}"</span>
+  }
+}
+
+<span class="cm">// Response</span>
+{ <span class="key">"rootKind"</span>: <span class="str">"object"</span>, <span class="key">"templateSource"</span>: <span class="str">"spec"</span>, <span class="key">"matched"</span>: <span class="kw">true</span>, <span class="key">"recordCount"</span>: <span class="num">1</span>,
+  <span class="key">"filter"</span>: { <span class="key">"id"</span>: <span class="str">"42"</span> }, <span class="key">"body"</span>: <span class="str">"{…}"</span>, <span class="key">"warnings"</span>: [] }
+</code></pre>
+
+      <h3 id="condition-schema">Condition object</h3>
+      <pre><code>{
+  <span class="key">"source"</span>: <span class="str">"header"</span>,    <span class="cm">// path | query | header | body | signature | script | collection | validation | state</span>
+  <span class="key">"key"</span>: <span class="str">"X-Tenant"</span>,     <span class="cm">// Parameter, header or JSON path; outputKey.field for pipeline output</span>
+  <span class="key">"operator"</span>: <span class="str">"eq"</span>,      <span class="cm">// eq, contains, regex, exists, gt, lt, gte, lte, startsWith, endsWith, date operators …</span>
+  <span class="key">"value"</span>: <span class="str">"acme"</span>,       <span class="cm">// Not needed for exists and the dateInPast / dateInFuture / dateToday operators</span>
+  <span class="key">"negate"</span>: <span class="kw">false</span>,       <span class="cm">// Inverts the result (instead of ne, notContains, notExists)</span>
+  <span class="key">"format"</span>: <span class="str">"2006-01-02"</span> <span class="cm">// Optional date layout for date operators</span>
+}
+
+<span class="cm">// A condition tree: AND / OR / NOT nodes, with a condition at each leaf</span>
+{ <span class="key">"operator"</span>: <span class="str">"OR"</span>, <span class="key">"children"</span>: [
+    { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"query"</span>, <span class="key">"key"</span>: <span class="str">"id"</span>, <span class="key">"operator"</span>: <span class="str">"eq"</span>, <span class="key">"value"</span>: <span class="str">"0"</span> } },
+    { <span class="key">"operator"</span>: <span class="str">"NOT"</span>, <span class="key">"children"</span>: [ { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"header"</span>, <span class="key">"key"</span>: <span class="str">"Authorization"</span>, <span class="key">"operator"</span>: <span class="str">"exists"</span> } } ] }
+] }
+</code></pre>
+      <p>Every source and operator is listed in <a href="templating.html#condition-sources">Condition sources</a> and <a href="templating.html#condition-operators">Condition operators</a>.</p>
+    </div>
+
+    <!-- Tags API -->
+    <div class="section" id="tags-api">
+      <h2>Tags</h2>
+      <p>Every response config has one tag. A spec matches only the responses whose tag it has enabled (<code>PUT /_api/specs/:id/tags</code>). The <code>default</code> tag always exists and cannot be created or deleted.</p>
+
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/tags</div>
+          <div class="desc">List tags.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/tags</div>
+          <div class="desc">Create a tag. Body <code>{"name": "errors", "description": "Error cases"}</code>. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/tags/:name</div>
+          <div class="desc">Change a tag's description. The name cannot be changed. Body <code>{"description": "…", "rev": 2}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/tags/:name</div>
+          <div class="desc">Delete a tag. Its responses move to <code>default</code> and it is removed from every spec's enabled tags.</div>
         </div>
       </div>
     </div>
@@ -478,58 +600,56 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- Scripts API -->
     <div class="section" id="scripts-api">
       <h2>Scripts</h2>
+      <p>Scripts are shared by all specs. Attach one to a spec, operation or response with a <a href="#bindings-api">script binding</a>. See <a href="scripting.html">Starlark Scripting</a>.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/scripts</div>
-          <div class="desc">List all scripts.</div>
+          <div class="desc">List scripts.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/scripts</div>
-          <div class="desc">Create a new script.</div>
+          <div class="desc">Create a script. A script that does not compile is refused with <code>422</code>.</div>
         </div>
       </div>
       <pre><code>{
-  <span class="key">"name"</span>: <span class="str">"string"</span>,
-  <span class="key">"source"</span>: <span class="str">"string"</span>,     <span class="cm">// Starlark code with def run(req)</span>
-  <span class="key">"timeoutMs"</span>: <span class="num">100</span>
+  <span class="key">"name"</span>: <span class="str">"string"</span>,            <span class="cm">// Required</span>
+  <span class="key">"description"</span>: <span class="str">"string"</span>,
+  <span class="key">"source"</span>: <span class="str">"def run(req):\n  return {}"</span>,
+  <span class="key">"timeout"</span>: <span class="num">100</span>,              <span class="cm">// ms</span>
+  <span class="key">"enabled"</span>: <span class="kw">true</span>
 }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/scripts/:id</div>
-          <div class="desc">Get a script by ID (includes source code).</div>
+          <div class="desc">Get a script, with its source.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/scripts/:id</div>
-          <div class="desc">Update a script. Invalidates the compiled cache.</div>
+          <div class="desc">Update a script.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/scripts/:id</div>
-          <div class="desc">Delete a script. Fails if the script has active bindings.</div>
+          <div class="desc">Delete a script and its bindings.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/scripts/validate</div>
-          <div class="desc">Validate Starlark syntax without saving.</div>
+          <div class="desc">Check Starlark syntax without saving.</div>
         </div>
       </div>
       <pre><code><span class="cm">// Request</span>
@@ -540,22 +660,22 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
 <span class="cm">// or</span>
 { <span class="key">"valid"</span>: <span class="kw">false</span>, <span class="key">"errors"</span>: [<span class="str">"line 1: syntax error"</span>] }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/scripts/:id/test</div>
-          <div class="desc">Execute a script with a mock request and return the output.</div>
+          <div class="desc">Run a stored script against a sample request. <code>specId</code> is optional; with it, the <code>state_machine</code> module works on a throwaway instance store.</div>
         </div>
       </div>
       <pre><code><span class="cm">// Request</span>
 {
-  <span class="key">"req"</span>: {
+  <span class="key">"input"</span>: {
     <span class="key">"path"</span>: { <span class="key">"id"</span>: <span class="str">"42"</span> },
     <span class="key">"query"</span>: { <span class="key">"debug"</span>: <span class="str">"true"</span> },
     <span class="key">"header"</span>: { <span class="key">"authorization"</span>: <span class="str">"Bearer test"</span> },
     <span class="key">"body"</span>: { <span class="key">"quantity"</span>: <span class="num">3</span> }
-  }
+  },
+  <span class="key">"specId"</span>: <span class="str">"spec_xyz"</span>
 }
 
 <span class="cm">// Response</span>
@@ -566,46 +686,311 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
   <span class="key">"error"</span>: <span class="str">""</span>
 }
 </code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/scripts/test-source</div>
+          <div class="desc">Run unsaved source the same way: <code>{"source": "…", "timeout": 100, "input": {…}, "specId": "…"}</code>. Same response.</div>
+        </div>
+      </div>
     </div>
 
     <!-- Bindings API -->
     <div class="section" id="bindings-api">
       <h2>Script Bindings</h2>
+      <p>A binding runs a script at one scope and stores its result under <code>outputKey</code>, read in templates as <code>{{.Script.&lt;outputKey&gt;.field}}</code> and in conditions with source <code>script</code>. The same routes exist at three scopes:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Scope</th><th>Base path</th></tr></thead>
+          <tbody>
+            <tr><td>Spec</td><td><code>/_api/specs/:id/scripts</code></td></tr>
+            <tr><td>Operation</td><td><code>/_api/operations/:id/scripts</code></td></tr>
+            <tr><td>Response</td><td><code>/_api/operations/:id/responses/:respId/scripts</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code><span class="cm">// Create / update body</span>
+{
+  <span class="key">"scriptId"</span>: <span class="str">"string"</span>,   <span class="cm">// Required</span>
+  <span class="key">"outputKey"</span>: <span class="str">"pricing"</span>, <span class="cm">// Required</span>
+  <span class="key">"order"</span>: <span class="num">0</span>,             <span class="cm">// Position in the scope's pipeline</span>
+  <span class="key">"enabled"</span>: <span class="kw">true</span>,
+  <span class="key">"rev"</span>: <span class="num">1</span>                <span class="cm">// Update only</span>
+}
+
+<span class="cm">// Reorder body: the new order of every binding in the scope</span>
+[ { <span class="key">"id"</span>: <span class="str">"binding-a"</span>, <span class="key">"order"</span>: <span class="num">0</span> }, { <span class="key">"id"</span>: <span class="str">"binding-b"</span>, <span class="key">"order"</span>: <span class="num">10</span> } ]
+</code></pre>
+
+      <h3>Spec scope</h3>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/scripts</div>
+          <div class="desc">List the spec's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/scripts</div>
+          <div class="desc">Bind a script to the spec. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/scripts/:bindingId</div>
+          <div class="desc">Update a binding.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/scripts/reorder</div>
+          <div class="desc">Set the order of the spec's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/scripts/:bindingId</div>
+          <div class="desc">Remove a binding.</div>
+        </div>
+      </div>
+
+      <h3>Operation scope</h3>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/scripts</div>
+          <div class="desc">List the operation's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/scripts</div>
+          <div class="desc">Bind a script to the operation. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/scripts/:bindingId</div>
+          <div class="desc">Update a binding.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/scripts/reorder</div>
+          <div class="desc">Set the order of the operation's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/scripts/:bindingId</div>
+          <div class="desc">Remove a binding.</div>
+        </div>
+      </div>
+
+      <h3>Response scope</h3>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/scripts</div>
+          <div class="desc">List the response's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/scripts</div>
+          <div class="desc">Bind a script to the response. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/scripts/:bindingId</div>
+          <div class="desc">Update a binding.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/scripts/reorder</div>
+          <div class="desc">Set the order of the response's bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/scripts/:bindingId</div>
+          <div class="desc">Remove a binding.</div>
+        </div>
+      </div>
+      <p>To order scripts together with the other step types, use the <a href="#pipeline-api">pipeline</a> routes.</p>
+    </div>
+
+    <!-- Collection mappings API -->
+    <div class="section" id="mappings-api">
+      <h2>Collection Mappings</h2>
+      <p>A mapping runs one operation (<code>insert</code>, <code>find-one</code>, <code>find-many</code>, <code>update</code>, <code>upsert</code>, <code>delete</code>) on a session collection and stores the result under <code>outputKey</code>: <code>{{.Collection.&lt;outputKey&gt;.*}}</code>, always with <code>_status</code>. See <a href="collection-mappings.html">Collection Mappings</a>.</p>
+      <pre><code><span class="cm">// Create / update body</span>
+{
+  <span class="key">"name"</span>: <span class="str">"Find pet"</span>,
+  <span class="key">"collectionName"</span>: <span class="str">"pets"</span>,      <span class="cm">// Required</span>
+  <span class="key">"operation"</span>: <span class="str">"find-one"</span>,       <span class="cm">// Required</span>
+  <span class="key">"filterRules"</span>: [               <span class="cm">// Which documents: field = value read from the request</span>
+    { <span class="key">"targetField"</span>: <span class="str">"id"</span>, <span class="key">"sourceType"</span>: <span class="str">"path"</span>, <span class="key">"sourceKey"</span>: <span class="str">"id"</span> }
+  ],
+  <span class="key">"dataRules"</span>: [                 <span class="cm">// What to write (insert, update, upsert)</span>
+    { <span class="key">"targetField"</span>: <span class="str">"name"</span>, <span class="key">"sourceType"</span>: <span class="str">"body"</span>, <span class="key">"sourceKey"</span>: <span class="str">"name"</span>,
+      <span class="key">"skipWhenMissing"</span>: <span class="kw">true</span>, <span class="key">"defaultValue"</span>: <span class="str">"\"unnamed\""</span> }
+  ],
+  <span class="key">"outputKey"</span>: <span class="str">"pet"</span>,            <span class="cm">// Required</span>
+  <span class="key">"order"</span>: <span class="num">10</span>,
+  <span class="key">"enabled"</span>: <span class="kw">true</span>,
+  <span class="key">"rev"</span>: <span class="num">1</span>                       <span class="cm">// Update only</span>
+}
+</code></pre>
+      <p><code>sourceType</code> is one of <code>path</code>, <code>query</code>, <code>header</code>, <code>body</code> (dot path), <code>session</code>, <code>store</code> or <code>literal</code> (<code>sourceKey</code> is the value). <code>defaultValue</code> is a JSON value, used when the source is missing; see <a href="collection-mappings.html#default-values">Default values</a>.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
-          <div class="path">/_api/operations/:operationId/scripts</div>
-          <div class="desc">List all script bindings for an operation.</div>
+          <div class="path">/_api/specs/:id/mappings</div>
+          <div class="desc">List the spec's mappings.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
-          <div class="path">/_api/operations/:operationId/scripts</div>
-          <div class="desc">Bind a script to an operation.</div>
+          <div class="path">/_api/specs/:id/mappings</div>
+          <div class="desc">Create a spec-level mapping. <code>201</code>.</div>
         </div>
       </div>
-      <pre><code>{
-  <span class="key">"scriptId"</span>: <span class="str">"string"</span>,
-  <span class="key">"outputKey"</span>: <span class="str">"string"</span>   <span class="cm">// Used in templates as {{.script.outputKey.field}}</span>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/mappings</div>
+          <div class="desc">List the operation's mappings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/mappings</div>
+          <div class="desc">Create an operation-level mapping. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/mappings</div>
+          <div class="desc">List the response's mappings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/mappings</div>
+          <div class="desc">Create a response-level mapping; it runs only when that response is chosen. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/mappings/:mappingId</div>
+          <div class="desc">Get a mapping.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/mappings/:mappingId</div>
+          <div class="desc">Update a mapping. Its scope cannot change.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/mappings/:mappingId</div>
+          <div class="desc">Delete a mapping.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Validation rules API -->
+    <div class="section" id="validations-api">
+      <h2>Validation Rules</h2>
+      <p>A rule evaluates a condition tree before response matching and exposes <code>{{.Validation.&lt;name&gt;._status}}</code> (<code>pass</code> or <code>fail</code>) plus the properties of <code>onSuccess</code> or <code>onFailure</code>. A failing rule skips the rest of its scope's pipeline. Rules exist at spec and operation scope only. See <a href="validation-rules.html">Validation Rules</a>.</p>
+      <pre><code><span class="cm">// Create / update body</span>
+{
+  <span class="key">"name"</span>: <span class="str">"authCheck"</span>,              <span class="cm">// Required; templates read .Validation.authCheck</span>
+  <span class="key">"description"</span>: <span class="str">"string"</span>,
+  <span class="key">"conditionTree"</span>: {                <span class="cm">// Required</span>
+    <span class="key">"operator"</span>: <span class="str">"AND"</span>,
+    <span class="key">"children"</span>: [ { <span class="key">"condition"</span>: { <span class="key">"source"</span>: <span class="str">"header"</span>, <span class="key">"key"</span>: <span class="str">"Authorization"</span>, <span class="key">"operator"</span>: <span class="str">"exists"</span> } } ]
+  },
+  <span class="key">"onSuccess"</span>: { <span class="key">"role"</span>: <span class="str">"user"</span> },  <span class="cm">// String properties when the tree passes …</span>
+  <span class="key">"onFailure"</span>: { <span class="key">"error"</span>: <span class="str">"unauthorized"</span>, <span class="key">"status"</span>: <span class="str">"401"</span> },  <span class="cm">// … and when it fails</span>
+  <span class="key">"order"</span>: <span class="num">0</span>,
+  <span class="key">"enabled"</span>: <span class="kw">true</span>,
+  <span class="key">"rev"</span>: <span class="num">1</span>                          <span class="cm">// Update only</span>
 }
 </code></pre>
 
       <div class="endpoint">
-        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
-          <div class="path">/_api/operations/:operationId/scripts</div>
-          <div class="desc">Replace all script bindings for an operation.</div>
+          <div class="path">/_api/specs/:id/validations</div>
+          <div class="desc">List the spec's rules.</div>
         </div>
       </div>
-
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/specs/:id/validations</div>
+          <div class="desc">Create a spec-level rule. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/validations</div>
+          <div class="desc">List the operation's rules.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/validations</div>
+          <div class="desc">Create an operation-level rule. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/validations/:id</div>
+          <div class="desc">Get a rule.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/validations/:id</div>
+          <div class="desc">Update a rule.</div>
+        </div>
+      </div>
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
-          <div class="path">/_api/operations/:operationId/scripts/:bindingId</div>
-          <div class="desc">Remove a specific script binding.</div>
+          <div class="path">/_api/validations/:id</div>
+          <div class="desc">Delete a rule.</div>
         </div>
       </div>
     </div>
@@ -613,7 +998,8 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- State machines API -->
     <div class="section" id="state-machines-api">
       <h2>State Machines</h2>
-      <p>Machines, their bindings and their instances. See <a href="state-machines.html">State Machines</a> for the model. Session machines take <code>?session=&lt;id&gt;</code> on instance routes, or <code>?seed=true</code> for their <a href="state-machines.html#seeds">seeds</a> (never both).</p>
+      <p>Machines, their bindings and their instances. See <a href="state-machines.html">State Machines</a> for the model and the definition format. Session machines take <code>?session=&lt;id&gt;</code> on instance routes, or <code>?seed=true</code> for their <a href="state-machines.html#seeds">seeds</a> (never both).</p>
+
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
@@ -650,13 +1036,6 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         </div>
       </div>
       <div class="endpoint">
-        <div class="method"><span class="badge badge-get">GET</span></div>
-        <div>
-          <div class="path">/_api/state-machines/:id/bindings</div>
-          <div class="desc">Every binding of a machine.</div>
-        </div>
-      </div>
-      <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/state-machines/lint</div>
@@ -670,25 +1049,101 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
           <div class="desc">Run <code>events</code> against a draft (<code>machine</code>) or a stored machine (<code>machineId</code>), from an optional <code>start</code>. An entry <code>{"wait": "30s"}</code> lets time pass and takes the timed transitions that fall due; each step lists them under <code>timed</code>. Stores nothing.</div>
         </div>
       </div>
+
+      <h3>Bindings</h3>
+      <p>A binding sends an event to (<code>mode: "event"</code>) or reads (<code>mode: "query"</code>) one instance during a request, and stores the result under <code>.State.&lt;outputKey&gt;</code>. Event, instance key, idempotency key and attributes are read from the request with the same rules as <a href="#mappings-api">collection mapping</a> fields.</p>
+      <pre><code>{
+  <span class="key">"name"</span>: <span class="str">"Confirm order"</span>,
+  <span class="key">"machineId"</span>: <span class="str">"sm_1"</span>,
+  <span class="key">"mode"</span>: <span class="str">"event"</span>,                        <span class="cm">// event | query</span>
+  <span class="key">"event"</span>: { <span class="key">"sourceType"</span>: <span class="str">"literal"</span>, <span class="key">"sourceKey"</span>: <span class="str">"confirm"</span> },        <span class="cm">// event mode only</span>
+  <span class="key">"instanceKey"</span>: { <span class="key">"sourceType"</span>: <span class="str">"path"</span>, <span class="key">"sourceKey"</span>: <span class="str">"orderId"</span> },
+  <span class="key">"idempotencyKey"</span>: { <span class="key">"sourceType"</span>: <span class="str">"header"</span>, <span class="key">"sourceKey"</span>: <span class="str">"Idempotency-Key"</span> },
+  <span class="key">"attributes"</span>: [ { <span class="key">"targetField"</span>: <span class="str">"total"</span>, <span class="key">"sourceType"</span>: <span class="str">"body"</span>, <span class="key">"sourceKey"</span>: <span class="str">"total"</span> } ],
+  <span class="key">"when"</span>: <span class="kw">null</span>,                           <span class="cm">// optional condition tree; otherwise the result is "skipped"</span>
+  <span class="key">"outputKey"</span>: <span class="str">"order"</span>,                   <span class="cm">// unique among bindings that run in the same request</span>
+  <span class="key">"order"</span>: <span class="num">20</span>,
+  <span class="key">"enabled"</span>: <span class="kw">true</span>
+}
+</code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/bindings</div>
+          <div class="desc">Every binding of a machine.</div>
+        </div>
+      </div>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs/:specId/state-machine-bindings</div>
-          <div class="desc">List spec-level bindings. Also <code>/_api/operations/:id/state-machine-bindings</code> and <code>/_api/operations/:id/responses/:respId/state-machine-bindings</code>; POST to the same paths creates one.</div>
+          <div class="desc">List spec-level bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/specs/:specId/state-machine-bindings</div>
+          <div class="desc">Create a spec-level binding. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/state-machine-bindings</div>
+          <div class="desc">List operation-level bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/state-machine-bindings</div>
+          <div class="desc">Create an operation-level binding. <code>201</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/state-machine-bindings</div>
+          <div class="desc">List response-level bindings.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:id/responses/:respId/state-machine-bindings</div>
+          <div class="desc">Create a response-level binding. <code>201</code>.</div>
         </div>
       </div>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/state-machine-bindings/:id</div>
-          <div class="desc">Get a binding; PUT updates and DELETE deletes it.</div>
+          <div class="desc">Get a binding.</div>
         </div>
       </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/state-machine-bindings/:id</div>
+          <div class="desc">Update a binding.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/state-machine-bindings/:id</div>
+          <div class="desc">Delete a binding.</div>
+        </div>
+      </div>
+
+      <h3>Instances</h3>
+      <p>Every route below also exists under <code>/_api/specs/:specId/state-machines/:idOrName</code>, which takes the machine's name in place of its ID.</p>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/state-machines/:id/summary</div>
-          <div class="desc">Instances per state: <code>{counts, total}</code>. Every instance route also exists under <code>/_api/specs/:specId/state-machines/:idOrName</code>.</div>
+          <div class="desc">Instances per state: <code>{counts, total}</code>.</div>
         </div>
       </div>
       <div class="endpoint">
@@ -699,17 +1154,17 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         </div>
       </div>
       <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances</div>
+          <div class="desc">Delete every instance in the scope (all global instances, one session's, or the seeds).</div>
+        </div>
+      </div>
+      <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/state-machines/:id/instances/:key</div>
           <div class="desc">One instance, with its version as ETag.</div>
-        </div>
-      </div>
-      <div class="endpoint">
-        <div class="method"><span class="badge badge-post">POST</span></div>
-        <div>
-          <div class="path">/_api/state-machines/:id/instances/:key/events</div>
-          <div class="desc">Send an event: 200 when applied or duplicate, 422 when rejected, 409 when the machine or spec is disabled.</div>
         </div>
       </div>
       <div class="endpoint">
@@ -723,7 +1178,14 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/state-machines/:id/instances/:key</div>
-          <div class="desc">Delete one instance; <code>DELETE …/instances</code> deletes every instance in the scope.</div>
+          <div class="desc">Delete one instance.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/state-machines/:id/instances/:key/events</div>
+          <div class="desc">Send an event: 200 when applied or duplicate, 422 when rejected, 409 when the machine or spec is disabled.</div>
         </div>
       </div>
     </div>
@@ -731,72 +1193,148 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- Pipeline API -->
     <div class="section" id="pipeline-api">
       <h2>Pipeline</h2>
-      <p>The pipeline endpoints expose the unified, mixed-order step sequence for each scope. A pipeline step is one of: a script binding (<code>type: "script"</code>), a validation rule (<code>type: "validation"</code>), a collection mapping (<code>type: "collection"</code>) or a state machine binding (<code>type: "state"</code>, the binding in <code>state</code>). Steps are ordered by their <code>order</code> field, and within the same order value, scripts run before validations, validations before collections, and collections before state machine bindings.</p>
-      <p>Use the reorder endpoint to drag-and-drop reorder steps from the Admin UI, or to programmatically reassign execution order across all step types at once.</p>
+      <p>The pipeline endpoints expose the unified, mixed-order step sequence for each scope. A pipeline step is one of: a script binding (<code>type: "script"</code>), a validation rule (<code>type: "validation"</code>), a collection mapping (<code>type: "collection"</code>) or a state machine binding (<code>type: "state"</code>). Steps are ordered by their <code>order</code> field, and within the same order value, scripts run before validations, validations before collections, and collections before state machine bindings.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/specs/:specId/pipeline</div>
-          <div class="desc">List all pipeline steps for a spec scope (scripts, validation rules, collection mappings and state machine bindings), sorted by order.</div>
+          <div class="desc">List all pipeline steps for a spec scope, sorted by order.</div>
         </div>
       </div>
       <pre><code>{
   <span class="key">"steps"</span>: [
-    { <span class="key">"type"</span>: <span class="str">"script"</span>,     <span class="key">"order"</span>: <span class="num">0</span>,  <span class="key">"script"</span>: { <span class="cm">/* ScriptBinding */</span> } },
-    { <span class="key">"type"</span>: <span class="str">"validation"</span>, <span class="key">"order"</span>: <span class="num">10</span>, <span class="key">"validation"</span>: { <span class="cm">/* ValidationRule */</span> } },
-    { <span class="key">"type"</span>: <span class="str">"collection"</span>, <span class="key">"order"</span>: <span class="num">20</span>, <span class="key">"collection"</span>: { <span class="cm">/* CollectionMapping */</span> } }
+    { <span class="key">"type"</span>: <span class="str">"script"</span>,     <span class="key">"order"</span>: <span class="num">0</span>,  <span class="key">"script"</span>: { … } },     <span class="cm">// ScriptBinding</span>
+    { <span class="key">"type"</span>: <span class="str">"validation"</span>, <span class="key">"order"</span>: <span class="num">10</span>, <span class="key">"validation"</span>: { … } }, <span class="cm">// ValidationRule</span>
+    { <span class="key">"type"</span>: <span class="str">"collection"</span>, <span class="key">"order"</span>: <span class="num">20</span>, <span class="key">"collection"</span>: { … } }, <span class="cm">// CollectionMapping</span>
+    { <span class="key">"type"</span>: <span class="str">"state"</span>,      <span class="key">"order"</span>: <span class="num">30</span>, <span class="key">"state"</span>: { … } }       <span class="cm">// StateMachineBinding</span>
   ]
 }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/specs/:specId/pipeline/reorder</div>
-          <div class="desc">Reorder all spec-scope pipeline steps. Accepts an ordered array of <code>{type, id}</code> items; assigns <code>order = index × 10</code> to each referenced entity.</div>
+          <div class="desc">Reorder all spec-scope steps. Takes an ordered array of <code>{type, id}</code> and sets <code>order = index × 10</code> on each.</div>
         </div>
       </div>
       <pre><code><span class="cm">// Request body</span>
 [
   { <span class="key">"type"</span>: <span class="str">"script"</span>,     <span class="key">"id"</span>: <span class="str">"binding-id"</span> },
   { <span class="key">"type"</span>: <span class="str">"validation"</span>, <span class="key">"id"</span>: <span class="str">"rule-id"</span> },
-  { <span class="key">"type"</span>: <span class="str">"collection"</span>, <span class="key">"id"</span>: <span class="str">"mapping-id"</span> }
+  { <span class="key">"type"</span>: <span class="str">"collection"</span>, <span class="key">"id"</span>: <span class="str">"mapping-id"</span> },
+  { <span class="key">"type"</span>: <span class="str">"state"</span>,      <span class="key">"id"</span>: <span class="str">"state-binding-id"</span> }
 ]
 
 <span class="cm">// Response</span>
-{ <span class="key">"reordered"</span>: <span class="num">3</span> }
+{ <span class="key">"reordered"</span>: <span class="num">4</span> }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/operations/:operationId/pipeline</div>
-          <div class="desc">List all pipeline steps for an operation scope, sorted by order.</div>
+          <div class="desc">List an operation's steps, sorted by order.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/operations/:operationId/pipeline/reorder</div>
-          <div class="desc">Reorder all operation-scope pipeline steps. Same body format as the spec reorder endpoint.</div>
+          <div class="desc">Reorder an operation's steps. Same body as the spec reorder.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/responses/:responseId/pipeline</div>
-          <div class="desc">List all pipeline steps for a response config scope (scripts, collection mappings and state machine bindings — validation rules are not supported at response scope), sorted by order.</div>
+          <div class="desc">List a response config's steps (scripts, collection mappings and state machine bindings; validation rules do not exist at response scope).</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/responses/:responseId/pipeline/reorder</div>
-          <div class="desc">Reorder all response-scope pipeline steps. Same body format as the spec reorder endpoint.</div>
+          <div class="desc">Reorder a response config's steps. Same body as the spec reorder.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI API -->
+    <div class="section" id="ai-api">
+      <h2>AI</h2>
+      <p>Admin helpers that ask the configured AI provider for a draft. They answer <code>503</code> when no provider is configured and <code>502</code> when the provider fails. See <a href="ai-mode.html">AI Mode</a>.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/ai/status</div>
+          <div class="desc">Which provider is selected and whether it is configured: <code>{"configured": true, "provider": "claude", "model": "claude-sonnet-4-6"}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/operations/:operationId/ai-response</div>
+          <div class="desc">Generate a response config from the operation's schema and declared responses, and save it (origin <code>ai</code>). Body (optional) <code>{"userPrompt": "a pet that is sold out"}</code>. <code>201</code> with the new response config.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/scripts/ai-generate</div>
+          <div class="desc">Draft a Starlark script. Returns <code>{"source": "…"}</code>; nothing is saved.</div>
+        </div>
+      </div>
+      <pre><code>{
+  <span class="key">"userPrompt"</span>: <span class="str">"compute the order total from the body"</span>,  <span class="cm">// Required</span>
+  <span class="key">"operationId"</span>: <span class="str">"op_abc"</span>,       <span class="cm">// Optional. Gives the model the operation's inputs</span>
+  <span class="key">"currentSource"</span>: <span class="str">"def run(req): …"</span>,  <span class="cm">// Optional. Script to change</span>
+  <span class="key">"history"</span>: [ { <span class="key">"role"</span>: <span class="str">"user"</span>, <span class="key">"content"</span>: <span class="str">"…"</span> }, { <span class="key">"role"</span>: <span class="str">"assistant"</span>, <span class="key">"content"</span>: <span class="str">"…"</span> } ]
+}
+</code></pre>
+    </div>
+
+    <!-- AI scenarios API -->
+    <div class="section" id="ai-scenarios-api">
+      <h2>AI Scenarios</h2>
+      <p>Scenarios steer runtime AI generation. A request picks one by name with the <code>X-Virtual-AI-Scenario</code> header. They are shared by all specs. Bodies and responses wrap the record in <code>scenario</code>. See <a href="ai-mode.html#scenarios">AI scenarios</a>.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/ai-scenarios</div>
+          <div class="desc">List scenarios: <code>{"scenarios": [ … ]}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/ai-scenarios</div>
+          <div class="desc">Create a scenario. <code>201</code> with <code>{"scenario": {…}}</code>.</div>
+        </div>
+      </div>
+      <pre><code>{
+  <span class="key">"scenario"</span>: {
+    <span class="key">"name"</span>: <span class="str">"sold_out"</span>,          <span class="cm">// Required, unique (case-insensitive); the header value</span>
+    <span class="key">"description"</span>: <span class="str">"string"</span>,
+    <span class="key">"responseKind"</span>: <span class="str">"error"</span>,     <span class="cm">// success | error</span>
+    <span class="key">"statusCode"</span>: <span class="num">409</span>,           <span class="cm">// Optional. Omit with success to use the operation's success status</span>
+    <span class="key">"count"</span>: <span class="num">0</span>,                  <span class="cm">// Optional. Number of items for a list response</span>
+    <span class="key">"instructions"</span>: <span class="str">"Say the pet is sold out."</span>,
+    <span class="key">"enabled"</span>: <span class="kw">true</span>
+  }
+}
+</code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/ai-scenarios/:scenarioId</div>
+          <div class="desc">Update a scenario. Same body, with <code>rev</code> inside <code>scenario</code> or in <code>If-Match</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/ai-scenarios/:scenarioId</div>
+          <div class="desc">Delete a scenario.</div>
         </div>
       </div>
     </div>
@@ -804,49 +1342,91 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     <!-- Store API -->
     <div class="section" id="store-api">
       <h2>Global Store</h2>
+      <p>Key/value pairs shared by every request and session. Values are any JSON. See <a href="sessions-and-store.html#global-store">Global Store</a>.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/store</div>
-          <div class="desc">List all global store entries.</div>
+          <div class="desc">List entries: <code>[{key, value, createdAt, updatedAt}]</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/store/:key</div>
-          <div class="desc">Get a single store entry by key.</div>
+          <div class="desc">Get one entry. <code>404</code> if it does not exist.</div>
         </div>
       </div>
-      <pre><code><span class="cm">// Response</span>
-{ <span class="key">"key"</span>: <span class="str">"myKey"</span>, <span class="key">"value"</span>: <span class="str">"myValue"</span> }
+      <pre><code>{ <span class="key">"key"</span>: <span class="str">"featureFlag"</span>, <span class="key">"value"</span>: { <span class="key">"enabled"</span>: <span class="kw">true</span> }, <span class="key">"createdAt"</span>: <span class="str">"…"</span>, <span class="key">"updatedAt"</span>: <span class="str">"…"</span> }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-put">PUT</span></div>
         <div>
           <div class="path">/_api/store/:key</div>
-          <div class="desc">Create or update a store entry.</div>
+          <div class="desc">Create or replace an entry. Body <code>{"value": &lt;any JSON&gt;}</code>. Returns <code>{key, value}</code>.</div>
         </div>
       </div>
-      <pre><code>{ <span class="key">"value"</span>: <span class="str">"string"</span> }
-</code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/store/:key</div>
-          <div class="desc">Delete a single store entry.</div>
+          <div class="desc">Delete one entry.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/store?confirm=true</div>
-          <div class="desc">Clear the entire global store. Requires <code>confirm=true</code> query parameter.</div>
+          <div class="desc">Delete every entry. Without <code>confirm=true</code> the request is refused with <code>400</code>.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collections API -->
+    <div class="section" id="collections-api">
+      <h2>Collections</h2>
+      <p>The document collections in the collection store (<code>data/collections/</code>, or MongoDB), the store that collection mappings and <code>store.collection()</code> in scripts write to. Documents are addressed by their index in the list.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/store/collections</div>
+          <div class="desc">List collections: <code>[{name, count}]</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/store/collections/:name</div>
+          <div class="desc">Every document in a collection, in order.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/store/collections/:name</div>
+          <div class="desc">Append a document. The body must be a JSON object. <code>201</code> with the document.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-put">PUT</span></div>
+        <div>
+          <div class="path">/_api/store/collections/:name/:index</div>
+          <div class="desc">Replace the document at <code>index</code> (from 0). <code>404</code> if out of range.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/store/collections/:name/:index</div>
+          <div class="desc">Delete the document at <code>index</code>. <code>204</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/store/collections/:name</div>
+          <div class="desc">Delete every document in the collection. <code>204</code>.</div>
         </div>
       </div>
     </div>
@@ -859,7 +1439,7 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/sessions</div>
-          <div class="desc">List all active sessions.</div>
+          <div class="desc">List active sessions.</div>
         </div>
       </div>
       <pre><code>{
@@ -867,34 +1447,32 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
     {
       <span class="key">"id"</span>: <span class="str">"string"</span>,
       <span class="key">"createdAt"</span>: <span class="str">"RFC3339"</span>,
-      <span class="key">"lastActivityAt"</span>: <span class="str">"RFC3339"</span>,
-      <span class="key">"storeKeyCount"</span>: <span class="num">0</span>
+      <span class="key">"lastActive"</span>: <span class="str">"RFC3339"</span>,
+      <span class="key">"entryCount"</span>: <span class="num">3</span>
     }
-  ]
+  ],
+  <span class="key">"count"</span>: <span class="num">1</span>
 }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/sessions/:id</div>
-          <div class="desc">Get a session's details including its full store contents.</div>
+          <div class="desc">One session, with its store contents in <code>storeSnapshot</code>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/sessions/:id</div>
-          <div class="desc">Invalidate (delete) a specific session.</div>
+          <div class="desc">End a session and drop its data.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/sessions?confirm=true</div>
-          <div class="desc">Invalidate all active sessions. Requires <code>confirm=true</code>.</div>
+          <div class="desc">End every session. Without <code>confirm=true</code> the request is refused with <code>400</code>.</div>
         </div>
       </div>
     </div>
@@ -907,52 +1485,42 @@ curl -X PUT http://localhost:8080/_api/responses/r1 \
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/traces</div>
-          <div class="desc">List traces with optional filtering and pagination.</div>
+          <div class="desc">The most recent traces (up to 100), newest first.</div>
         </div>
       </div>
-
       <h4>Query parameters</h4>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Parameter</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>limit</td><td>Max results (default: 100, max: 1000)</td></tr>
-            <tr><td>offset</td><td>Pagination offset (default: 0)</td></tr>
-            <tr><td>specId</td><td>Filter by spec ID</td></tr>
-            <tr><td>operationId</td><td>Filter by operation ID</td></tr>
-            <tr><td>q</td><td>Full-text search query</td></tr>
+            <tr><td>specId</td><td>Only this spec's traces</td></tr>
+            <tr><td>operationId</td><td>Only this operation's traces</td></tr>
+            <tr><td>method</td><td>Only this HTTP method</td></tr>
           </tbody>
         </table>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/traces/:id</div>
-          <div class="desc">Get a single trace by ID with full request/response/script details.</div>
+          <div class="desc">One trace with the full request, response, pipeline steps and <code>schemaCheck</code>. See <a href="tracing-and-metrics.html">Tracing &amp; Metrics</a>.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-delete">DELETE</span></div>
         <div>
           <div class="path">/_api/traces</div>
-          <div class="desc">Clear all stored traces.</div>
+          <div class="desc">Delete all stored traces.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-ws">WS</span></div>
         <div>
           <div class="path">/_api/traces/stream</div>
-          <div class="desc">WebSocket endpoint for real-time trace streaming. Each message is a full trace JSON object.</div>
+          <div class="desc">WebSocket that sends each new trace as a JSON message. Same-origin rule as the rest of the Admin API.</div>
         </div>
       </div>
-      <pre><code><span class="cm">// Connect</span>
-ws://localhost:8080/_api/traces/stream
-
-<span class="cm">// Optional query params</span>
-ws://localhost:8080/_api/traces/stream?specId=spec_xyz
+      <pre><code>ws://localhost:<span class="num">8080</span>/_api/traces/stream
 </code></pre>
     </div>
 
@@ -964,44 +1532,135 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/stats</div>
-          <div class="desc">Get global statistics.</div>
+          <div class="desc">Global request statistics.</div>
         </div>
       </div>
-
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/stats/stream</div>
+          <div class="desc">The global statistics as a server-sent event stream (<code>text/event-stream</code>), one event at a fixed interval. The dashboard uses it.</div>
+        </div>
+      </div>
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/stats/specs/:specId</div>
-          <div class="desc">Get statistics for a specific spec.</div>
+          <div class="desc">Statistics for one spec.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/stats/operations/:operationId</div>
-          <div class="desc">Get statistics for a specific operation.</div>
+          <div class="desc">Statistics for one operation.</div>
         </div>
       </div>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-post">POST</span></div>
         <div>
           <div class="path">/_api/stats/reset</div>
-          <div class="desc">Reset all statistics counters to zero.</div>
+          <div class="desc">Reset all counters to zero.</div>
         </div>
       </div>
     </div>
 
-    <!-- Metrics API -->
-    <div class="section" id="metrics-api">
-      <h2>Prometheus Metrics</h2>
+    <!-- Archives API -->
+    <div class="section" id="archives-api">
+      <h2>Archives</h2>
+      <p>An archive is a ZIP of all configuration plus the global store, collections and global state machine instances. Unzipped, it is a valid data folder. What the routes offer depends on the storage type, which <code>GET /_api/archives/info</code> reports as <code>mode</code>:</p>
+      <ul>
+        <li><strong><code>full</code></strong> (file storage): archives are kept on disk and listed, created, uploaded, downloaded, restored and deleted by ID.</li>
+        <li><strong><code>snapshot</code></strong> (memory and MongoDB storage): no history. Download the current state with <code>GET /_api/archives/snapshot</code> and restore with <code>POST /_api/archives/snapshot/restore</code>. The <code>full</code> routes answer <code>405</code>.</li>
+      </ul>
+      <p>To make an archive without a running server, use <code>go-virtual export</code>; see <a href="getting-started.html">Getting Started</a>.</p>
 
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
-          <div class="path">/_prometheus</div>
-          <div class="desc">Prometheus text format metrics endpoint. Suitable for scraping by Prometheus or any compatible monitoring tool.</div>
+          <div class="path">/_api/archives/info</div>
+          <div class="desc"><code>{"mode": "full"}</code> or <code>{"mode": "snapshot"}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/archives</div>
+          <div class="desc">List stored archives (full mode).</div>
+        </div>
+      </div>
+      <pre><code>[
+  { <span class="key">"id"</span>: <span class="str">"…"</span>, <span class="key">"filename"</span>: <span class="str">"go-virtual-….zip"</span>, <span class="key">"label"</span>: <span class="str">"before-release"</span>,
+    <span class="key">"createdAt"</span>: <span class="str">"…"</span>, <span class="key">"sizeBytes"</span>: <span class="num">18233</span>, <span class="key">"appVersion"</span>: <span class="str">"1.4.0"</span>, <span class="key">"counts"</span>: { … } }
+]
+</code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/archives</div>
+          <div class="desc">Archive the current state (full mode). Body (optional) <code>{"label": "before-release"}</code>. <code>201</code> with the archive's metadata.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/archives/upload</div>
+          <div class="desc">Store an uploaded archive without restoring it (full mode). Multipart form with the ZIP in field <code>archive</code> and an optional <code>label</code>. At most 50 MB; <code>422</code> if it is not a valid archive.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/archives/:id</div>
+          <div class="desc">One archive's metadata (full mode).</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/archives/:id/download</div>
+          <div class="desc">Download the ZIP (full mode).</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/archives/:id/restore</div>
+          <div class="desc">Restore a stored archive (full mode). <code>422</code>, with <code>result</code>, if it cannot be restored. The configuration is restored all or nothing; the store, collections and instances follow it.</div>
+        </div>
+      </div>
+      <pre><code><span class="cm">// Request</span>
+{
+  <span class="key">"createBackupFirst"</span>: <span class="kw">true</span>,     <span class="cm">// Archive the current state before restoring</span>
+  <span class="key">"backupLabel"</span>: <span class="str">"pre-restore"</span>,
+  <span class="key">"wipeFirst"</span>: <span class="kw">true</span>              <span class="cm">// Delete current config first; otherwise records are created or updated</span>
+}
+
+<span class="cm">// Response</span>
+{
+  <span class="key">"backupCreated"</span>: { … },        <span class="cm">// When createBackupFirst</span>
+  <span class="key">"result"</span>: { <span class="key">"created"</span>: { <span class="key">"spec"</span>: <span class="num">2</span>, <span class="key">"response"</span>: <span class="num">9</span> }, <span class="key">"updated"</span>: { }, <span class="key">"wipedFirst"</span>: <span class="kw">true</span>, <span class="key">"errors"</span>: [] }
+}
+</code></pre>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-delete">DELETE</span></div>
+        <div>
+          <div class="path">/_api/archives/:id</div>
+          <div class="desc">Delete a stored archive (full mode). <code>204</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/archives/snapshot</div>
+          <div class="desc">Download an archive of the current state (snapshot mode).</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/archives/snapshot/restore</div>
+          <div class="desc">Restore an uploaded archive (snapshot mode). Multipart form with the ZIP in field <code>archive</code>, at most 50 MB. Same response as restore.</div>
         </div>
       </div>
     </div>
@@ -1025,12 +1684,66 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
   ]
 }
 </code></pre>
-
       <div class="endpoint">
         <div class="method"><span class="badge badge-get">GET</span></div>
         <div>
           <div class="path">/_api/health</div>
-          <div class="desc">Liveness check. Also <code>/_api/version</code> and <code>/_api/branding</code>.</div>
+          <div class="desc">Liveness: <code>{"status": "healthy", "timestamp": "…"}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/version</div>
+          <div class="desc"><code>{version, commit, buildDate, goVersion, module}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/branding</div>
+          <div class="desc">The UI title and subtitle from the <code>branding</code> config: <code>{appTitle, appSubtitle}</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/routes</div>
+          <div class="desc">The paths the mock server routes, by method: <code>{"GET": ["/petstore/pets/{id}", …], "POST": […]}</code>. Only enabled specs are routed.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_api/conditions/regex-patterns</div>
+          <div class="desc">The named patterns a <code>regex</code> condition can use: a value that is a token name, such as <code>uuid</code> or <code>email</code>, stands for its pattern. Returns <code>[{token, description, pattern}]</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-post">POST</span></div>
+        <div>
+          <div class="path">/_api/templates/validate</div>
+          <div class="desc">Check that a template parses. Body <code>{"body": "{{.Path.id}}"}</code>. Returns <code>{"valid": true}</code>, or <code>400</code> with the parse error.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Metrics API -->
+    <div class="section" id="metrics-api">
+      <h2>Health and Prometheus Metrics</h2>
+      <p>These two are outside <code>/_api</code> and stay available in headless mode.</p>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_health</div>
+          <div class="desc">Liveness for load balancers and container health checks (<code>go-virtual healthcheck</code> calls it). Same body as <code>/_api/health</code>.</div>
+        </div>
+      </div>
+      <div class="endpoint">
+        <div class="method"><span class="badge badge-get">GET</span></div>
+        <div>
+          <div class="path">/_prometheus</div>
+          <div class="desc">Prometheus text-format metrics. See <a href="tracing-and-metrics.html">Tracing &amp; Metrics</a>.</div>
         </div>
       </div>
     </div>
@@ -1049,10 +1762,14 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
           <thead><tr><th>HTTP Status</th><th>Meaning</th></tr></thead>
           <tbody>
             <tr><td>400 Bad Request</td><td>Invalid request body, missing required fields, invalid values, a reference to a record that does not exist, a duplicate name, or a spec that cannot be parsed as OpenAPI 3</td></tr>
-            <tr><td>403 Forbidden</td><td>The configuration is read-only on this server</td></tr>
+            <tr><td>403 Forbidden</td><td>The configuration is read-only on this server, or a browser write came from another origin</td></tr>
             <tr><td>404 Not Found</td><td>The requested resource ID does not exist</td></tr>
+            <tr><td>405 Method Not Allowed</td><td>An archive route that the current archive mode does not offer</td></tr>
             <tr><td>409 Conflict</td><td>The record changed since the revision you sent (see <a href="#revisions">Revisions and Conflicts</a>)</td></tr>
-            <tr><td>422 Unprocessable Entity</td><td>A script that does not compile, or an archive that cannot be restored</td></tr>
+            <tr><td>413 Payload Too Large</td><td>An uploaded archive over 50 MB</td></tr>
+            <tr><td>422 Unprocessable Entity</td><td>A script that does not compile, a rejected state machine event, or an archive that cannot be restored</td></tr>
+            <tr><td>502 Bad Gateway</td><td>The AI provider failed</td></tr>
+            <tr><td>503 Service Unavailable</td><td>A feature that is not set up on this server: no AI provider, no store</td></tr>
             <tr><td>500 Internal Server Error</td><td>Unexpected server-side error</td></tr>
           </tbody>
         </table>
@@ -1062,7 +1779,7 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
     <footer class="doc-footer">
       <span>go-virtual — MIT License</span>
       <div class="prev-next">
-        <a href="tracing-and-metrics.html">&#8592; Tracing &amp; Metrics</a>
+        <a href="clustering.html">&#8592; Clustering</a>
         <a href="configuration.html">Configuration &#8594;</a>
       </div>
     </footer>
@@ -1072,10 +1789,3 @@ ws://localhost:8080/_api/traces/stream?specId=spec_xyz
 <script src="nav.js"></script>
 </body>
 </html>
-      <div class="endpoint">
-        <div class="method"><span class="badge badge-post">POST</span></div>
-        <div>
-          <div class="path">/_api/operations/:operationId/ai-response</div>
-          <div class="desc">Generate a response draft from the operation schema using the configured AI provider.</div>
-        </div>
-      </div>
