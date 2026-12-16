@@ -5,29 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Collection Mappings — go-virtual docs</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="theme.js"></script>
 <style>
 .ui-screen {
-  background: #0d1120;
-  border: 1px solid #252d42;
+  background: var(--bg-nav);
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   margin: 16px 0 24px;
 }
 .ui-screen-bar {
-  background: #161b27;
-  border-bottom: 1px solid #252d42;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
   padding: 10px 16px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #4a5568;
+  color: var(--text-dim);
 }
 .ui-screen-bar .dot { width: 10px; height: 10px; border-radius: 50%; }
 .ui-screen-bar .dot.r { background: #ef4444; }
 .ui-screen-bar .dot.y { background: #f59e0b; }
 .ui-screen-bar .dot.g { background: #10b981; }
-.ui-screen-bar .url { margin-left: 8px; flex: 1; background: #0d1120; border-radius: 4px; padding: 3px 10px; color: #7d8ea8; font-family: monospace; font-size: 11px; }
+.ui-screen-bar .url { margin-left: 8px; flex: 1; background: var(--bg-nav); border-radius: 4px; padding: 3px 10px; color: var(--text-muted); font-family: monospace; font-size: 11px; }
 .ui-body { padding: 20px 24px; }
 .form-mock { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; margin: 12px 0; }
 .form-mock-field { margin-bottom: 12px; }
@@ -38,22 +40,22 @@
 .form-mock-select { background: var(--bg-code); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; font-size: 12.5px; color: var(--text-muted); font-family: inherit; width: 100%; }
 .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .pill { background: var(--bg-code); border: 1px solid var(--border); border-radius: 100px; padding: 3px 10px; font-size: 12px; color: var(--text-muted); }
-.pill.green { background: var(--green-dim); border-color: #0d3320; color: var(--green); }
-.pill.blue { background: #0d1e35; border-color: #1e3d5e; color: #60a5fa; }
-.pill.purple { background: #1e1b35; border-color: #3a3465; color: #a78bfa; }
+.pill.green { background: var(--green-dim); border-color: var(--green-border); color: var(--green); }
+.pill.blue { background: var(--blue-dim); border-color: var(--blue-border); color: var(--blue); }
+.pill.purple { background: var(--purple-dim); border-color: var(--purple-border); color: var(--purple); }
 .mapping-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
-.mapping-num { width: 20px; height: 20px; border-radius: 50%; background: #1e2a47; color: #60a5fa; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.mapping-num { width: 20px; height: 20px; border-radius: 50%; background: var(--blue-tint); color: var(--blue); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .mapping-name { font-weight: 600; font-size: 13px; flex: 1; }
-.mapping-key { background: #0d2e20; color: #34d399; font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
-.mapping-op { background: #1e1b35; color: #a78bfa; font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+.mapping-key { background: var(--green-dim); color: var(--green); font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+.mapping-op { background: var(--purple-dim); color: var(--purple); font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
 .scope-badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 600; }
-.scope-badge.spec { background: #0d1e35; color: #60a5fa; }
-.scope-badge.op { background: #1e1b35; color: #a78bfa; }
-.scope-badge.resp { background: #0d2e20; color: #34d399; }
+.scope-badge.spec { background: var(--blue-dim); color: var(--blue); }
+.scope-badge.op { background: var(--purple-dim); color: var(--purple); }
+.scope-badge.resp { background: var(--green-dim); color: var(--green); }
 .status-box { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 5px; font-size: 12px; font-family: monospace; }
-.status-box.success { background: #0d2e20; color: #34d399; border: 1px solid #0d3320; }
-.status-box.notfound { background: #2d2310; color: #fbbf24; border: 1px solid #3d2f10; }
-.status-box.error { background: #2d1212; color: #f87171; border: 1px solid #3d1212; }
+.status-box.success { background: var(--green-dim); color: var(--green); border: 1px solid var(--green-border); }
+.status-box.notfound { background: var(--yellow-dim); color: var(--yellow); border: 1px solid var(--yellow-border); }
+.status-box.error { background: var(--red-dim); color: var(--red); border: 1px solid var(--red-border); }
 </style>
 </head>
 <body>
@@ -63,7 +65,7 @@
 <header class="topbar">
   <button class="hamburger">&#9776;</button>
   <a href="index.html" class="topbar-logo">
-    <div class="logo-mark">V</div>
+    <img class="logo-mark" src="favicon.svg" alt="" width="30" height="30">
     <span class="logo-text">go-virtual</span>
     <span class="logo-tag">docs</span>
   </a>
@@ -185,17 +187,17 @@
       <p>Every Collection Mapping belongs to exactly one scope, determined by where you create it:</p>
 
       <div class="card-grid">
-        <div class="card" style="text-decoration:none;cursor:default;border-color:#1e3d5e;">
+        <div class="card" style="text-decoration:none;cursor:default;border-color:var(--blue-border);">
           <div class="card-icon">📄</div>
           <div class="card-title">Spec Level</div>
           <div class="card-desc">Created on the Spec Detail page. Runs for <em>every request</em> to any operation in this spec. Use for cross-cutting reads — for example, loading the current user document from a <code>users</code> collection before any response is chosen.</div>
         </div>
-        <div class="card" style="text-decoration:none;cursor:default;border-color:#3a3465;">
+        <div class="card" style="text-decoration:none;cursor:default;border-color:var(--purple-border);">
           <div class="card-icon">🔗</div>
           <div class="card-title">Operation Level</div>
           <div class="card-desc">Created on the Operation Detail page. Runs only for requests matching that specific operation. Great for operation-specific reads, such as looking up a product when only the <code>GET /products/{id}</code> operation is called.</div>
         </div>
-        <div class="card" style="text-decoration:none;cursor:default;border-color:#0d3320;">
+        <div class="card" style="text-decoration:none;cursor:default;border-color:var(--green-border);">
           <div class="card-icon">📨</div>
           <div class="card-title">Response Level</div>
           <div class="card-desc">Created in the Response Config editor. Runs only when this specific response config is matched. Ideal for side-effect writes — for example, inserting a record when the "create user" response is served.</div>
@@ -263,31 +265,31 @@
 
       <h3>Example: Insert a new user from a POST /users request</h3>
       <div class="form-mock">
-        <div style="font-size:12px;color:#7d8ea8;margin-bottom:10px;">Collection: <span style="color:#c3e88d;font-family:monospace;">users</span> &nbsp;·&nbsp; Operation: <span class="mapping-op">insert</span> &nbsp;·&nbsp; Output Key: <span class="mapping-key">createdUser</span></div>
-        <div style="font-size:11px;font-weight:700;color:#4a5568;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Data Rules</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;margin-bottom:4px;color:#60a5fa;font-weight:600;">
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Collection: <span style="color:var(--tok-str);font-family:monospace;">users</span> &nbsp;·&nbsp; Operation: <span class="mapping-op">insert</span> &nbsp;·&nbsp; Output Key: <span class="mapping-key">createdUser</span></div>
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Data Rules</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;margin-bottom:4px;color:var(--blue);font-weight:600;">
           <span>Target Field</span><span>Source Type</span><span>Source Key</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;font-family:monospace;margin-bottom:3px;">
-          <span style="color:#c3e88d;">email</span><span style="color:#a78bfa;">body</span><span>user.email</span>
+          <span style="color:var(--tok-str);">email</span><span style="color:var(--purple);">body</span><span>user.email</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;font-family:monospace;margin-bottom:3px;">
-          <span style="color:#c3e88d;">name</span><span style="color:#a78bfa;">body</span><span>user.name</span>
+          <span style="color:var(--tok-str);">name</span><span style="color:var(--purple);">body</span><span>user.name</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;font-family:monospace;">
-          <span style="color:#c3e88d;">status</span><span style="color:#a78bfa;">literal</span><span>active</span>
+          <span style="color:var(--tok-str);">status</span><span style="color:var(--purple);">literal</span><span>active</span>
         </div>
       </div>
 
       <h3>Example: Find a user by path ID</h3>
       <div class="form-mock">
-        <div style="font-size:12px;color:#7d8ea8;margin-bottom:10px;">Collection: <span style="color:#c3e88d;font-family:monospace;">users</span> &nbsp;·&nbsp; Operation: <span class="mapping-op">find-one</span> &nbsp;·&nbsp; Output Key: <span class="mapping-key">user</span></div>
-        <div style="font-size:11px;font-weight:700;color:#4a5568;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Filter Rules</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;margin-bottom:4px;color:#60a5fa;font-weight:600;">
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Collection: <span style="color:var(--tok-str);font-family:monospace;">users</span> &nbsp;·&nbsp; Operation: <span class="mapping-op">find-one</span> &nbsp;·&nbsp; Output Key: <span class="mapping-key">user</span></div>
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Filter Rules</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;margin-bottom:4px;color:var(--blue);font-weight:600;">
           <span>Target Field</span><span>Source Type</span><span>Source Key</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;font-family:monospace;">
-          <span style="color:#c3e88d;">_id</span><span style="color:#a78bfa;">path</span><span>id</span>
+          <span style="color:var(--tok-str);">_id</span><span style="color:var(--purple);">path</span><span>id</span>
         </div>
       </div>
     </div>
@@ -440,14 +442,14 @@
           <div class="url">/_ui/specs/abc123</div>
         </div>
         <div class="ui-body">
-          <div style="font-size:13px;font-weight:700;color:#e2e8f0;margin-bottom:12px;">Spec: Pets API</div>
-          <div style="font-size:11px;font-weight:700;color:#4a5568;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Collection Mappings <span class="scope-badge spec">spec</span></div>
-          <p style="font-size:12px;color:#7d8ea8;margin:0 0 12px;">These mappings run for every request to this spec before response matching. Results are available in conditions (<code style="color:#818cf8;">source=collection</code>) and templates (<code style="color:#818cf8;">{{.Collection.key}}</code>).</p>
+          <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:12px;">Spec: Pets API</div>
+          <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Collection Mappings <span class="scope-badge spec">spec</span></div>
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px;">These mappings run for every request to this spec before response matching. Results are available in conditions (<code style="color:var(--accent-hover);">source=collection</code>) and templates (<code style="color:var(--accent-hover);">{{.Collection.key}}</code>).</p>
           <div class="mapping-row">
             <div class="mapping-num">1</div>
             <div class="mapping-name">Load Current User</div>
             <span class="mapping-op">find-one</span>
-            <span style="font-size:12px;color:#7d8ea8;font-family:monospace;">users</span>
+            <span style="font-size:12px;color:var(--text-muted);font-family:monospace;">users</span>
             <span class="mapping-key">user</span>
             <div style="display:flex;gap:6px;">
               <span class="pill green" style="cursor:pointer;">● on</span>
@@ -470,15 +472,15 @@
         </div>
         <div class="ui-body">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-            <span style="background:#0d2e20;color:#34d399;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;">GET</span>
-            <span style="font-family:monospace;color:#e2e8f0;font-size:13px;">/users/{id}</span>
+            <span style="background:var(--green-dim);color:var(--green);font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;">GET</span>
+            <span style="font-family:monospace;color:var(--text);font-size:13px;">/users/{id}</span>
           </div>
-          <div style="font-size:11px;font-weight:700;color:#4a5568;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Collection Mappings <span class="scope-badge op">operation</span></div>
+          <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Collection Mappings <span class="scope-badge op">operation</span></div>
           <div class="mapping-row">
             <div class="mapping-num">1</div>
             <div class="mapping-name">Find User by ID</div>
             <span class="mapping-op">find-one</span>
-            <span style="font-size:12px;color:#7d8ea8;font-family:monospace;">users</span>
+            <span style="font-size:12px;color:var(--text-muted);font-family:monospace;">users</span>
             <span class="mapping-key">targetUser</span>
             <div style="display:flex;gap:6px;">
               <span class="pill green" style="cursor:pointer;">● on</span>
@@ -520,15 +522,15 @@
             <span class="pill green">● Enabled</span>
           </div>
         </div>
-        <div style="font-size:11px;font-weight:700;color:#4a5568;text-transform:uppercase;letter-spacing:.05em;margin:12px 0 6px;">Filter Rules</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 32px;gap:6px;font-size:11px;font-weight:600;color:#4a5568;text-transform:uppercase;margin-bottom:4px;">
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 6px;">Filter Rules</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 32px;gap:6px;font-size:11px;font-weight:600;color:var(--text-dim);text-transform:uppercase;margin-bottom:4px;">
           <span>Target Field</span><span>Source Type</span><span>Source Key</span><span></span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr 32px;gap:6px;align-items:center;margin-bottom:4px;">
           <div class="form-mock-input mono">_id</div>
           <div class="form-mock-select">path ▾</div>
           <div class="form-mock-input mono">id</div>
-          <span style="color:#f87171;cursor:pointer;font-size:16px;text-align:center;">×</span>
+          <span style="color:var(--red);cursor:pointer;font-size:16px;text-align:center;">×</span>
         </div>
         <div style="margin-top:6px;"><span class="pill blue" style="cursor:pointer;font-size:11px;">+ Add Filter Rule</span></div>
       </div>

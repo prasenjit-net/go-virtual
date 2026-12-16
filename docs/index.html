@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>go-virtual — API Mock &amp; Virtualization Service</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="theme.js"></script>
 </head>
 <body>
 
@@ -13,7 +15,7 @@
 <header class="topbar">
   <button class="hamburger">&#9776;</button>
   <a href="index.html" class="topbar-logo">
-    <div class="logo-mark">V</div>
+    <img class="logo-mark" src="favicon.svg" alt="" width="30" height="30">
     <span class="logo-text">go-virtual</span>
     <span class="logo-tag">docs</span>
   </a>
@@ -156,12 +158,12 @@
           <div class="card-title">Getting Started</div>
           <div class="card-desc">Install go-virtual, run your first server, and upload your first OpenAPI spec in minutes.</div>
         </a>
-        <a href="admin-ui.html" class="card" style="border-color: #6366f1;">
+        <a href="admin-ui.html" class="card" style="border-color: var(--accent);">
           <div class="card-icon">🖥️</div>
           <div class="card-title">Admin UI Guide</div>
           <div class="card-desc">Full walkthrough of every UI page — Dashboard, Specs, Responses, Scripts, Traces, Store, Sessions, and Tags.</div>
         </a>
-        <a href="proxy-mode.html" class="card" style="border-color: #6366f1;">
+        <a href="proxy-mode.html" class="card" style="border-color: var(--accent);">
           <div class="card-icon">🔀</div>
           <div class="card-title">Modes &amp; Recording</div>
           <div class="card-desc">Learn how proxy fallback, AI generation, and signature-based recorded responses work together.</div>
@@ -186,27 +188,27 @@
           <div class="card-title">Sessions &amp; Store</div>
           <div class="card-desc">Maintain stateful per-client sessions and a global key-value store accessible from scripts.</div>
         </a>
-        <a href="collection-mappings.html" class="card" style="border-color: #1e3d5e;">
+        <a href="collection-mappings.html" class="card" style="border-color: var(--blue-border);">
           <div class="card-icon">🗃️</div>
           <div class="card-title">Collection Mappings</div>
           <div class="card-desc">Read and write session-scoped document collections with insert, find, update, and delete operations — no scripting required.</div>
         </a>
-        <a href="validation-rules.html" class="card" style="border-color: #3a3465;">
+        <a href="validation-rules.html" class="card" style="border-color: var(--purple-border);">
           <div class="card-icon">✅</div>
           <div class="card-title">Validation Rules</div>
           <div class="card-desc">Define named condition trees that classify requests as pass or fail, then branch your responses and templates on the result.</div>
         </a>
-        <a href="collection-responses.html" class="card" style="border-color: #1e3d5e;">
+        <a href="collection-responses.html" class="card" style="border-color: var(--blue-border);">
           <div class="card-icon">🧾</div>
           <div class="card-title">Collection Responses</div>
           <div class="card-desc">Build a response body from collection data, shaped by the operation's OpenAPI response, with no template to write.</div>
         </a>
-        <a href="state-machines.html" class="card" style="border-color: #3a3465;">
+        <a href="state-machines.html" class="card" style="border-color: var(--purple-border);">
           <div class="card-icon">🔁</div>
           <div class="card-title">State Machines</div>
           <div class="card-desc">Model orders, payments and other flows as states and events, so requests move persisted instances through them without a script.</div>
         </a>
-        <a href="ai-mode.html" class="card" style="border-color: #6366f1;">
+        <a href="ai-mode.html" class="card" style="border-color: var(--accent);">
           <div class="card-icon">✨</div>
           <div class="card-title">AI Mode</div>
           <div class="card-desc">Let OpenAI, Claude or Copilot answer requests no response covers, steered by scenarios and recorded for replay.</div>

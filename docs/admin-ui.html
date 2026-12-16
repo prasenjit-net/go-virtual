@@ -5,55 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin UI Guide — go-virtual docs</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="theme.js"></script>
 <style>
 /* Extra styles for UI docs */
 .ui-screen {
-  background: #0d1120;
-  border: 1px solid #252d42;
+  background: var(--bg-nav);
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   margin: 16px 0 24px;
 }
 .ui-screen-bar {
-  background: #161b27;
-  border-bottom: 1px solid #252d42;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
   padding: 10px 16px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #4a5568;
+  color: var(--text-dim);
 }
 .ui-screen-bar .dot { width: 10px; height: 10px; border-radius: 50%; }
 .ui-screen-bar .dot.r { background: #ef4444; }
 .ui-screen-bar .dot.y { background: #f59e0b; }
 .ui-screen-bar .dot.g { background: #10b981; }
-.ui-screen-bar .url { margin-left: 8px; flex: 1; background: #0d1120; border-radius: 4px; padding: 3px 10px; color: #7d8ea8; font-family: monospace; font-size: 11px; }
+.ui-screen-bar .url { margin-left: 8px; flex: 1; background: var(--bg-nav); border-radius: 4px; padding: 3px 10px; color: var(--text-muted); font-family: monospace; font-size: 11px; }
 .ui-body { padding: 20px 24px; }
 
 /* Mock UI element styles */
 .mock-sidebar {
   display: inline-flex; flex-direction: column; gap: 2px;
-  background: #0d1120; border: 1px solid #252d42; border-radius: 6px;
+  background: var(--bg-nav); border: 1px solid var(--border); border-radius: 6px;
   padding: 10px 8px; font-size: 12px; min-width: 140px; vertical-align: top; margin-right: 12px;
 }
 .mock-nav-item {
   display: flex; align-items: center; gap: 6px;
-  padding: 5px 8px; border-radius: 4px; color: #7d8ea8; font-size: 12px;
+  padding: 5px 8px; border-radius: 4px; color: var(--text-muted); font-size: 12px;
   border-left: 2px solid transparent;
 }
-.mock-nav-item.active { color: #818cf8; background: #1e1f47; border-left-color: #6366f1; }
-.mock-nav-label { font-size: 10px; color: #4a5568; text-transform: uppercase; letter-spacing: 0.08em; padding: 8px 8px 4px; font-weight: 700; }
+.mock-nav-item.active { color: var(--accent-hover); background: var(--accent-dim); border-left-color: var(--accent); }
+.mock-nav-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 8px 8px 4px; font-weight: 700; }
 
 .mock-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; font-family: monospace; }
-.mock-badge.get { background: #0d1e35; color: #60a5fa; }
-.mock-badge.post { background: #0d2e20; color: #34d399; }
-.mock-badge.put { background: #2d2310; color: #fbbf24; }
-.mock-badge.delete { background: #2d1212; color: #f87171; }
-.mock-badge.patch { background: #1e1b35; color: #a78bfa; }
-.mock-badge.status-2 { background: #0d2e20; color: #34d399; }
-.mock-badge.status-4 { background: #2d1212; color: #f87171; }
-.mock-badge.status-5 { background: #2d1212; color: #f87171; }
+.mock-badge.get { background: var(--blue-dim); color: var(--blue); }
+.mock-badge.post { background: var(--green-dim); color: var(--green); }
+.mock-badge.put { background: var(--yellow-dim); color: var(--yellow); }
+.mock-badge.delete { background: var(--red-dim); color: var(--red); }
+.mock-badge.patch { background: var(--purple-dim); color: var(--purple); }
+.mock-badge.status-2 { background: var(--green-dim); color: var(--green); }
+.mock-badge.status-4 { background: var(--red-dim); color: var(--red); }
+.mock-badge.status-5 { background: var(--red-dim); color: var(--red); }
 
 .ui-flow { display: flex; align-items: flex-start; gap: 0; margin: 16px 0; flex-wrap: wrap; }
 .ui-flow-step {
@@ -77,13 +79,13 @@
 
 .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .pill { background: var(--bg-code); border: 1px solid var(--border); border-radius: 100px; padding: 3px 10px; font-size: 12px; color: var(--text-muted); }
-.pill.active { background: #1e1f47; border-color: #6366f1; color: #818cf8; }
-.pill.green { background: var(--green-dim); border-color: #0d3320; color: var(--green); }
-.pill.red { background: var(--red-dim); border-color: #3d1212; color: var(--red); }
+.pill.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent-hover); }
+.pill.green { background: var(--green-dim); border-color: var(--green-border); color: var(--green); }
+.pill.red { background: var(--red-dim); border-color: var(--red-border); color: var(--red); }
 
 .kv-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
 .kv-row:last-child { border-bottom: none; }
-.kv-key { color: #60a5fa; font-family: monospace; flex: 1; }
+.kv-key { color: var(--blue); font-family: monospace; flex: 1; }
 .kv-val { color: var(--text-muted); flex: 2; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .page-section-anchor { font-size: 11px; color: var(--accent-hover); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
@@ -94,15 +96,15 @@
 
 .trace-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .trace-row:last-child { border-bottom: none; }
-.trace-row.selected { background: #1a1f3a; border-left: 2px solid var(--accent); }
+.trace-row.selected { background: var(--accent-tint); border-left: 2px solid var(--accent); }
 .trace-time { color: var(--text-dim); font-size: 11px; min-width: 44px; }
 .trace-path { font-family: monospace; color: var(--text); flex: 1; }
 .trace-dur { color: var(--text-dim); font-size: 11px; min-width: 44px; text-align: right; }
 
 .script-binding { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
-.binding-num { width: 20px; height: 20px; border-radius: 50%; background: #1e1f47; color: #818cf8; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.binding-num { width: 20px; height: 20px; border-radius: 50%; background: var(--accent-dim); color: var(--accent-hover); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .binding-name { font-weight: 600; font-size: 13px; flex: 1; }
-.binding-key { background: #0d2e20; color: #34d399; font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+.binding-key { background: var(--green-dim); color: var(--green); font-family: monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -112,7 +114,7 @@
 <header class="topbar">
   <button class="hamburger">&#9776;</button>
   <a href="index.html" class="topbar-logo">
-    <div class="logo-mark">V</div>
+    <img class="logo-mark" src="favicon.svg" alt="" width="30" height="30">
     <span class="logo-text">go-virtual</span>
     <span class="logo-tag">docs</span>
   </a>
@@ -249,7 +251,7 @@
             </table>
           </div>
           <h3>Theme toggle</h3>
-          <p>At the bottom of the sidebar, three buttons let you switch between <strong>Light</strong>, <strong>Dark</strong>, and <strong>System</strong> (follows OS preference). Your choice is saved in <code>localStorage</code> and persists across page reloads.</p>
+          <p>At the bottom of the sidebar, three buttons let you switch between <strong>Light</strong>, <strong>Dark</strong>, and <strong>System</strong> (follows OS preference). Your choice is saved in <code>localStorage</code> and persists across page reloads. The documentation at <code>/_docs/</code> uses the same setting and has the same three buttons in its top bar, so a theme chosen in either place applies to both.</p>
         </div>
       </div>
     </div>
@@ -325,17 +327,17 @@
       <div class="form-mock">
         <div class="form-mock-field">
           <div class="form-mock-label">Specification File</div>
-          <div class="form-mock-input" style="border-style:dashed;text-align:center;padding:20px;color:#4a5568;">
+          <div class="form-mock-input" style="border-style:dashed;text-align:center;padding:20px;color:var(--text-dim);">
             📂 Drag and drop .yaml / .yml / .json — or click to browse
           </div>
         </div>
         <div class="form-mock-field">
           <div class="form-mock-label">Or Paste Specification Content</div>
-          <div class="form-mock-input mono" style="height:60px;color:#4a5568;">openapi: "3.0.0" ...</div>
+          <div class="form-mock-input mono" style="height:60px;color:var(--text-dim);">openapi: "3.0.0" ...</div>
         </div>
         <div class="form-mock-row">
           <div class="form-mock-field">
-            <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+            <div class="form-mock-label">Name <span style="color:var(--red);">*</span></div>
             <div class="form-mock-input">Auto-filled from spec info.title</div>
           </div>
           <div class="form-mock-field">
@@ -345,7 +347,7 @@
         </div>
         <div class="form-mock-field">
           <div class="form-mock-label">Description</div>
-          <div class="form-mock-input" style="height:40px;color:#4a5568;">Optional description</div>
+          <div class="form-mock-input" style="height:40px;color:var(--text-dim);">Optional description</div>
         </div>
       </div>
 
@@ -383,9 +385,9 @@
       <h3>Operations list</h3>
       <p>Operations are grouped under expandable tag sections. Each row shows:</p>
 
-      <div class="op-row"><span class="mock-badge get">GET</span><span class="op-path">/pets/{id}</span><span class="op-summary">Get a pet by ID</span><span style="color:#7d8ea8;font-size:12px;">2 responses →</span></div>
-      <div class="op-row"><span class="mock-badge post">POST</span><span class="op-path">/pets</span><span class="op-summary">Create a new pet</span><span style="color:#7d8ea8;font-size:12px;">1 response →</span></div>
-      <div class="op-row"><span class="mock-badge delete">DELETE</span><span class="op-path">/pets/{id}</span><span class="op-summary">Delete a pet</span><span style="color:#7d8ea8;font-size:12px;">0 responses →</span></div>
+      <div class="op-row"><span class="mock-badge get">GET</span><span class="op-path">/pets/{id}</span><span class="op-summary">Get a pet by ID</span><span style="color:var(--text-muted);font-size:12px;">2 responses →</span></div>
+      <div class="op-row"><span class="mock-badge post">POST</span><span class="op-path">/pets</span><span class="op-summary">Create a new pet</span><span style="color:var(--text-muted);font-size:12px;">1 response →</span></div>
+      <div class="op-row"><span class="mock-badge delete">DELETE</span><span class="op-path">/pets/{id}</span><span class="op-summary">Delete a pet</span><span style="color:var(--text-muted);font-size:12px;">0 responses →</span></div>
 
       <p style="margin-top:12px;">Click any row to open the <strong>Operation Detail</strong> page for that operation.</p>
       <ul>
@@ -424,7 +426,7 @@
       <h3>Enabled Tags</h3>
       <p>Tags control which response configs are considered for matching. The <strong>default</strong> tag is always active and cannot be disabled. Custom tags appear as toggleable buttons — click a tag button to enable or disable it for this spec.</p>
       <div class="pill-row">
-        <span class="pill" style="color:#4a5568;">default (always on)</span>
+        <span class="pill" style="color:var(--text-dim);">default (always on)</span>
         <span class="pill active">v2</span>
         <span class="pill">beta</span>
         <span class="pill active">premium</span>
@@ -454,7 +456,7 @@
       <div class="form-mock">
         <div class="form-mock-row">
           <div class="form-mock-field">
-            <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+            <div class="form-mock-label">Name <span style="color:var(--red);">*</span></div>
             <div class="form-mock-input">Success Response</div>
           </div>
           <div class="form-mock-field">
@@ -482,9 +484,9 @@
           <div class="form-mock-input" style="flex:1;min-width:80px;">status</div>
           <div class="form-mock-select" style="flex:1;min-width:80px;">eq ▾</div>
           <div class="form-mock-input" style="flex:1;min-width:80px;">active</div>
-          <span style="color:#f87171;cursor:pointer;">✕</span>
+          <span style="color:var(--red);cursor:pointer;">✕</span>
         </div>
-        <div style="margin-top:8px;font-size:12px;color:#4a5568;">Source: path | query | header | body — Operators: eq, ne, gt, lt, gte, lte, contains, notContains, startsWith, endsWith, regex, exists, notExists</div>
+        <div style="margin-top:8px;font-size:12px;color:var(--text-dim);">Source: path | query | header | body — Operators: eq, ne, gt, lt, gte, lte, contains, notContains, startsWith, endsWith, regex, exists, notExists</div>
       </div>
       <p>The <strong>Key</strong> field is hidden for the <code>exists</code> and <code>notExists</code> operators (they only need a source and a field name). Multiple conditions use AND logic — all must pass.</p>
 
@@ -505,8 +507,8 @@
       <h4>4 — Headers</h4>
       <p>Add key-value pairs using the input row at the bottom. Each added header appears in a monospace list with a delete button. Template variables work in header values.</p>
       <div class="form-mock">
-        <div class="kv-row"><span class="kv-key">Content-Type</span><span class="kv-val">application/json</span><span style="color:#f87171;cursor:pointer;">✕</span></div>
-        <div class="kv-row"><span class="kv-key">X-Request-Id</span><span class="kv-val">{{random.uuid}}</span><span style="color:#f87171;cursor:pointer;">✕</span></div>
+        <div class="kv-row"><span class="kv-key">Content-Type</span><span class="kv-val">application/json</span><span style="color:var(--red);cursor:pointer;">✕</span></div>
+        <div class="kv-row"><span class="kv-key">X-Request-Id</span><span class="kv-val">{{random.uuid}}</span><span style="color:var(--red);cursor:pointer;">✕</span></div>
         <div style="display:flex;gap:6px;margin-top:8px;">
           <div class="form-mock-input" style="flex:1;">Header-Name</div>
           <div class="form-mock-input" style="flex:2;">Header Value</div>
@@ -570,7 +572,7 @@
       <h4>Path Parameters</h4>
       <p>Click <strong>All</strong> to include every path param, or toggle individual path parameters on/off using the chip buttons (violet = included, white = excluded).</p>
       <div class="pill-row">
-        <span class="pill" style="cursor:pointer;background:#252d42;color:#7d8ea8;">All</span>
+        <span class="pill" style="cursor:pointer;background:var(--border);color:var(--text-muted);">All</span>
         <span class="pill active">id</span>
         <span class="pill active">version</span>
         <span class="pill">format</span>
@@ -603,7 +605,7 @@
       <div class="form-mock">
         <div class="form-mock-row">
           <div class="form-mock-field">
-            <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+            <div class="form-mock-label">Name <span style="color:var(--red);">*</span></div>
             <div class="form-mock-input">Order Calculator</div>
           </div>
           <div class="form-mock-field">
@@ -665,9 +667,9 @@
           <div class="pill green" style="cursor:pointer;">▶ Run Test</div>
         </div>
         <div style="margin-top:10px;background:var(--bg-code);border:1px solid var(--border);border-radius:6px;padding:12px;font-size:12px;">
-          <div style="color:#7d8ea8;margin-bottom:4px;">Output:</div>
-          <div class="mono" style="color:#c3e88d;">{"total": 29.97, "currency": "USD"}</div>
-          <div style="color:#7d8ea8;margin-top:8px;">Duration: <span style="color:#60a5fa;">3ms</span></div>
+          <div style="color:var(--text-muted);margin-bottom:4px;">Output:</div>
+          <div class="mono" style="color:var(--tok-str);">{"total": 29.97, "currency": "USD"}</div>
+          <div style="color:var(--text-muted);margin-top:8px;">Duration: <span style="color:var(--blue);">3ms</span></div>
         </div>
       </div>
 
@@ -689,22 +691,22 @@
 
       <h3>Bindings list</h3>
       <div class="script-binding">
-        <div style="color:#7d8ea8;font-size:14px;">⇅</div>
+        <div style="color:var(--text-muted);font-size:14px;">⇅</div>
         <div class="binding-num">1</div>
         <div class="binding-name">Order Calculator</div>
         <div class="binding-key">pricing</div>
-        <a href="#" style="color:#7d8ea8;font-size:12px;">↗ edit</a>
+        <a href="#" style="color:var(--text-muted);font-size:12px;">↗ edit</a>
         <div style="display:flex;gap:6px;">
           <span class="pill green" style="cursor:pointer;">● on</span>
           <span class="pill red" style="cursor:pointer;">🗑</span>
         </div>
       </div>
       <div class="script-binding">
-        <div style="color:#7d8ea8;font-size:14px;">⇅</div>
+        <div style="color:var(--text-muted);font-size:14px;">⇅</div>
         <div class="binding-num">2</div>
         <div class="binding-name">Audit Logger</div>
         <div class="binding-key">audit</div>
-        <a href="#" style="color:#7d8ea8;font-size:12px;">↗ edit</a>
+        <a href="#" style="color:var(--text-muted);font-size:12px;">↗ edit</a>
         <div style="display:flex;gap:6px;">
           <span class="pill green" style="cursor:pointer;">● on</span>
           <span class="pill red" style="cursor:pointer;">🗑</span>
@@ -728,7 +730,7 @@
         <div class="form-mock-field">
           <div class="form-mock-label">Output Key</div>
           <div class="form-mock-input mono">pricing</div>
-          <div style="font-size:11px;color:#4a5568;margin-top:3px;">Access in templates as <code style="color:#818cf8;">{{.script.pricing.fieldName}}</code></div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">Access in templates as <code style="color:var(--accent-hover);">{{.script.pricing.fieldName}}</code></div>
         </div>
         <div class="form-mock-row">
           <div class="form-mock-field">
@@ -767,11 +769,11 @@
       <p>Each panel shows the list of mappings for that scope. Each row displays the execution order, name, collection operation, collection name, and output key. You can toggle enabled/disabled, reorder, edit, or delete individual mappings.</p>
 
       <div class="script-binding">
-        <div style="color:#7d8ea8;font-size:14px;">⇅</div>
-        <div class="binding-num" style="background:#1e2a47;color:#60a5fa;">1</div>
+        <div style="color:var(--text-muted);font-size:14px;">⇅</div>
+        <div class="binding-num" style="background:var(--blue-tint);color:var(--blue);">1</div>
         <div class="binding-name">Load Current User</div>
-        <span style="background:#1e1b35;color:#a78bfa;font-family:monospace;font-size:11px;padding:2px 6px;border-radius:4px;">find-one</span>
-        <span style="font-size:12px;color:#7d8ea8;font-family:monospace;">users</span>
+        <span style="background:var(--purple-dim);color:var(--purple);font-family:monospace;font-size:11px;padding:2px 6px;border-radius:4px;">find-one</span>
+        <span style="font-size:12px;color:var(--text-muted);font-family:monospace;">users</span>
         <div class="binding-key">user</div>
         <div style="display:flex;gap:6px;">
           <span class="pill green" style="cursor:pointer;">● on</span>
@@ -814,11 +816,11 @@
       <p>Each panel shows rules in execution order. Each row displays the name, a preview of the pass properties, and a preview of the fail properties. You can toggle, reorder, edit, and delete rules.</p>
 
       <div class="script-binding">
-        <div style="color:#7d8ea8;font-size:14px;">⇅</div>
+        <div style="color:var(--text-muted);font-size:14px;">⇅</div>
         <div class="binding-num">1</div>
         <div class="binding-name">isAdmin</div>
-        <span style="background:#0d2e20;color:#34d399;font-size:11px;padding:2px 6px;border-radius:4px;font-family:monospace;">pass → userRole=admin</span>
-        <span style="background:#2d1212;color:#f87171;font-size:11px;padding:2px 6px;border-radius:4px;font-family:monospace;">fail → userRole=guest</span>
+        <span style="background:var(--green-dim);color:var(--green);font-size:11px;padding:2px 6px;border-radius:4px;font-family:monospace;">pass → userRole=admin</span>
+        <span style="background:var(--red-dim);color:var(--red);font-size:11px;padding:2px 6px;border-radius:4px;font-family:monospace;">fail → userRole=guest</span>
         <div style="display:flex;gap:6px;">
           <span class="pill green" style="cursor:pointer;">● on</span>
           <span class="pill" style="cursor:pointer;">✏</span>
@@ -935,12 +937,12 @@
 
       <h3>Store entries table</h3>
       <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin:12px 0;">
-        <div class="kv-row" style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:#4a5568;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">
+        <div class="kv-row" style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-dim);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">
           <span class="kv-key">Key</span><span class="kv-val">Value</span><span>Updated</span>
         </div>
-        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">defaultCurrency</span><span class="kv-val">USD</span><span style="font-size:11px;color:#4a5568;">2 min ago</span></div>
-        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">features</span><span class="kv-val">{"betaMode": true, "maxItems": 50}</span><span style="font-size:11px;color:#4a5568;">1 hr ago</span></div>
-        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">products</span><span class="kv-val">[{"id":"p1","name":"Widget","price":9.99}]</span><span style="font-size:11px;color:#4a5568;">3 hr ago</span></div>
+        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">defaultCurrency</span><span class="kv-val">USD</span><span style="font-size:11px;color:var(--text-dim);">2 min ago</span></div>
+        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">features</span><span class="kv-val">{"betaMode": true, "maxItems": 50}</span><span style="font-size:11px;color:var(--text-dim);">1 hr ago</span></div>
+        <div class="kv-row" style="padding:8px 14px;"><span class="kv-key">products</span><span class="kv-val">[{"id":"p1","name":"Widget","price":9.99}]</span><span style="font-size:11px;color:var(--text-dim);">3 hr ago</span></div>
       </div>
       <p>Each row has <strong>Edit</strong> (pencil) and <strong>Delete</strong> (trash) action buttons. A search box above filters by key name.</p>
 
@@ -1006,7 +1008,7 @@
       <p>The <strong>Tags</strong> page lists all tags. Click <strong>Create Tag</strong> to add a new one:</p>
       <div class="form-mock">
         <div class="form-mock-field">
-          <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+          <div class="form-mock-label">Name <span style="color:var(--red);">*</span></div>
           <div class="form-mock-input">v2</div>
         </div>
         <div class="form-mock-field">
@@ -1037,7 +1039,7 @@
       <p>The <strong>AI Scenarios</strong> page lists the scenarios a request can pick with the <code>X-Virtual-AI-Scenario</code> header when a spec answers with AI. They are shared by every spec. Click <strong>Create AI scenario</strong> to add one:</p>
       <div class="form-mock">
         <div class="form-mock-field">
-          <div class="form-mock-label">Name <span style="color:#f87171;">*</span></div>
+          <div class="form-mock-label">Name <span style="color:var(--red);">*</span></div>
           <div class="form-mock-input mono">sold_out</div>
         </div>
         <div class="form-mock-field">
