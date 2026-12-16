@@ -827,8 +827,8 @@ export default function CollectionResponseEditor({ operationId, config, onClose 
                         {activeTab === 'headers' && (
                             <div className="p-4 space-y-2 max-w-2xl">
                                 <div className="flex gap-2 mb-2">
-                                    <input value={headerKey} onChange={(e) => setHeaderKey(e.target.value)} placeholder="Header name" className={`${inputClass} flex-1`} />
-                                    <input value={headerValue} onChange={(e) => setHeaderValue(e.target.value)} placeholder="Header value" className={`${inputClass} flex-1`} />
+                                    <input value={headerKey} onChange={(e) => setHeaderKey(e.target.value)} placeholder="Header name" className={`${inputClass} flex-1 min-w-0`} />
+                                    <input value={headerValue} onChange={(e) => setHeaderValue(e.target.value)} placeholder="Header value" className={`${inputClass} flex-1 min-w-0`} />
                                     <button type="button" onClick={addHeader} className="px-4 py-2 bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-200 rounded-lg hover:bg-gray-200 dark:hover:bg-slate-700 text-sm">Add</button>
                                 </div>
                                 {Object.entries(headers).length > 0 ? (

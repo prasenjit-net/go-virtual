@@ -23,12 +23,12 @@ function Item({ kind, children }: { kind: 'state' | 'final'; children: React.Rea
     )
 }
 
-export default function Palette() {
+export default function Palette({ compact = false, hint = false }: { compact?: boolean; hint?: boolean }) {
     return (
         <Panel position="top-left" className="flex items-center gap-2 bg-white/80 dark:bg-slate-900/80 rounded-lg p-1.5 border border-gray-200 dark:border-slate-700">
             <Item kind="state">State</Item>
-            <Item kind="final">Final state</Item>
-            <span className="text-[11px] text-gray-400 dark:text-slate-500 hidden xl:inline">or double-click the canvas · drag from a state's edge to connect</span>
+            <Item kind="final">{compact ? 'Final' : 'Final state'}</Item>
+            {hint && <span className="text-[11px] text-gray-400 dark:text-slate-500">or double-click the canvas · drag from a state's edge to connect</span>}
         </Panel>
     )
 }

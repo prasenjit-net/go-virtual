@@ -17,6 +17,11 @@ function formatAge(iso: string) {
     return `${Math.floor(secs / 3600)}h ago`;
 }
 
+// Objects are shown indented; strings as they are.
+function formatValue(value: unknown) {
+    return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+}
+
 function parseEvents(raw: unknown): CollectionEvent[] {
     if (!Array.isArray(raw)) return [];
     return raw as CollectionEvent[];
@@ -79,7 +84,7 @@ export default function SessionDetail() {
     }
 
     return (
-        <div className="p-6 max-w-4xl mx-auto">
+        <div className="p-4 sm:p-8">
             {/* Back nav */}
             <button
                 onClick={() => navigate('/sessions')}
@@ -91,7 +96,7 @@ export default function SessionDetail() {
 
             {/* Header */}
             <div className="flex items-start justify-between mb-6 gap-4 flex-wrap">
-                <div>
+                <div className="min-w-0">
                     <h1 className="text-xl font-bold text-gray-900 dark:text-white mb-1">
                         Session Detail
                     </h1>
@@ -111,7 +116,7 @@ export default function SessionDetail() {
                     <button
                         onClick={() => invalidateMutation.mutate()}
                         disabled={invalidateMutation.isPending}
-                        className="flex items-center gap-2 px-3 py-2 bg-red-700/60 hover:bg-red-700 text-red-200 rounded-lg text-sm transition-colors"
+                        className="flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-sm transition-colors"
                     >
                         <Trash2 className="w-4 h-4" />
                         {invalidateMutation.isPending ? 'Invalidating…' : 'Invalidate'}
@@ -134,9 +139,10 @@ export default function SessionDetail() {
                 ))}
             </div>
 
-            <div className="grid md:grid-cols-2 gap-6">
+            {/* Two columns only where each is wide enough for a key and its value side by side. */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 {/* Regular store entries */}
-                <section>
+                <section className="min-w-0">
                     <div className="flex items-center gap-2 mb-3">
                         <KeyRound className="w-4 h-4 text-indigo-500" />
                         <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
@@ -154,23 +160,23 @@ export default function SessionDetail() {
                         </div>
                     ) : (
                         <div className="bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden">
-                            <table className="w-full text-xs">
+                            <table className="w-full table-fixed text-xs">
                                 <thead>
                                     <tr className="bg-gray-50 dark:bg-slate-700/50 text-gray-400 dark:text-slate-500 text-[10px] uppercase tracking-wide">
-                                        <th className="px-3 py-2 text-left">Key</th>
+                                        <th className="px-3 py-2 text-left w-[35%]">Key</th>
                                         <th className="px-3 py-2 text-left">Value</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {storeEntries.map(({ key, value }) => (
                                         <tr key={key} className="border-t border-gray-100 dark:border-slate-700/60">
-                                            <td className="px-3 py-2 font-mono text-indigo-600 dark:text-indigo-300 break-all">
+                                            <td className="px-3 py-2 align-top font-mono text-indigo-600 dark:text-indigo-300 break-all">
                                                 {key}
                                             </td>
-                                            <td className="px-3 py-2 font-mono text-gray-700 dark:text-slate-300 break-all max-w-[160px]">
-                                                {typeof value === 'string'
-                                                    ? value
-                                                    : JSON.stringify(value).slice(0, 80)}
+                                            <td className="px-3 py-2 align-top">
+                                                <pre className="font-mono text-gray-700 dark:text-slate-300 whitespace-pre-wrap [overflow-wrap:anywhere] max-h-48 overflow-y-auto">
+                                                    {formatValue(value)}
+                                                </pre>
                                             </td>
                                         </tr>
                                     ))}
@@ -181,7 +187,7 @@ export default function SessionDetail() {
                 </section>
 
                 {/* Collection event logs */}
-                <section>
+                <section className="min-w-0">
                     <div className="flex items-center gap-2 mb-3">
                         <Database className="w-4 h-4 text-teal-500" />
                         <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
