@@ -72,9 +72,47 @@ func TestDocsSidebarsListEveryPage(t *testing.T) {
 	}
 }
 
-var routeParam =regexp.MustCompile(`:[A-Za-z]+|\*[A-Za-z]+`)
+var routeParam = regexp.MustCompile(`:[A-Za-z]+|\*[A-Za-z]+`)
 
 // normalizeRoute replaces parameter names, so /specs/:specId matches /specs/:id.
 func normalizeRoute(p string) string {
 	return routeParam.ReplaceAllString(strings.TrimSpace(p), ":p")
+}
+
+// TestDocsFaviconMatchesUI fails when docs/favicon.svg, the docs' tab icon
+// and logo, is not the admin UI's favicon. When you change one, copy it to
+// the other.
+func TestDocsFaviconMatchesUI(t *testing.T) {
+	docs, err := os.ReadFile("../../docs/favicon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui, err := os.ReadFile("../../ui/public/favicon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(docs) != string(ui) {
+		t.Fatal("docs/favicon.svg differs from ui/public/favicon.svg: copy the UI's favicon to docs/")
+	}
+}
+
+// TestDocsPagesUseThemeAndFavicon fails when a docs page misses the shared
+// favicon or theme.js, so it would show no icon or ignore the theme setting.
+func TestDocsPagesUseThemeAndFavicon(t *testing.T) {
+	pages, err := filepath.Glob("../../docs/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		for _, want := range []string{`<link rel="icon" type="image/svg+xml" href="favicon.svg">`, `<script src="theme.js"></script>`} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %s", filepath.Base(p), want)
+			}
+		}
+	}
 }

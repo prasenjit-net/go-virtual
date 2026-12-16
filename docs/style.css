@@ -1,6 +1,57 @@
 /* go-virtual Documentation — Shared Stylesheet */
 
+/* Light by default; .dark on <html> (set by nav.js from the admin UI's
+   go-virtual-theme setting, or the system preference) switches to dark. */
 :root {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-code: #f1f5f9;
+  --bg-nav: #ffffff;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-dim: #94a3b8;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-dim: #eef2ff;
+  --accent-tint: #e0e7ff;
+  --green: #059669;
+  --green-dim: #ecfdf5;
+  --green-border: #a7f3d0;
+  --yellow: #b45309;
+  --yellow-dim: #fffbeb;
+  --yellow-border: #fde68a;
+  --red: #dc2626;
+  --red-dim: #fef2f2;
+  --red-border: #fecaca;
+  --blue: #2563eb;
+  --blue-dim: #eff6ff;
+  --blue-border: #bfdbfe;
+  --blue-tint: #dbeafe;
+  --purple: #7c3aed;
+  --purple-dim: #f5f3ff;
+  --purple-border: #ddd6fe;
+  --hover-bg: rgba(15,23,42,.04);
+  --row-hover: rgba(15,23,42,.025);
+  --overlay: rgba(15,23,42,.4);
+  --hero-end: #eef2ff;
+  --code-text: #1f2937;
+  --tok-kw: #7c3aed;
+  --tok-str: #15803d;
+  --tok-num: #c2410c;
+  --tok-cm: #6b7280;
+  --tok-fn: #2563eb;
+  --tok-key: #0369a1;
+  --tok-type: #a16207;
+  --nav-width: 260px;
+  --top-height: 56px;
+  --radius: 8px;
+  --shadow: 0 4px 24px rgba(15,23,42,0.08);
+}
+
+:root.dark {
+  color-scheme: dark;
   --bg: #0f1117;
   --bg-card: #161b27;
   --bg-code: #1a2035;
@@ -12,18 +63,35 @@
   --accent: #6366f1;
   --accent-hover: #818cf8;
   --accent-dim: #1e1f47;
+  --accent-tint: #1a1f3a;
   --green: #34d399;
   --green-dim: #0d2e20;
+  --green-border: #0d3320;
   --yellow: #fbbf24;
   --yellow-dim: #2d2310;
+  --yellow-border: #3d2d0a;
   --red: #f87171;
   --red-dim: #2d1212;
+  --red-border: #3d1212;
   --blue: #60a5fa;
   --blue-dim: #0d1e35;
+  --blue-border: #1e3a5f;
+  --blue-tint: #1e2a47;
   --purple: #a78bfa;
-  --nav-width: 260px;
-  --top-height: 56px;
-  --radius: 8px;
+  --purple-dim: #1e1b35;
+  --purple-border: #3a3465;
+  --hover-bg: rgba(255,255,255,.04);
+  --row-hover: rgba(255,255,255,.02);
+  --overlay: rgba(0,0,0,.6);
+  --hero-end: #12183a;
+  --code-text: #c9d1e9;
+  --tok-kw: #c792ea;
+  --tok-str: #c3e88d;
+  --tok-num: #f78c6c;
+  --tok-cm: #546e7a;
+  --tok-fn: #82aaff;
+  --tok-key: #89ddff;
+  --tok-type: #ffcb6b;
   --shadow: 0 4px 24px rgba(0,0,0,0.4);
 }
 
@@ -52,13 +120,20 @@ body {
   display: flex; align-items: center; gap: 10px;
   text-decoration: none; color: var(--text);
 }
-.topbar-logo .logo-mark {
-  width: 30px; height: 30px;
-  background: var(--accent);
-  border-radius: 6px;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 900; font-size: 16px; color: #fff;
+.topbar-logo .logo-mark { width: 30px; height: 30px; display: block; }
+
+/* Light / system / dark switch, added to the top bar by theme.js */
+.theme-toggle {
+  display: flex; gap: 2px; padding: 2px; margin-left: 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-code);
 }
+.theme-toggle button {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 26px; border: none; border-radius: 6px;
+  background: none; color: var(--text-muted); cursor: pointer;
+}
+.theme-toggle button:hover { color: var(--text); }
+.theme-toggle button[aria-pressed="true"] { background: var(--bg-card); color: var(--accent-hover); box-shadow: 0 1px 2px rgba(15,23,42,.12); }
 .topbar-logo .logo-text { font-weight: 700; font-size: 17px; letter-spacing: -0.3px; }
 .topbar-logo .logo-tag {
   font-size: 11px; background: var(--accent-dim); color: var(--accent-hover);
@@ -106,7 +181,7 @@ body {
   border-left: 2px solid transparent;
   transition: all .15s;
 }
-.nav-section a:hover { color: var(--text); background: rgba(255,255,255,.04); }
+.nav-section a:hover { color: var(--text); background: var(--hover-bg); }
 .nav-section a.active {
   color: var(--accent-hover);
   border-left-color: var(--accent);
@@ -176,8 +251,8 @@ pre {
 pre code {
   font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
   font-size: 13px; line-height: 1.6;
-  color: #c9d1e9;
-  background: none; padding: 0;
+  color: var(--code-text);
+  background: none; border: none; padding: 0;
 }
 code {
   font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -189,16 +264,16 @@ code {
 }
 
 /* Syntax color hints */
-.kw { color: #c792ea; }
-.str { color: #c3e88d; }
-.num { color: #f78c6c; }
-.cm { color: #546e7a; font-style: italic; }
-.fn { color: #82aaff; }
-.key { color: #89ddff; }
-.val { color: #c3e88d; }
-.op { color: #89ddff; }
-.type { color: #ffcb6b; }
-.punct { color: #89ddff; }
+.kw { color: var(--tok-kw); }
+.str { color: var(--tok-str); }
+.num { color: var(--tok-num); }
+.cm { color: var(--tok-cm); font-style: italic; }
+.fn { color: var(--tok-fn); }
+.key { color: var(--tok-key); }
+.val { color: var(--tok-str); }
+.op { color: var(--tok-key); }
+.type { color: var(--tok-type); }
+.punct { color: var(--tok-key); }
 
 /* ── Tables ──────────────────────────────── */
 .table-wrap { overflow-x: auto; margin: 12px 0 20px; }
@@ -218,7 +293,7 @@ td {
 }
 td:first-child { color: var(--text); font-family: monospace; font-size: 13px; }
 tr:last-child td { border-bottom: none; }
-tr:hover td { background: rgba(255,255,255,.02); }
+tr:hover td { background: var(--row-hover); }
 
 /* ── Callouts ────────────────────────────── */
 .callout {
@@ -229,13 +304,13 @@ tr:hover td { background: rgba(255,255,255,.02); }
 .callout-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
 .callout-body { flex: 1; }
 .callout-body strong { display: block; margin-bottom: 4px; font-size: 13px; }
-.callout.info { background: var(--blue-dim); border: 1px solid #1e3a5f; }
+.callout.info { background: var(--blue-dim); border: 1px solid var(--blue-border); }
 .callout.info .callout-icon { color: var(--blue); }
-.callout.success { background: var(--green-dim); border: 1px solid #0d3320; }
+.callout.success { background: var(--green-dim); border: 1px solid var(--green-border); }
 .callout.success .callout-icon { color: var(--green); }
-.callout.warning { background: var(--yellow-dim); border: 1px solid #3d2d0a; }
+.callout.warning { background: var(--yellow-dim); border: 1px solid var(--yellow-border); }
 .callout.warning .callout-icon { color: var(--yellow); }
-.callout.danger { background: var(--red-dim); border: 1px solid #3d1212; }
+.callout.danger { background: var(--red-dim); border: 1px solid var(--red-border); }
 .callout.danger .callout-icon { color: var(--red); }
 
 /* ── Badges ──────────────────────────────── */
@@ -352,7 +427,7 @@ tr:hover td { background: rgba(255,255,255,.02); }
 
 /* ── Hero (index only) ───────────────────── */
 .hero {
-  background: linear-gradient(135deg, var(--bg-card) 0%, #12183a 100%);
+  background: linear-gradient(135deg, var(--bg-card) 0%, var(--hero-end) 100%);
   border: 1px solid var(--border); border-radius: 12px;
   padding: 40px 48px; margin-bottom: 48px;
 }
@@ -401,6 +476,6 @@ tr:hover td { background: rgba(255,255,255,.02); }
 /* ── Overlay for mobile sidebar ──────────── */
 .overlay {
   display: none; position: fixed; inset: 0; z-index: 250;
-  background: rgba(0,0,0,.6);
+  background: var(--overlay);
 }
 .overlay.active { display: block; }
