@@ -442,7 +442,7 @@ export default function ScriptEditor() {
 
     if (!isNew && isLoadingScript && !formInitialised) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="animate-pulse space-y-4">
                     <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-56" />
                     <div className="h-64 bg-gray-200 dark:bg-slate-800 rounded-xl" />

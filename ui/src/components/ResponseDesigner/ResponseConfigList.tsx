@@ -134,10 +134,10 @@ function ResponseRow({
     return (
         <div ref={innerRef} style={style} className={clsx('p-4', isDragOverlay && 'shadow-xl rounded-lg bg-white dark:bg-slate-900 border border-primary-200 dark:border-primary-700 opacity-95')}>
             <div
-                className="flex items-center justify-between cursor-pointer"
+                className="flex flex-wrap items-center justify-between gap-2 cursor-pointer"
                 onClick={() => !isDragOverlay && onToggleExpand(config.id)}
             >
-                <div className="flex items-center">
+                <div className="flex items-center min-w-0 flex-1 basis-64">
                     <button
                         {...dragHandleListeners}
                         {...dragHandleAttributes}
@@ -148,12 +148,12 @@ function ResponseRow({
                     >
                         <GripVertical className="w-5 h-5" />
                     </button>
-                    <span className="w-8 h-8 flex items-center justify-center bg-gray-100 dark:bg-slate-800 rounded-full text-sm font-medium text-gray-600 dark:text-slate-300 mr-3">
+                    <span className="w-8 h-8 shrink-0 flex items-center justify-center bg-gray-100 dark:bg-slate-800 rounded-full text-sm font-medium text-gray-600 dark:text-slate-300 mr-3">
                         {config.priority}
                     </span>
-                    <div>
-                        <div className="flex items-center">
-                            <span className="font-medium text-gray-900 dark:text-slate-100">{config.name}</span>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-y-1">
+                            <span className="font-medium text-gray-900 dark:text-slate-100 break-words min-w-0">{config.name}</span>
                             {renderOriginBadge(config)}
                             {renderKindBadge(config)}
                             <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300">
@@ -181,7 +181,7 @@ function ResponseRow({
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 ml-auto">
                     <button
                         onClick={(e) => { e.stopPropagation(); onToggle(config.id, config.enabled) }}
                         className={clsx(

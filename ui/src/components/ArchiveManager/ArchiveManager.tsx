@@ -58,7 +58,7 @@ function SnapshotPanel() {
     }
 
     return (
-        <div className="p-8">
+        <div className="p-4 sm:p-8">
             <div className="flex items-start gap-3 mb-8">
                 <div className="rounded-lg bg-indigo-100 p-3 dark:bg-indigo-900/30">
                     <Archive className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
@@ -171,7 +171,7 @@ export default function ArchiveManager() {
     }
 
     return (
-        <div className="p-8">
+        <div className="p-4 sm:p-8">
             {/* Header */}
             <div className="flex items-center justify-between mb-8">
                 <div className="flex items-start gap-3">

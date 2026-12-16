@@ -109,7 +109,7 @@ export default function Dashboard() {
 
     if (isLoading) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="animate-pulse space-y-6">
                     <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-48" />
                     <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
@@ -128,7 +128,7 @@ export default function Dashboard() {
 
     if (error) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 dark:bg-red-950/40 dark:border-red-900/40 dark:text-red-300">
                     Failed to load statistics: {error}
                 </div>
@@ -186,7 +186,7 @@ export default function Dashboard() {
     const latencyData = buildLatencyData(stats?.topOperations ?? [])
 
     return (
-        <div className="p-8 space-y-8">
+        <div className="p-4 sm:p-8 space-y-8">
             {/* ── Header ──────────────────────────────────────────────────── */}
             <div className="flex items-start justify-between">
                 <div>

@@ -161,7 +161,7 @@ export default function OperationDetail() {
 
     if (opLoading || respLoading || specLoading) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="animate-pulse space-y-4">
                     <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-48"></div>
                     <div className="h-32 bg-gray-200 dark:bg-slate-800 rounded-xl"></div>
@@ -172,7 +172,7 @@ export default function OperationDetail() {
 
     if (!operation) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 dark:bg-red-950/40 dark:border-red-900/40 dark:text-red-300">
                     Operation not found
                 </div>
@@ -181,7 +181,7 @@ export default function OperationDetail() {
     }
 
     return (
-        <div className="p-8">
+        <div className="p-4 sm:p-8">
             {/* Header */}
             <div className="mb-8">
                 <Link
@@ -216,8 +216,8 @@ export default function OperationDetail() {
 
             {/* Response Configurations */}
             <div className="mt-6 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">
-                <div className="p-6 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between">
-                    <div>
+                <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex-1 min-w-[16rem]">
                         <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">Manual Response Configurations</h2>
                         <p className="text-sm text-gray-500 dark:text-slate-400 mt-1">
                             Configure curated mock responses with conditions and priorities
@@ -410,9 +410,9 @@ export default function OperationDetail() {
 
             {/* Signature Configuration */}
             <div className="mt-6 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800">
-                <div className="p-6 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <div className="p-2 bg-violet-100 dark:bg-violet-900/30 rounded-lg">
+                <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 flex-1 min-w-[16rem]">
+                        <div className="p-2 shrink-0 bg-violet-100 dark:bg-violet-900/30 rounded-lg">
                             <Fingerprint className="w-5 h-5 text-violet-600 dark:text-violet-400" />
                         </div>
                         <div>

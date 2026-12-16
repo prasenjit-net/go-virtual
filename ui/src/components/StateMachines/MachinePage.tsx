@@ -44,7 +44,8 @@ function MachineBindings({ m }: { m: StateMachine }) {
                 </p>
             )}
             {q.data && q.data.length > 0 && (
-                <table className="w-full text-xs">
+                <div className="overflow-x-auto">
+                <table className="w-full min-w-[32rem] text-xs">
                     <thead>
                         <tr className="text-left text-gray-500 dark:text-slate-400">
                             <th className="pb-1 font-medium">Name</th>
@@ -72,6 +73,7 @@ function MachineBindings({ m }: { m: StateMachine }) {
                         ))}
                     </tbody>
                 </table>
+                </div>
             )}
         </Card>
     )
@@ -186,11 +188,11 @@ export default function MachinePage() {
     }
 
     if (q.isLoading) {
-        return <div className="p-8"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>
+        return <div className="p-4 sm:p-8"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>
     }
     if (q.error) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <p className="text-red-600">{(q.error as Error).message}</p>
                 <Link to={`/specs/${specId}`} className="text-indigo-600 hover:underline text-sm">Back to the spec</Link>
             </div>
@@ -199,16 +201,16 @@ export default function MachinePage() {
     if (!draft || !saved) return null
 
     return (
-        <div className="p-6 max-w-6xl mx-auto">
+        <div className="p-4 sm:p-8">
             <button type="button" onClick={back} className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 dark:text-slate-400 mb-3">
                 <ArrowLeft className="w-4 h-4" /> Back to the spec
             </button>
             <div className="flex items-center gap-3 flex-wrap">
                 <Workflow className="w-6 h-6 text-indigo-500" />
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100 font-mono">{saved.name}</h1>
+                <h1 className="text-2xl font-bold text-gray-900 dark:text-slate-100 font-mono min-w-0 break-all">{saved.name}</h1>
                 {!saved.enabled && <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500">disabled</span>}
                 {dirty && <span className="text-xs text-amber-600 dark:text-amber-400">unsaved changes</span>}
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-2 flex-wrap">
                     <button type="button" className={smallBtn} onClick={undo} disabled={history.past.length === 0} title="Undo (⌘Z)">
                         <Undo2 className="w-3.5 h-3.5" />
                     </button>
@@ -264,11 +266,11 @@ export default function MachinePage() {
                             </button>
                         ))}
                     </div>
-                    <div className={clsx('grid grid-cols-1 gap-4 items-start', view === 'diagram' ? 'lg:grid-cols-[1fr_22rem]' : 'lg:grid-cols-[1fr_18rem]')}>
+                    <div className={clsx('grid grid-cols-1 gap-4 items-start', view === 'diagram' ? 'xl:grid-cols-[minmax(0,1fr)_22rem]' : 'xl:grid-cols-[minmax(0,1fr)_18rem]')}>
                         {view === 'table' ? (
-                            <MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} />
+                            <div className="min-w-0"><MachineTableEditor readOnly={false} problems={lint.problems} counts={summary.data?.counts} /></div>
                         ) : (
-                            <div className="mt-4">
+                            <div className="mt-4 min-w-0">
                                 <Suspense fallback={<div className="h-[70vh] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}>
                                     <Canvas problems={lint.problems} counts={summary.data?.counts} active={active} onTransitionDrawn={setFocusFor} />
                                 </Suspense>
@@ -281,7 +283,7 @@ export default function MachinePage() {
                                     blocked={hasErrors ? 'Fix the errors under Checks to simulate.' : ''} />
                             </div>
                         )}
-                        <div className="lg:sticky lg:top-4 mt-4 space-y-4">
+                        <div className="xl:sticky xl:top-4 mt-4 space-y-4 min-w-0">
                             {view === 'diagram' && (
                                 <Inspector readOnly={false} counts={summary.data?.counts}
                                     focusEvent={!!focusFor && focusFor === selectionKey}

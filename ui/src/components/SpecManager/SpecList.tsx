@@ -59,7 +59,7 @@ export default function SpecList() {
 
     if (isLoading) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="animate-pulse space-y-4">
                     <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-48"></div>
                     <div className="h-32 bg-gray-200 dark:bg-slate-800 rounded-xl"></div>
@@ -71,7 +71,7 @@ export default function SpecList() {
 
     if (error) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 dark:bg-red-950/40 dark:border-red-900/40 dark:text-red-300">
                     Failed to load specs: {(error as Error).message}
                 </div>
@@ -80,7 +80,7 @@ export default function SpecList() {
     }
 
     return (
-        <div className="p-8">
+        <div className="p-4 sm:p-8">
             <div className="flex items-center justify-between mb-8">
                 <div className="flex items-start gap-3">
                     <div className="rounded-lg bg-primary-100 p-3 dark:bg-primary-900/30">

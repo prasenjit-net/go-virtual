@@ -350,7 +350,7 @@ export default function AIScenariosPage() {
 
     if (scenariosQuery.isLoading) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="animate-pulse space-y-4">
                     <div className="h-8 bg-gray-200 dark:bg-slate-800 rounded w-48"></div>
                     <div className="h-32 bg-gray-200 dark:bg-slate-800 rounded-xl"></div>
@@ -361,7 +361,7 @@ export default function AIScenariosPage() {
 
     if (scenariosQuery.error) {
         return (
-            <div className="p-8">
+            <div className="p-4 sm:p-8">
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
                     Failed to load AI scenarios.
                 </div>
@@ -370,7 +370,7 @@ export default function AIScenariosPage() {
     }
 
     return (
-        <div className="p-8 space-y-8">
+        <div className="p-4 sm:p-8 space-y-8">
             <div className="flex items-center justify-between">
                 <div className="flex items-start gap-3">
                     <div className="rounded-lg bg-fuchsia-100 p-3 dark:bg-fuchsia-900/30">
